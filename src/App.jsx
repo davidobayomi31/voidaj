@@ -311,9 +311,8 @@ function Header() {
       <HeaderSearch />
 
       <div className="topbar-right">
-        {user && (
-          <NavLink to="/add" className="topbar-create"><Icon name="plus" size={18} /> Create</NavLink>
-        )}
+        {/* Nuel, Nov 27: only search and notifications up here. Create lives
+            in the side panel (Add Hub) and on Home. */}
         <NavLink to="/explore" className="icon-btn subtle bar-icon topbar-search-icon" aria-label="Search">
           <Icon name="search" size={19} />
         </NavLink>

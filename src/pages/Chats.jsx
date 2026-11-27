@@ -263,6 +263,8 @@ export default function Chats() {
   // ?chat=<id> opens that group straight away (an event's Event Circle).
   const [activeGroup, setActiveGroup] = useState(params.get('chat') || null)
   const [dmUser, setDmUser] = useState(null)
+  // Whether a block stands between you and the person in the open chat.
+  const [block, setBlock] = useState({ blocked: false, blockedYou: false })
   const [messages, setMessages] = useState([])
   const [search, setSearch] = useState('')
   // Typing a name also finds people you haven't messaged yet.
@@ -309,8 +311,9 @@ export default function Chats() {
   useEffect(() => {
     if (tab !== 'direct' || !activeDm) return
     setMessages([])
-    api.getThread(activeDm).then(({ other, messages }) => {
-      setDmUser(other); setMessages(messages); loadConversations()
+    setBlock({ blocked: false, blockedYou: false })
+    api.getThread(activeDm).then(({ other, messages, blocked, blockedYou }) => {
+      setDmUser(other); setMessages(messages); setBlock({ blocked: !!blocked, blockedYou: !!blockedYou }); loadConversations()
     }).catch(() => api.getUser(activeDm).then(setDmUser).catch(() => {}))
   }, [activeDm, tab]) // eslint-disable-line
 
@@ -443,7 +446,7 @@ export default function Chats() {
                   <button key={c.other.id} className={`dm-item ${activeDm === c.other.id ? 'active' : ''} ${c.unread ? 'unread' : ''}`} onClick={() => openDm(c.other.id)}>
                     <Face user={c.other} size={56} />
                     <span className="dm-item-text">
-                      <span className="dm-item-name">{c.other.name}{c.request && <span className="dm-request">Request</span>}</span>
+                      <span className="dm-item-name">{c.other.name}{c.blocked ? <span className="dm-request">Blocked</span> : c.request && <span className="dm-request">Request</span>}</span>
                       <OriginChip context={c.context} />
                       <span className="dm-item-preview">
                         <span className="dm-item-last">{c.lastMessage}</span>
@@ -530,7 +533,16 @@ export default function Chats() {
                   </div>
                 )}
               />
-              <Composer onSend={sendDm} pending={pending} onDropPending={() => setPending(null)} />
+              {block.blocked ? (
+                <div className="dm-blocked">
+                  <span>You blocked {dmUser.name.split(' ')[0]}. They can’t message you.</span>
+                  <button className="btn small" onClick={() => api.toggleBlock(dmUser.id).then(() => { setBlock((b) => ({ ...b, blocked: false })); loadConversations() }).catch(() => {})}>Unblock</button>
+                </div>
+              ) : block.blockedYou ? (
+                <div className="dm-blocked"><span>You can’t reply to this conversation.</span></div>
+              ) : (
+                <Composer onSend={sendDm} pending={pending} onDropPending={() => setPending(null)} />
+              )}
             </>
           )}
 

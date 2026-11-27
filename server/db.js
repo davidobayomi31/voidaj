@@ -844,6 +844,17 @@ CREATE TABLE IF NOT EXISTS pending_signups (
   created_at BIGINT
 );
 -- Posts a member has chosen not to see (Nuel, Nov 22: post actions like hide and delete).
+-- Photos kept in the database when no Supabase Storage bucket is set up
+-- (Nuel, Nov 27: "I'm still not able to upload photos"). The browser has
+-- already shrunk each one to a few hundred KB; served from /api/images/:id.
+CREATE TABLE IF NOT EXISTS images (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  data BYTEA NOT NULL,
+  folder TEXT DEFAULT '',
+  owner_id TEXT,
+  created_at BIGINT
+);
 CREATE TABLE IF NOT EXISTS hidden_posts (
   user_id TEXT NOT NULL,
   post_id TEXT NOT NULL,
@@ -1295,6 +1306,8 @@ export const DEFAULT_SETTINGS = {
   // When true you are left out of the Find people directory on Quick Jobs and
   // your work skills stay yours alone. Job history has always been private.
   workPrivate: false,
+  // Others don't see your Activity tab unless you switch it on (Nuel, Nov 27).
+  activityPublic: false,
   notify: { messages: true, jobs: true, community: true, events: true, push: true },
   reduceMotion: false,
   largeText: false,
@@ -1420,7 +1433,15 @@ export async function serializeComment(row, viewerId) {
 // Build a threaded comment tree, each level sorted best-voted first.
 export async function threadForPost(postId, viewerId) {
   const rows = await q.all('SELECT * FROM comments WHERE post_id = ? ORDER BY created_at ASC', postId)
-  const serialized = await Promise.all(rows.map((r) => serializeComment(r, viewerId)))
+  const blocked = viewerId
+    ? new Set((await q.all('SELECT blocked_id AS id FROM user_blocks WHERE blocker_id = ? UNION SELECT blocker_id AS id FROM user_blocks WHERE blocked_id = ?', viewerId, viewerId)).map((r) => r.id))
+    : new Set()
+  // Takes from someone on either side of a block show as hidden, so replies
+  // under them still make sense.
+  const serialized = await Promise.all(rows.map(async (r) => {
+    const c = await serializeComment(r, viewerId)
+    return blocked.has(r.author_id) ? { ...c, body: '', blocked: true } : c
+  }))
   const nodes = new Map()
   rows.forEach((r, i) => nodes.set(r.id, serialized[i]))
   const roots = []

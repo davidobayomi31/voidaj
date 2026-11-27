@@ -372,6 +372,34 @@ function FactsCard({ user, isMe }) {
   )
 }
 
+// Who sees your Activity tab (Nuel, Nov 27: "Other people should not be able
+// to see other people's activity… they can turn it off and on").
+function ActivityPrivacyCard() {
+  const { user, setUser } = useApp()
+  const [busy, setBusy] = useState(false)
+  const shown = !!user?.settings?.activityPublic
+  const set = async (next) => {
+    setBusy(true)
+    try { setUser(await api.patchMe({ settings: { activityPublic: next } })) } finally { setBusy(false) }
+  }
+  return (
+    <section className="card privacy-card">
+      <div className="side-card-head"><Icon name="lock" size={15} /> Who sees this</div>
+      <p className="meta-dim">Only you can see your activity unless you choose to show it on your profile.</p>
+      <div className="privacy-toggle" role="radiogroup" aria-label="Activity visibility">
+        <button role="radio" aria-checked={!shown} disabled={busy}
+          className={`toggle-seg ${shown ? '' : 'active'}`} onClick={() => set(false)}>
+          Only me
+        </button>
+        <button role="radio" aria-checked={shown} disabled={busy}
+          className={`toggle-seg ${shown ? 'active' : ''}`} onClick={() => set(true)}>
+          Everyone
+        </button>
+      </div>
+    </section>
+  )
+}
+
 // Work visibility. Job history was always private; this covers the part
 // other people can see — the Find people directory on Quick Jobs.
 function WorkPrivacyCard() {
@@ -452,7 +480,8 @@ export default function Profile() {
   useSeo(person && !isMe ? { title: person.name, description: person.bio, noindex: isSampleId(person.id) || !!person.sample } : {})
   const [missing, setMissing] = useState(false)
   const [params, setParams] = useSearchParams()
-  const visibleTabs = TABS.filter((t) => !t.mine || isMe)
+  // Someone else's Activity tab only shows if they chose to share it.
+  const visibleTabs = TABS.filter((t) => (!t.mine || isMe) && !(t.id === 'activity' && !isMe && person?.activityHidden))
   const tab = visibleTabs.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'posts'
   const setTab = (t) => setParams((p) => { t === 'posts' ? p.delete('tab') : p.set('tab', t); return p }, { replace: true })
   const { all: allCommunities } = useCommunities()
@@ -664,6 +693,7 @@ export default function Profile() {
 
         {tab === 'activity' && (
           <div className="pf-panel">
+            {isMe && <ActivityPrivacyCard />}
             <section className="card pf-activity">
               <div className="side-card-head"><Icon name="clock" size={15} /> Recent activity</div>
               {user.activity?.length ? (

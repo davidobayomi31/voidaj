@@ -33,9 +33,27 @@ export function StoriesRow() {
   const mine = groups.find((g) => g.mine)
   const others = groups.filter((g) => !g.mine)
 
+  // Arrows to slide through the row on a computer, where there's no swipe
+  // (Nuel, Nov 27). Each shows only when there's more that way.
+  const track = useRef(null)
+  const [edge, setEdge] = useState({ left: false, right: false })
+  const measure = () => {
+    const el = track.current
+    if (!el) return
+    setEdge({ left: el.scrollLeft > 24, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 24 })
+  }
+  useEffect(() => {
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [groups.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  const slide = (dir) => track.current?.scrollBy({ left: dir * Math.max(160, track.current.clientWidth * 0.8), behavior: 'smooth' })
+
   return (
     <div className="stories" aria-label="Status">
-      <div className="stories-track">
+      {edge.left && <button type="button" className="stories-arrow left" onClick={() => slide(-1)} aria-label="Earlier statuses"><Icon name="chevron-left" size={18} /></button>}
+      {edge.right && <button type="button" className="stories-arrow right" onClick={() => slide(1)} aria-label="More statuses"><Icon name="chevron-right" size={18} /></button>}
+      <div className="stories-track" ref={track} onScroll={measure}>
         <button className="story story-add" onClick={() => (user ? (mine ? setOpen(groups.indexOf(mine)) : setAdding(true)) : navigate('/auth'))}>
           <span className={`story-ring ${mine ? '' : 'none'}`}>
             {user ? <Avatar user={user} size={58} /> : <span className="story-blank"><Icon name="user" size={24} /></span>}

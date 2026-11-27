@@ -32,7 +32,7 @@ import { hashPassword, checkPassword, issueSession, clearSession, attachUser, re
 import { companionReply } from './companion.js'
 import * as social from './social.js'
 import { businessRoutes, businessContext, countEnquiry } from './business.js'
-import { storageReady, uploadImage, readImage, cleanCover } from './storage.js'
+import { storeImage, loadImage, cleanCover } from './storage.js'
 import { requestLogger, errorHandler, healthHandler } from './monitoring.js'
 import { VERIFICATION_IS_REAL } from './verification.js'
 
@@ -382,7 +382,7 @@ function cleanSettings(input, current) {
   if (!input || typeof input !== 'object') return null
   const next = { ...current, notify: { ...current.notify } }
   if (MESSAGE_LEVELS.includes(input.messages)) next.messages = input.messages
-  for (const k of ['reduceMotion', 'largeText', 'workPrivate']) if (typeof input[k] === 'boolean') next[k] = input[k]
+  for (const k of ['reduceMotion', 'largeText', 'workPrivate', 'activityPublic']) if (typeof input[k] === 'boolean') next[k] = input[k]
   if (['system', 'light', 'dark'].includes(input.theme)) next.theme = input.theme
   if (typeof input.language === 'string' && /^[a-z]{2}$/.test(input.language)) next.language = input.language
   for (const k of Object.keys(DEFAULT_SETTINGS.notify)) {
@@ -562,17 +562,18 @@ app.get('/api/me/export', requireAuth, async (req, res) => {
 // Deleting an account removes the person: their sign-in, profile, private
 // messages, memberships and votes. What they wrote in public threads stays,
 // credited to "Former member", so other people's conversations still read.
-app.delete('/api/auth/me', requireAuth, async (req, res) => {
-  const { password } = req.body || {}
-  if (req.userRow.password_hash && !checkPassword(password || '', req.userRow.password_hash)) return err(res, 401, 'That password isn’t right.')
-  const id = req.userId
+// Removes an account: their sign-in, profile, private messages, memberships
+// and votes. Used when someone deletes their own account and when an admin
+// removes one. Returns { owes: true } (and changes nothing) while a paid job
+// is unfinished.
+async function eraseAccount(id) {
   // Deleting the account isn't a way out of a paid job: not while someone is
   // waiting to be paid by you, you're waiting to be paid, or a job you're on
   // is still going or being looked at by the team (server/job-safety.js).
   const owes = await q.get(`SELECT 1 FROM job_payments WHERE (payer_id = ? OR payee_id = ?) AND status IN ('awaiting', 'pending', 'charging', 'due') LIMIT 1`, id, id)
     || await q.get(`SELECT 1 FROM jobs j JOIN job_agreements a ON a.job_id = j.id WHERE (j.poster_id = ? OR j.worker_id = ?) AND a.amount IS NOT NULL
       AND j.status IN ('selected', 'in_progress', 'disputed') LIMIT 1`, id, id)
-  if (owes) return err(res, 400, 'You have a paid job that isn’t finished or paid yet. Finish it, cancel it, or wait for the VOIDAJ team to decide it, then you can delete your account.')
+  if (owes) return { owes: true }
   const owned = await q.all("SELECT community_id FROM memberships WHERE user_id = ? AND role = 'owner'", id)
   await transaction(async (t) => {
     // A community shouldn't lose its owner: hand it to the most senior,
@@ -617,6 +618,14 @@ app.delete('/api/auth/me', requireAuth, async (req, res) => {
       job_skills = '[]', portfolio = '[]', socials = '[]', settings = '{}', id_verified = 0,
       token_version = COALESCE(token_version, 0) + 1, deleted_at = ? WHERE id = ?`, now(), id)
   })
+  return { ok: true }
+}
+
+app.delete('/api/auth/me', requireAuth, async (req, res) => {
+  const { password } = req.body || {}
+  if (req.userRow.password_hash && !checkPassword(password || '', req.userRow.password_hash)) return err(res, 401, 'That password isn’t right.')
+  const done = await eraseAccount(req.userId)
+  if (done.owes) return err(res, 400, 'You have a paid job that isn’t finished or paid yet. Finish it, cancel it, or wait for the VOIDAJ team to decide it, then you can delete your account.')
   clearSession(res)
   res.json({ ok: true })
 })
@@ -649,6 +658,22 @@ async function adminUsers() {
 
 app.get('/api/admin/users', requireAuth, requireAdmin, async (_req, res) => {
   res.json({ users: await adminUsers() })
+})
+
+// An admin removes an account (Nuel, Nov 27: "there are some accounts I'd
+// like deleted"). Their posts and takes are taken down too, since this is
+// for fake and spam accounts. Admins can't be removed from here.
+app.delete('/api/admin/users/:id', requireAuth, requireAdmin, async (req, res) => {
+  const row = await getUserById(req.params.id)
+  if (!row || row.deleted_at) return err(res, 404, 'That account is already gone.')
+  if (row.id === req.userId) return err(res, 400, 'Delete your own account from Settings.')
+  if (row.is_admin) return err(res, 400, 'Take away their admin role before removing this account.')
+  await q.run('UPDATE posts SET hidden = 1 WHERE author_id = ?', row.id)
+  await q.run('UPDATE comments SET hidden = 1 WHERE author_id = ?', row.id)
+  const done = await eraseAccount(row.id)
+  if (done.owes) return err(res, 400, 'This account has a paid job that isn’t finished. Settle it under Disputes first.')
+  console.log(JSON.stringify({ at: 'admin.user.removed', by: req.userId, user: row.id }))
+  res.json({ ok: true })
 })
 
 // Growth and usage numbers for the Admin → Analytics tab.
@@ -799,11 +824,19 @@ app.post('/api/uploads', requireAuth, async (req, res) => {
   const folder = UPLOAD_FOLDERS[req.body?.kind]
   if (!folder) return err(res, 400, 'Unknown upload type.')
   try {
-    if (storageReady()) return res.json({ url: await uploadImage(req.body?.image, folder) })
-    if (process.env.VERCEL) return err(res, 503, 'Photo uploads aren’t switched on yet.')
-    readImage(req.body?.image)
-    res.json({ url: req.body.image, local: true })
+    res.json({ url: await storeImage(req.body?.image, folder, req.userId) })
   } catch (e) { err(res, 400, e.message) }
+})
+
+// Photos saved in the database (see storeImage). Links never change, so
+// browsers and the CDN can keep them for a year.
+app.get('/api/images/:file', async (req, res) => {
+  const id = /^([0-9a-f-]{36})\.(jpg|png|webp)$/.exec(req.params.file)?.[1]
+  const img = id && await loadImage(id)
+  if (!img) return err(res, 404, 'Photo not found.')
+  res.set('Content-Type', img.type)
+  res.set('Cache-Control', 'public, max-age=31536000, immutable')
+  res.send(img.data)
 })
 
 // ── Events ───────────────────────────────────────────────────────────
@@ -928,6 +961,10 @@ app.post('/api/users/:id/connect', requireAuth, async (req, res) => {
   const target = await getUserById(req.params.id)
   if (!target) return err(res, 404, 'Person not found.')
   if (target.id === req.userId) return err(res, 400, 'That’s you.')
+  if (await guard.eitherBlocked(req.userId, target.id)) {
+    await q.run('DELETE FROM connections WHERE user_id = ? AND other_id = ?', req.userId, target.id)
+    return err(res, 403, 'You can’t connect with this person.')
+  }
   const { changes } = await q.run('DELETE FROM connections WHERE user_id = ? AND other_id = ?', req.userId, target.id)
   if (!changes) await q.run('INSERT INTO connections (user_id, other_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', req.userId, target.id, now())
   res.json({ user: await selfUser(await getUserById(req.userId)) })
@@ -938,6 +975,7 @@ app.post('/api/users/:id/follow', requireAuth, async (req, res) => {
   const target = await getUserById(req.params.id)
   if (!target || target.deleted_at) return err(res, 404, 'Person not found.')
   if (target.id === req.userId) return err(res, 400, 'That’s you.')
+  if (await guard.eitherBlocked(req.userId, target.id)) return err(res, 403, 'You can’t follow this person.')
   const { changes } = await q.run('DELETE FROM follows WHERE follower_id = ? AND followee_id = ?', req.userId, target.id)
   if (!changes) await q.run('INSERT INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', req.userId, target.id, now())
   const followers = (await q.get('SELECT COUNT(*)::int AS n FROM follows WHERE followee_id = ?', target.id)).n
@@ -960,6 +998,15 @@ app.post('/api/users/:id/block', requireAuth, async (req, res) => {
   }
   res.json({ blocked: !changes })
 })
+// Everyone on either side of a block with this person: they don't see each
+// other's statuses, takes or search results (Nuel, Nov 27: "I tried blocking
+// and unblocking but no difference was made").
+async function blockedEitherWay(userId) {
+  if (!userId) return new Set()
+  const rows = await q.all('SELECT blocked_id AS id FROM user_blocks WHERE blocker_id = ? UNION SELECT blocker_id AS id FROM user_blocks WHERE blocked_id = ?', userId, userId)
+  return new Set(rows.map((r) => r.id))
+}
+
 app.get('/api/me/blocks', requireAuth, async (req, res) => {
   const rows = await q.all('SELECT u.* FROM user_blocks b JOIN users u ON u.id = b.blocked_id WHERE b.blocker_id = ? ORDER BY b.created_at DESC', req.userId)
   res.json({ people: rows.map(publicUser) })
@@ -1007,6 +1054,8 @@ app.get('/api/users/:id', async (req, res) => {
     ...events.slice(0, 4).map((e) => ({ kind: 'event', text: `Created the event “${e.title}”`, at: e.created_at, to: `/event/${e.id}` })),
     ...jobs.slice(0, 4).map((j) => ({ kind: 'job', text: `Posted a quick job: ${j.title}`, at: j.created_at, to: `/jobs?job=${j.id}` })),
   ].filter((a) => a.at).sort((a, b) => b.at - a.at).slice(0, 10)
+  // Activity is private unless the owner chose to show it (Nuel, Nov 27).
+  const activityHidden = id !== req.userId && !readSettings(row).activityPublic
   const blockedByMe = req.userId ? !!(await q.get('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', req.userId, id)) : false
   res.json({ user: {
     ...publicUser(row),
@@ -1015,7 +1064,8 @@ app.get('/api/users/:id', async (req, res) => {
     jobSkills: parseJson(row.job_skills),
     joinedAt: row.created_at,
     stats: { connections: conns.n, followers: followers.n, following: following.n, communities: comms.length, events: events.length, posts: posts.length, jobsPosted: jobs.length, jobsDone: hired.n },
-    activity,
+    activity: activityHidden ? [] : activity,
+    activityHidden,
     journey: { points: j.points, level: j.level, next: j.next, toNext: j.toNext, progress: j.progress,
       badges: [...j.badges, ...j.custom].filter((b) => id === req.userId || !b.hidden) },
   } })
@@ -1283,7 +1333,8 @@ const STATUS_TTL = 24 * 60 * 60 * 1000
 app.get('/api/statuses', async (req, res) => {
   await keepDemoStatuses()
   const t = now()
-  const rows = await q.all('SELECT * FROM statuses WHERE expires_at > ? ORDER BY created_at ASC', t)
+  const hide = await blockedEitherWay(req.userId)
+  const rows = (await q.all('SELECT * FROM statuses WHERE expires_at > ? ORDER BY created_at ASC', t)).filter((r) => !hide.has(r.user_id))
   const following = req.userId ? new Set((await q.all('SELECT followee_id FROM follows WHERE follower_id = ?', req.userId)).map((r) => r.followee_id)) : new Set()
   const viewed = req.userId ? new Set((await q.all('SELECT status_id FROM status_views WHERE user_id = ?', req.userId)).map((r) => r.status_id)) : new Set()
   const byUser = new Map()
@@ -1311,9 +1362,7 @@ app.post('/api/statuses', requireAuth, async (req, res) => {
   let image = ''
   if (req.body?.image) {
     try {
-      if (storageReady()) image = await uploadImage(req.body.image, 'statuses')
-      else if (process.env.VERCEL) return err(res, 503, 'Photo uploads aren’t switched on yet.')
-      else { readImage(req.body.image); image = req.body.image }
+      image = await storeImage(req.body.image, 'statuses', req.userId)
     } catch (e) { return err(res, 400, e.message) }
   }
   if (!image && !text) return err(res, 400, 'Add a photo or write something.')
@@ -1438,7 +1487,8 @@ app.get('/api/people/search', async (req, res) => {
         ORDER BY COALESCE(is_seed, 0), (LOWER(name) LIKE ? OR LOWER(handle) LIKE ?) DESC, name LIMIT 40`,
       like, like, like, like, like, like, like, like, `${text}%`, `@${text}%`)
     : await q.all('SELECT * FROM users WHERE deleted_at IS NULL ORDER BY COALESCE(is_seed, 0), created_at DESC LIMIT 40')
-  res.json({ people: rows.map(publicUser).filter(Boolean) })
+  const hide = await blockedEitherWay(req.userId)
+  res.json({ people: rows.filter((r) => !hide.has(r.id)).map(publicUser).filter(Boolean) })
 })
 
 // ── Citizen level and badges (Badging) ──────────────────────────────
@@ -1986,6 +2036,7 @@ app.get('/api/messages', requireAuth, async (req, res) => {
       SELECT from_id AS other_id, created_at FROM dm_messages WHERE to_id = ?
     ) AS pairs GROUP BY other_id ORDER BY last_at DESC
   `, req.userId, req.userId)
+  const blockedSet = new Set(await guard.blockedIds(req.userId))
   const conversations = (await Promise.all(rows.map(async (r) => {
     const other = publicUser(await getUserById(r.other_id))
     const last = await q.get(`SELECT body, media, created_at FROM dm_messages
@@ -2000,7 +2051,7 @@ app.get('/api/messages', requireAuth, async (req, res) => {
       q.get('SELECT 1 FROM dm_messages WHERE from_id = ? AND to_id = ? LIMIT 1', req.userId, r.other_id),
     ])
     return {
-      other, lastMessage: last?.body || mediaLabel(last?.media), lastAt: last?.created_at ?? r.last_at, unread,
+      other, blocked: blockedSet.has(r.other_id), lastMessage: last?.body || mediaLabel(last?.media), lastAt: last?.created_at ?? r.last_at, unread: blockedSet.has(r.other_id) ? 0 : unread,
       context: origin ? parseJson(origin.context, null) : null, request: !replied,
     }
   }))).filter((c) => c.other)
@@ -2012,7 +2063,11 @@ app.get('/api/messages/:userId', requireAuth, async (req, res) => {
   if (!other) return err(res, 404, 'Person not found.')
   await q.run('UPDATE dm_messages SET read = 1 WHERE from_id = ? AND to_id = ?', other.id, req.userId)
   const rows = await q.all(`SELECT * FROM dm_messages WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?) ORDER BY created_at ASC`, req.userId, other.id, other.id, req.userId)
-  res.json({ other: publicUser(other), messages: rows.map(serializeDm) })
+  const [byMe, byThem] = await Promise.all([
+    q.get('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', req.userId, other.id),
+    q.get('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', other.id, req.userId),
+  ])
+  res.json({ other: publicUser(other), messages: rows.map(serializeDm), blocked: !!byMe, blockedYou: !!byThem })
 })
 
 app.post('/api/messages/:userId', requireAuth, async (req, res) => {

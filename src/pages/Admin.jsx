@@ -89,6 +89,15 @@ export default function Admin() {
     )
   }
 
+  // Remove a fake or spam account, with its posts (Nuel, Nov 27).
+  const remove = async (u) => {
+    if (!window.confirm(`Remove ${u.name}${u.email ? ` (${u.email})` : ''}? Their account, messages and posts are deleted. This can’t be undone.`)) return
+    try {
+      await api.adminRemoveUser(u.id)
+      setUsers((list) => list.filter((x) => x.id !== u.id))
+    } catch (e) { window.alert(e.message) }
+  }
+
   const toggleSort = (by) => setSort((s) => (s.by === by ? { by, desc: !s.desc } : { by, desc: true }))
 
   return (
@@ -157,6 +166,7 @@ export default function Admin() {
                     </button>
                   </th>
                 ))}
+                <th><span className="sr-only">Remove</span></th>
               </tr>
             </thead>
             <tbody>
@@ -175,6 +185,11 @@ export default function Admin() {
                   <td className="num">{u.communities}</td>
                   <td className="num">{u.posts}</td>
                   <td className="num">{u.jobsPosted}</td>
+                  <td>{!u.admin && u.id !== user.id && (
+                    <button type="button" className="link-btn danger" onClick={() => remove(u)} aria-label={`Remove ${u.name}`}>
+                      <Icon name="trash" size={13} /> Remove
+                    </button>
+                  )}</td>
                 </tr>
               ))}
             </tbody>

@@ -103,7 +103,7 @@ isn't connected, run `vercel --prod`).
 
 ## 6. Known gaps (not blockers)
 
-- No Supabase storage on Vercel, so community and event cover photo uploads stay switched off.
+- No Supabase storage on Vercel: photos are saved in the database (images table) and served from /api/images/:id. Add SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY later to move them to a bucket.
   Service, ad and ID photos are stored in the database and work.
 - Payments, real ID provider (Smile ID / Youverify) and the iOS/Android app are not built.
 - Cities outside the ~60 in `src/places.js` get the country map without a pin.

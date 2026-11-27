@@ -200,7 +200,7 @@ const VISITOR_TILES = [
 // panel of what's on. Signed-out visitors get the brand line, a rotating set
 // of photos and the way in; members get a greeting and their city.
 // (David, Nov 10: "follow the images sent as examples".)
-function Hero({ user, first, city: homeCity, counts, me }) {
+function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
   const city = homeCity || 'your city'
   const photos = user ? heroPhotos(homeCity, user.country) : worldHeroPhotos()
   // Members get their city's street map behind the hero; the arrow clears the
@@ -234,6 +234,7 @@ function Hero({ user, first, city: homeCity, counts, me }) {
         <span className="hero-x-eyebrow">
           {user ? <><Icon name="map-pin" size={13} /> {placeLabel(homeCity, user.country) || 'Welcome'}</> : <>Connect. Discover. Participate.</>}
         </span>
+        {home && <button type="button" className="hero-x-home" onClick={onHome}><span className="hero-x-home-arrow"><Icon name="arrow" size={13} /></span> Back to {home}</button>}
         {user
           ? <h1>{greet}, <em>{first}</em>.</h1>
           : <h1>A new space for <em>people</em>, communities &amp; opportunities.</h1>}
@@ -317,7 +318,7 @@ function SidePerson({ person }) {
 }
 
 export default function Home() {
-  const { user, profile, loading } = useApp()
+  const { user, profile, loading, place, setPlace } = useApp()
   const [tab, setTab] = useState('foryou')
   const [feed, setFeed] = useState(null)
   const [posts, setPosts] = useState([])
@@ -351,7 +352,11 @@ export default function Home() {
     ...communities.filter((c) => c.scope !== 'global' && c.cover && !CITY_WORDS.test(c.name)),
   ].slice(0, 4)
   const first = profile.name?.split(' ')[0]
-  const city = profile.city || ''
+  // A place picked on Explore → Places (Lagos, Ibadan, Abuja…) shows here
+  // until the member goes back to their own city (Nuel, Nov 27: "Places is
+  // not working properly" — Home used to ignore the choice).
+  const city = place || profile.city || ''
+  const away = !!profile.city && city.toLowerCase() !== profile.city.toLowerCase()
   // Nearby: posts for your city and from local communities.
   const shown = feed && (tab === 'nearby'
     ? feed.filter((p) => p.audience === 'city' || (p.community && findCommunity(p.community.id)?.scope !== 'global'))
@@ -374,7 +379,7 @@ export default function Home() {
 
   return (
     <div className="page home2 home3">
-      <Hero user={user} first={first} city={city} me={user ? <YourSpace inHero /> : null} counts={{
+      <Hero user={user} first={first} city={city} home={away ? profile.city : null} onHome={() => setPlace(null)} me={user ? <YourSpace inHero /> : null} counts={{
         events: [...madeEvents, ...EVENTS].length,
         jobs: jobs.length,
         communities: communities.filter((c) => (c.city || '').toLowerCase() === city.toLowerCase()).length || communities.length,

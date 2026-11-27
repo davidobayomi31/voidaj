@@ -20,6 +20,17 @@ import { eventTimeLabel, flagOf } from '../countries.js'
 
 const dayOf = (d) => new Date(d + 'T00:00:00')
 
+// Tapping the place opens it in a map app (Nuel, Nov 27: "If you tap will it
+// direct you to map location?"). Pinned events use their pin; others search
+// for the venue in the event's city. Online events have nothing to map,
+// unless the venue is itself a link.
+function mapLink(event) {
+  if (event.format === 'online') return /^https?:\/\//i.test(event.venue || '') ? event.venue : null
+  if (event.lat != null && event.lon != null) return `https://www.google.com/maps/search/?api=1&query=${event.lat},${event.lon}`
+  const where = [event.venue, event.city].filter(Boolean).join(', ')
+  return where ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(where)}` : null
+}
+
 export default function EventDetail() {
   const { id } = useParams()
   const { user } = useApp()
@@ -120,7 +131,7 @@ export default function EventDetail() {
           {event.ended && <p className="ended-note"><Icon name="clock" size={13} /> This event has ended. It no longer shows in lists.</p>}
           <ul className="evd-facts">
             <li><Icon name="calendar" size={16} /> {d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}{when.local ? ` · ${when.local}` : ''}{when.yours && <em className="evd-yours"> ({when.yours})</em>}</li>
-            {event.venue && <li><Icon name={event.format === 'online' ? 'monitor' : 'map-pin'} size={16} /> {event.venue}</li>}
+            {event.venue && <li><Icon name={event.format === 'online' ? 'monitor' : 'map-pin'} size={16} /> {mapLink(event) ? <a href={mapLink(event)} target="_blank" rel="noopener noreferrer" className="evd-map-link">{event.venue} <Icon name="arrow" size={12} /></a> : event.venue}</li>}
             <li><Icon name={c ? 'community' : event.audience === 'city' ? 'map-pin' : 'globe'} size={16} /> {c ? <Link to={`/community/${c.id}?tab=events`}>{where}</Link> : where}{event.country && event.country !== 'NG' ? ` ${flagOf(event.country)}` : ''}</li>
             {event.inviteOnly && <li><Icon name="lock" size={16} /> Invite only — the hosts approve who comes</li>}
             <li><Icon name="users" size={16} /> {count} going{interested ? ` · ${interested} interested` : ''}{spots !== null ? ` · ${spots ? `${spots} place${spots === 1 ? '' : 's'} left` : 'Full'}` : ''}</li>
