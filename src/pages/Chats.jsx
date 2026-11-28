@@ -49,26 +49,32 @@ const ORIGIN = {
   map: { icon: 'map-pin', tone: 'green', label: 'My City', re: 'Started from My City' },
   business: { icon: 'store', tone: 'green', label: 'Business', re: 'An enquiry about this business' },
   person: { icon: 'user', tone: 'blue', label: 'Shared profile', re: 'Shared profile · tap to view' },
+  status: { icon: 'image', tone: 'violet', label: 'Status', re: 'A reply to a status' },
 }
 
 // Only these say something useful; a chat started from someone's profile
 // doesn't need a card (Nuel, Nov 28: "reduced… or to only certain activities").
-const SHOWN = ['job', 'post', 'event', 'community', 'business', 'person']
+const SHOWN = ['job', 'post', 'event', 'community', 'business', 'person', 'status']
+// A status reply sits on its message only, not as a banner over the chat.
+const BANNER = SHOWN.filter((k) => k !== 'status')
 
 // The "Re:" card: what this conversation is about, with a way back to it.
 function OriginCard({ context, compact = false }) {
   if (!SHOWN.includes(context?.kind)) return null
   const o = ORIGIN[context.kind] ?? ORIGIN.post
-  return (
-    <Link to={context.link || '#'} className={`dm-origin ${compact ? 'compact' : ''}`}>
+  const inside = (
+    <>
       {context.image ? <img src={context.image} alt="" /> : <IconTile name={o.icon} tone={o.tone} size={compact ? 26 : 40} />}
       <span>
         <b>{context.kind === 'person' ? context.title : `Re: ${context.title}`}</b>
-        <em>{compact ? [o.label, context.sub].filter(Boolean).join(' · ') : o.re}</em>
+        <em>{compact ? (context.kind === 'status' ? o.label : [o.label, context.sub].filter(Boolean).join(' · ')) : o.re}</em>
       </span>
-      <Icon name="chevron-right" size={18} />
-    </Link>
+      {context.link && <Icon name="chevron-right" size={18} />}
+    </>
   )
+  // A status disappears after a day, so there's nothing to open.
+  if (!context.link) return <div className={`dm-origin ${compact ? 'compact' : ''}`}>{inside}</div>
+  return <Link to={context.link} className={`dm-origin ${compact ? 'compact' : ''}`}>{inside}</Link>
 }
 
 // A quiet note under messages about paying outside VOIDAJ or "I've paid
@@ -520,7 +526,7 @@ export default function Chats() {
                 </Link>
                 <Link to={`/profile/${dmUser.id}`} className="dm-icon-btn" aria-label="Profile details"><Icon name="info" size={24} /></Link>
               </header>
-              {(threadContext || pending) && SHOWN.includes((threadContext && !pending ? threadContext : pending)?.kind) && <div className="dm-origin-bar"><OriginCard context={threadContext && !pending ? threadContext : { ...pending, link: pendingLink(pending) }} /></div>}
+              {(threadContext || pending) && BANNER.includes((threadContext && !pending ? threadContext : pending)?.kind) && <div className="dm-origin-bar"><OriginCard context={threadContext && !pending ? threadContext : { ...pending, link: pendingLink(pending) }} /></div>}
               {(threadContext || pending)?.kind === 'job' && <MoneyNote />}
               <Thread
                 messages={messages} meId={user.id} other={dmUser}

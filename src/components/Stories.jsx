@@ -20,6 +20,8 @@ const BACKGROUNDS = [
   'linear-gradient(135deg, #7C3AED, #EC4899)',
 ]
 const STEP_MS = 5000
+// Quick reactions on someone's status (Nuel, Nov 27).
+const REACTIONS = ['❤️', '😂', '😮', '😢', '🔥', '👏']
 
 export function StoriesRow() {
   const { user } = useApp()
@@ -123,7 +125,7 @@ function StoryViewer({ groups, start, onClose, onAdd }) {
   }, [g, i, paused]) // eslint-disable-line
 
   useEffect(() => {
-    const key = (e) => { if (e.key === 'Escape') onClose(); if (e.key === 'ArrowRight') next(); if (e.key === 'ArrowLeft') prev() }
+    const key = (e) => { if (e.key === 'Escape') onClose(); if (e.target.closest?.('input, textarea')) return; if (e.key === 'ArrowRight') next(); if (e.key === 'ArrowLeft') prev() }
     document.addEventListener('keydown', key)
     return () => document.removeEventListener('keydown', key)
   })
@@ -160,7 +162,73 @@ function StoryViewer({ groups, start, onClose, onAdd }) {
         </div>
         <button className="story-tap left" onClick={prev} aria-label="Previous" />
         <button className="story-tap right" onClick={next} aria-label="Next" />
+        {user && (group.mine
+          ? <SeenBy key={status.id} statusId={status.id} onOpen={setPaused} />
+          : <StoryRespond key={status.id} status={status} owner={group.user} onFocus={setPaused} />)}
       </div>
+    </div>
+  )
+}
+
+// Under someone else's status: tap an emoji to react, or write a reply that
+// goes to your chat with them, with the status attached.
+function StoryRespond({ status, owner, onFocus }) {
+  const [mine, setMine] = useState(status.myReaction || null)
+  const [text, setText] = useState('')
+  const [sent, setSent] = useState('')
+  const [busy, setBusy] = useState(false)
+  const react = async (emoji) => {
+    const next = mine === emoji ? null : emoji
+    setMine(next)
+    try { setMine(await api.reactToStatus(status.id, next)); status.myReaction = next } catch { setMine(mine) }
+  }
+  const reply = async (e) => {
+    e.preventDefault()
+    if (!text.trim() || busy) return
+    setBusy(true)
+    try {
+      await api.sendMessage(owner.id, text.trim(), [], { kind: 'status', id: status.id })
+      setText(''); setSent('Reply sent'); onFocus(false)
+      setTimeout(() => setSent(''), 2500)
+    } catch (err) { setSent(err.message) }
+    setBusy(false)
+  }
+  return (
+    <div className="story-respond" onPointerDown={(e) => e.stopPropagation()}>
+      <div className="story-reacts" role="group" aria-label="React">
+        {REACTIONS.map((r) => (
+          <button key={r} type="button" className={mine === r ? 'on' : ''} aria-pressed={mine === r} onClick={() => react(r)}>{r}</button>
+        ))}
+      </div>
+      <form className="story-reply" onSubmit={reply}>
+        <input value={text} onChange={(e) => setText(e.target.value.slice(0, 500))} placeholder={sent || `Reply to ${owner.name.split(' ')[0]}…`}
+          onFocus={() => onFocus(true)} onBlur={() => !text && onFocus(false)} aria-label="Reply to this status" autoComplete="off" data-1p-ignore />
+        <button className="story-send" disabled={!text.trim() || busy} aria-label="Send reply"><Icon name="send" size={17} /></button>
+      </form>
+    </div>
+  )
+}
+
+// Under your own status: who has seen it, and their reactions.
+function SeenBy({ statusId, onOpen }) {
+  const [viewers, setViewers] = useState(null)
+  const [open, setOpen] = useState(false)
+  useEffect(() => { api.statusViewers(statusId).then(setViewers).catch(() => setViewers([])) }, [statusId])
+  const toggle = () => { setOpen((o) => !o); onOpen(!open) }
+  if (!viewers) return null
+  return (
+    <div className="story-seen" onPointerDown={(e) => e.stopPropagation()}>
+      {open && (
+        <ul className="story-seen-list">
+          {viewers.length ? viewers.map((v) => (
+            <li key={v.id}><Avatar user={v} size={30} /><b>{v.name}</b>{v.reaction && <span className="story-seen-react">{v.reaction}</span>}</li>
+          )) : <li className="meta-dim">No one yet.</li>}
+        </ul>
+      )}
+      <button type="button" className="story-seen-btn" onClick={toggle} aria-expanded={open}>
+        <Icon name="eye" size={15} /> Seen by {viewers.length}
+        {viewers.some((v) => v.reaction) && <span> · {viewers.filter((v) => v.reaction).map((v) => v.reaction).slice(0, 3).join('')}</span>}
+      </button>
     </div>
   )
 }

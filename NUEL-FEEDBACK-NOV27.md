@@ -43,11 +43,10 @@ Not readable from the chat: his long "verification on VOIDAJ" message (1:58 PM, 
 
 | Time | Nuel said | Why it's open |
 |---|---|---|
-| 1:58 PM | Verification types (email, phone, personal ID…) | The message is cut off after "2. Personal Identity Verification". Needs the full text. |
+| 1:58 PM | VOIDAJ Verify (full spec below) | A plan to agree with Nuel before building. |
 | 1:11 PM | "Do more on my admin page", notes sent on iMessage | Not in WhatsApp. Needs pasting. |
-| 1:27 AM | Status viewer missing reactions and takes | Not built yet: reply and react on a status. |
 | 1:20 AM | "There is an issue here" (Join event / Interested buttons) | The screenshot doesn't show what's wrong. Ask him. |
-| 1:42 AM | The "Re: profile" card in a chat could be smaller | Not built yet. |
+| 1:42 AM | The "Re: profile" card in a chat could be smaller | Already done: chats started from a profile no longer show the card. |
 | 1:07 AM / 1:18 AM | A smaller location bar; a spot for collections like badges | Not clear which screen. Ask him. |
 | 8:14 AM | Only a pop-up when sending a message | Likely covered by the live message alerts commit (bf90630). Ask him to check again. |
 | 7:43 AM | Layout idea video; "maps and explore linked together" | Idea, not a request yet. |
@@ -58,3 +57,46 @@ Not readable from the chat: his long "verification on VOIDAJ" message (1:58 PM, 
 - 1:41 PM: security level against bad people and hackers.
 - 2:27 AM: business accounts linked on a profile (not yet).
 - 7:43 AM / 7:46 AM: video layout idea, "maps and explore linked together", some things overlapping.
+
+## VOIDAJ Verify (Nuel, 1:58 PM, pasted by David)
+
+Nuel's summary of how verification should work. Nothing is built from it yet.
+
+1. **Basic account:** email by code or link (required at sign-up, already the case); phone by code, required only to unlock some activities.
+2. **Personal identity:** government ID, a live selfie with face match, through a third-party provider. Gives an "Identity Verified" badge. Optional for most people, required for higher-risk activities.
+3. **Business:** registration details, the owner or representative verified, documents if needed. Gives a separate "Business Verified" badge.
+4. **Professional:** identity, plus certificates or licences, confirmed independently where possible. Can come later.
+5. **Across features:** profiles, Business & Skills, Jobs & Services, events, communities, VOIDAJ Digital Cards, promotions and adverts. Verify once and reuse it everywhere.
+6. **Admin:** see requests and their status; approve, reject or ask for more; suspend or revoke; handle appeals; choose which activities need which level; see history and suspicious activity; change requirements without a rebuild.
+7. **Providers:** Smile ID, Prembly, Dojah or similar. Must work across countries and their ID types. Compare the cost per check first.
+8. **Privacy:** the provider holds documents and biometrics; VOIDAJ keeps only the result and a reference. ID numbers are never shown publicly.
+9. **Badges:** verification badges stay separate from achievement, early-member, subscription, reputation and other badges. Paying never makes someone verified. Tapping a badge explains what was checked.
+
+**Where VOIDAJ is today:** email codes before sign-up are done. ID checks are a manual review (ID photo and selfie, approved or rejected under Admin → IDs), with revoke. There's no phone check, no business or professional verification, and no third-party provider yet.
+
+# Nov 27 evening – Nov 28 morning (8:35 PM – 5:44 AM)
+
+## Built
+
+| Time | Nuel said | What changed |
+|---|---|---|
+| 12:46 AM | Change the name font on the Home card | The name in "Good morning, Nuel" is in the same type as the line, not italic serif. |
+| 12:46 AM | Remove Create | Gone from the Home card (it's still in the side panel's Add Hub and the bottom bar). |
+| 12:46 AM | Connections and followers only | The profile panel on the Home card shows Connections and Followers. |
+| 12:46 AM | Suggest what the fourth box is for | Businesses in that city, next to Events, Open jobs and Communities. |
+| 12:46 AM | When you slide up, the map should reduce to an icon beside search | Once you scroll past the map, a map icon appears next to the search bar; tapping it scrolls back up with the map in full view. |
+| 5:44 AM | Tap any username to get to their profile | Names and photos on the post page, on takes and on business reviews now open the profile (the feed already did). |
+| 11:38 PM / 11:45 PM | Reserved usernames and a username section on the dashboard | Built-in blocked names (admin, support, verified, voidaj, everyone…), look-alikes refused (v0idaj, adm1n), and Admin → Usernames: check availability, reserve (restricted / official / place / premium), release, give a name to an account, and see the history of every change. |
+
+## Still open
+
+| Time | Nuel said | Why it's open |
+|---|---|---|
+| 11:38 PM / 11:45 PM | Username Reservation and Protection System (four categories) | Both messages are cut off after "1. Restricted Usernames". The other three categories may need changes to the ones above. |
+| 12:01 AM | VOIDAJ Master Developer Checklist | Cut off. Needs pasting. |
+| 5:42 AM | Event page: the empty blue cover and "Interested" circled, "Can move it to anywhere tho there" | Not clear what should move where. Ask him. |
+
+## Answered in chat, no code
+
+- 8:35 PM: the tester invite message can go out (David: yes).
+- 8:53 PM: Paystack can wait until the updates are done (David: by morning).

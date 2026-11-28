@@ -79,3 +79,67 @@ describe('admin removes an account (Nov 27)', () => {
     expect(list.body.users.some((u) => u.id === spam.user.id)).toBe(false)
   })
 })
+
+describe('status reactions and replies (Nov 27)', () => {
+  it('reacts once with a chat note, lets the owner see it, and replies carry the status', async () => {
+    const owner = await signUp('Status Owner')
+    const fan = await signUp('Status Fan')
+    const posted = await owner.agent.post('/api/statuses').send({ text: 'Big announcement Monday', bg: '' })
+    const id = posted.body.id
+    await fan.agent.post(`/api/statuses/${id}/view`)
+
+    expect((await fan.agent.post(`/api/statuses/${id}/react`).send({ emoji: '🍕' })).status).toBe(400)
+    expect((await fan.agent.post(`/api/statuses/${id}/react`).send({ emoji: '🔥' })).body.reaction).toBe('🔥')
+    expect((await fan.agent.post(`/api/statuses/${id}/react`).send({ emoji: '❤️' })).body.reaction).toBe('❤️')
+    expect((await owner.agent.post(`/api/statuses/${id}/react`).send({ emoji: '❤️' })).status).toBe(400)
+
+    const seen = await owner.agent.get(`/api/statuses/${id}/viewers`)
+    expect(seen.body.viewers).toEqual([expect.objectContaining({ id: fan.user.id, reaction: '❤️' })])
+    expect((await fan.agent.get(`/api/statuses/${id}/viewers`)).status).toBe(404)
+
+    const groups = (await fan.agent.get('/api/statuses')).body.groups
+    expect(groups.find((g) => g.user.id === owner.user.id).statuses[0].myReaction).toBe('❤️')
+
+    // Only the first reaction lands in the chat.
+    let chat = (await owner.agent.get(`/api/messages/${fan.user.id}`)).body.messages
+    expect(chat.filter((m) => m.body.startsWith('Reacted')).length).toBe(1)
+    expect(chat[0].context).toMatchObject({ kind: 'status', title: 'Big announcement Monday' })
+
+    await fan.agent.post(`/api/messages/${owner.user.id}`).send({ body: 'Can’t wait', context: { kind: 'status', id } })
+    chat = (await owner.agent.get(`/api/messages/${fan.user.id}`)).body.messages
+    expect(chat.at(-1)).toMatchObject({ body: 'Can’t wait', context: { kind: 'status', id } })
+  })
+})
+
+describe('reserved usernames (Nov 27)', () => {
+  it('blocks official names and look-alikes, and admins can reserve, give and release', async () => {
+    const { default: q } = await import('../server/db.js')
+    const a = await signUp('Name Picker')
+    expect((await a.agent.patch('/api/auth/me').send({ handle: 'admin' })).status).toBe(409)
+    expect((await a.agent.patch('/api/auth/me').send({ handle: 'v0idaj_help' })).status).toBe(409)
+    expect((await a.agent.get('/api/handle-check').query({ h: 'support' })).body.available).toBe(false)
+    // An automatic username skips the protected words.
+    const s = await signUp('Support Desk')
+    expect(s.user.handle).not.toMatch(/support/)
+
+    const boss = await signUp('Name Boss')
+    await q.run('UPDATE users SET is_admin = 1 WHERE id = ?', boss.user.id)
+    expect((await a.agent.post('/api/admin/usernames').send({ handle: 'lagos' })).status).toBe(403)
+    expect((await boss.agent.post('/api/admin/usernames').send({ handle: 'lagos', category: 'place' })).status).toBe(200)
+    expect((await a.agent.patch('/api/auth/me').send({ handle: 'lagos' })).status).toBe(409)
+    expect((await boss.agent.get('/api/admin/usernames/check').query({ h: 'lagos' })).body.status).toBe('reserved')
+
+    const me = (await a.agent.get('/api/auth/me')).body.user
+    const given = await boss.agent.post('/api/admin/usernames/lagos/assign').send({ user: me.handle })
+    expect(given.status).toBe(200)
+    expect(given.body.user.handle).toBe('@lagos')
+    // The person it was given to keeps it when they save their profile.
+    expect((await a.agent.patch('/api/auth/me').send({ handle: 'lagos' })).status).toBe(200)
+
+    const list = (await boss.agent.get('/api/admin/usernames')).body
+    expect(list.reserved.find((r) => r.handle === 'lagos').assignedTo.id).toBe(me.id)
+    expect(list.history.map((h) => h.action)).toEqual(expect.arrayContaining(['reserved', 'assigned']))
+
+    expect((await boss.agent.delete('/api/admin/usernames/lagos')).status).toBe(200)
+  })
+})

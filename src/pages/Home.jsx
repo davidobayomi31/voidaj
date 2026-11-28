@@ -2,7 +2,7 @@
 // city" card he liked, status rings, quick icons, then For You /
 // Following / Nearby and a feed of posts with events, people to follow
 // and jobs woven in between.
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { EVENTS, USERS, PURPOSE } from '../data/seed.js'
 import { placeLabel, findCity } from '../places.js'
@@ -207,6 +207,28 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
   // panel away so the map can be seen (and moved) properly.
   const place = user && homeCity ? findCity(homeCity, user.country) : null
   const [clear, setClear] = useState(false)
+  // Scrolled past the map, it shrinks to an icon beside the search bar
+  // (Nuel, Nov 28). The top bar listens for this; tapping the icon brings
+  // you back up with the map in full view.
+  const heroRef = useRef(null)
+  useEffect(() => {
+    const el = heroRef.current
+    if (!place || !el) return
+    let last = null
+    const check = () => {
+      const hidden = el.getBoundingClientRect().bottom < 90
+      if (hidden !== last) { last = hidden; window.dispatchEvent(new CustomEvent('voidaj:hero-map', { detail: { hidden } })) }
+    }
+    check()
+    window.addEventListener('scroll', check, { passive: true })
+    const see = () => setClear(true)
+    window.addEventListener('voidaj:see-map', see)
+    return () => {
+      window.removeEventListener('scroll', check)
+      window.removeEventListener('voidaj:see-map', see)
+      window.dispatchEvent(new CustomEvent('voidaj:hero-map', { detail: { hidden: false } }))
+    }
+  }, [place?.name]) // eslint-disable-line react-hooks/exhaustive-deps
   const mode = useMode()
   const navigate = useNavigate()
   // Events with a place, pinned on the map: members' events (placed by the
@@ -219,7 +241,7 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
   const hour = new Date().getHours()
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
   return (
-    <section className={`hero-x hero-x-clear${place ? ' hero-x-mapped' : ''}${place && clear ? ' hero-x-see' : ''}`}>
+    <section ref={heroRef} className={`hero-x hero-x-clear${place ? ' hero-x-mapped' : ''}${place && clear ? ' hero-x-see' : ''}`}>
       {place
         ? <Suspense fallback={<HeroSlides photos={photos} />}><HeroMap lon={place.lon} lat={place.lat} mode={mode} label={`Map of ${city}`} events={mapEvents} onOpenEvent={(e) => navigate(`/event/${e.id}`)} /></Suspense>
         : <HeroSlides key={photos.map((p) => p.src).join()} photos={photos} />}
@@ -243,7 +265,6 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
           {user ? (
             <>
               <Link to="/explore" className="btn primary">Explore {city} <Icon name="arrow" size={15} /></Link>
-              <Link to="/add" className="btn glass"><Icon name="plus" size={15} /> Create</Link>
             </>
           ) : (
             <>
@@ -260,6 +281,7 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
             <Link to="/events"><b>{counts.events}</b><span>Events</span></Link>
             <Link to="/jobs"><b>{counts.jobs}</b><span>Open jobs</span></Link>
             <Link to="/communities"><b>{counts.communities}</b><span>Communities</span></Link>
+            <Link to="/businesses"><b>{counts.businesses ?? '–'}</b><span>Businesses</span></Link>
           </nav>
         ) : (
           <nav className="hero-x-stats hero-x-tiles" aria-label="What you can do on VOIDAJ">
@@ -285,9 +307,9 @@ function YourSpace({ inHero = false }) {
         <span><b>{user.name}</b><em>View profile</em></span>
       </Link>
       <div className="ys-stats">
+        {/* Nuel, Nov 28: connections and followers only. */}
         <Link to="/profile/me"><b>{profile.connections.length}</b><span>Connections</span></Link>
-        <Link to="/communities?tab=mine"><b>{profile.communities.length}</b><span>Communities</span></Link>
-        <Link to="/badges"><b>{j ? j.badges.length + j.custom.length : '–'}</b><span>Badges</span></Link>
+        <Link to="/profile/me"><b>{profile.followerCount ?? 0}</b><span>Followers</span></Link>
       </div>
       {j && (
         <Link to="/badges" className="ys-level">
@@ -356,6 +378,12 @@ export default function Home() {
   // until the member goes back to their own city (Nuel, Nov 27: "Places is
   // not working properly" — Home used to ignore the choice).
   const city = place || profile.city || ''
+  // The fourth box on the Home card: businesses in this city (Nuel, Nov 28).
+  const [bizCount, setBizCount] = useState(null)
+  useEffect(() => {
+    if (!user) return
+    api.listBusinesses({ city }).then((b) => setBizCount(b.length)).catch(() => setBizCount(null))
+  }, [user?.id, city]) // eslint-disable-line react-hooks/exhaustive-deps
   const away = !!profile.city && city.toLowerCase() !== profile.city.toLowerCase()
   // Nearby: posts for your city and from local communities.
   const shown = feed && (tab === 'nearby'
@@ -383,6 +411,7 @@ export default function Home() {
         events: [...madeEvents, ...EVENTS].length,
         jobs: jobs.length,
         communities: communities.filter((c) => (c.city || '').toLowerCase() === city.toLowerCase()).length || communities.length,
+        businesses: bizCount,
       }} />
 
       {/* Visitors who aren't signed in get a short tour, not the whole feed

@@ -24,7 +24,8 @@ import { paymentRoutes } from './payments.js'
 import { idCheckRoutes, deleteChecksFor } from './id-checks.js'
 import { serviceRoutes } from './services.js'
 import { suggestionRoutes } from './suggestions.js'
-import { uniqueHandle, isHandleClash, usernameTaken, USERNAME_RE, tidyCity } from './handles.js'
+import { uniqueHandle, isHandleClash, usernameTaken, USERNAME_RE, tidyCity, reservedReason } from './handles.js'
+import { registerUsernameAdmin, recordHandle } from './usernames.js'
 import { adRoutes } from './ads.js'
 import { buildAnalytics } from './analytics.js'
 import { seedIfEmpty, seedExtras, keepDemoStatuses } from './seed.js'
@@ -436,6 +437,8 @@ app.patch('/api/auth/me', requireAuth, async (req, res) => {
     const h = String(b.handle).trim().replace(/^@/, '').toLowerCase()
     if (!USERNAME_RE.test(h)) return err(res, 400, 'Usernames are 3–20 letters, numbers or underscores.')
     if (await usernameTaken(h, cur.id)) return err(res, 409, `@${h} is already taken.`)
+    const why = await reservedReason(h, cur.id)
+    if (why) return err(res, 409, why)
     handle = '@' + h
   }
   let country = cur.country || DEFAULT_COUNTRY
@@ -463,6 +466,7 @@ app.patch('/api/auth/me', requireAuth, async (req, res) => {
   await q.run(`UPDATE users SET handle=?, phone=?, settings=?, city=?, country=?, socials=? WHERE id=?`,
     handle, phone, JSON.stringify(settings ?? readSettings(cur)), city, country,
     socials ? JSON.stringify(socials) : (cur.socials || '[]'), cur.id)
+  if (handle !== cur.handle) await recordHandle({ userId: cur.id, handle, oldHandle: cur.handle, action: 'changed', actorId: cur.id })
   await q.run(`UPDATE users SET portfolio=?, name=?, title=?, area=?, bio=?, privacy=?, interests=?, goals=?, skills=?, job_skills=?, onboarded=? WHERE id=?`,
       portfolio ? JSON.stringify(portfolio) : (cur.portfolio || '[]'),
       b.name?.trim() || cur.name,
@@ -1337,12 +1341,16 @@ app.get('/api/statuses', async (req, res) => {
   const rows = (await q.all('SELECT * FROM statuses WHERE expires_at > ? ORDER BY created_at ASC', t)).filter((r) => !hide.has(r.user_id))
   const following = req.userId ? new Set((await q.all('SELECT followee_id FROM follows WHERE follower_id = ?', req.userId)).map((r) => r.followee_id)) : new Set()
   const viewed = req.userId ? new Set((await q.all('SELECT status_id FROM status_views WHERE user_id = ?', req.userId)).map((r) => r.status_id)) : new Set()
+  const reacted = req.userId
+    ? new Map((await q.all('SELECT status_id, emoji FROM status_reactions WHERE user_id = ?', req.userId)).map((r) => [r.status_id, r.emoji]))
+    : new Map()
   const byUser = new Map()
   for (const r of rows) {
     if (!byUser.has(r.user_id)) byUser.set(r.user_id, [])
     byUser.get(r.user_id).push({
       id: r.id, image: r.image, text: r.text, bg: r.bg, createdAt: r.created_at,
       ago: timeAgo(r.created_at), viewed: viewed.has(r.id) || r.user_id === req.userId,
+      myReaction: reacted.get(r.id) || null,
     })
   }
   const groups = []
@@ -1379,10 +1387,45 @@ app.post('/api/statuses/:id/view', requireAuth, async (req, res) => {
   res.json({ ok: true })
 })
 
+// React to a status with one emoji (again, or null, to take it back). The
+// first reaction also lands in their chat, so they hear about it.
+const STATUS_REACTIONS = ['❤️', '😂', '😮', '😢', '🔥', '👏']
+app.post('/api/statuses/:id/react', requireAuth, async (req, res) => {
+  const st = await q.get('SELECT * FROM statuses WHERE id = ? AND expires_at > ?', req.params.id, now())
+  if (!st) return err(res, 404, 'That status has gone.')
+  if (st.user_id === req.userId) return err(res, 400, 'You can’t react to your own status.')
+  if (await guard.eitherBlocked(req.userId, st.user_id)) return err(res, 403, 'You can’t react to this status.')
+  const emoji = req.body?.emoji ?? null
+  if (emoji !== null && !STATUS_REACTIONS.includes(emoji)) return err(res, 400, 'Pick one of the reactions.')
+  const before = await q.get('SELECT emoji FROM status_reactions WHERE status_id = ? AND user_id = ?', st.id, req.userId)
+  if (!emoji) {
+    await q.run('DELETE FROM status_reactions WHERE status_id = ? AND user_id = ?', st.id, req.userId)
+    return res.json({ reaction: null })
+  }
+  await q.run(`INSERT INTO status_reactions (status_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT (status_id, user_id) DO UPDATE SET emoji = EXCLUDED.emoji, created_at = EXCLUDED.created_at`, st.id, req.userId, emoji, now())
+  if (!before) {
+    await q.run('INSERT INTO dm_messages (id, from_id, to_id, body, media, context, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      uid('dm'), req.userId, st.user_id, `Reacted ${emoji} to your status`, '[]', JSON.stringify(await statusContext(st.id)), now())
+  }
+  res.json({ reaction: emoji })
+})
+
+// Who has seen your status, and how they reacted. Yours only.
+app.get('/api/statuses/:id/viewers', requireAuth, async (req, res) => {
+  const st = await q.get('SELECT id, user_id FROM statuses WHERE id = ?', req.params.id)
+  if (!st || st.user_id !== req.userId) return err(res, 404, 'Status not found.')
+  const rows = await q.all(`SELECT u.*, r.emoji FROM status_views v JOIN users u ON u.id = v.user_id
+    LEFT JOIN status_reactions r ON r.status_id = v.status_id AND r.user_id = v.user_id
+    WHERE v.status_id = ? AND u.deleted_at IS NULL`, st.id)
+  res.json({ viewers: rows.map((u) => ({ ...publicUser(u), reaction: u.emoji || null })) })
+})
+
 app.delete('/api/statuses/:id', requireAuth, async (req, res) => {
   const { changes } = await q.run('DELETE FROM statuses WHERE id = ? AND user_id = ?', req.params.id, req.userId)
   if (!changes) return err(res, 404, 'Status not found.')
   await q.run('DELETE FROM status_views WHERE status_id = ?', req.params.id)
+  await q.run('DELETE FROM status_reactions WHERE status_id = ?', req.params.id)
   res.json({ ok: true })
 })
 
@@ -1459,7 +1502,9 @@ app.get('/api/tags/:tag', async (req, res) => {
 app.get('/api/handle-check', async (req, res) => {
   const h = String(req.query.h || '').trim().replace(/^@/, '').toLowerCase()
   if (!USERNAME_RE.test(h)) return res.json({ available: false, reason: 'Use 3–20 letters, numbers or underscores.' })
-  res.json({ available: !(await usernameTaken(h, req.userId || null)), reason: '' })
+  if (await usernameTaken(h, req.userId || null)) return res.json({ available: false, reason: `@${h} is already taken.` })
+  const why = await reservedReason(h, req.userId || null)
+  res.json({ available: !why, reason: why })
 })
 
 app.get('/api/handles/:handle', async (req, res) => {
@@ -1991,7 +2036,7 @@ app.get('/api/v/:handle', async (req, res) => {
 // What a message is about. The client says which job, post, event,
 // community or profile; the title, picture and link come from the
 // database where they can, so nobody can label a chat with a fake job.
-const CONTEXT_KINDS = ['job', 'post', 'event', 'community', 'profile', 'person', 'map', 'business']
+const CONTEXT_KINDS = ['job', 'post', 'event', 'community', 'profile', 'person', 'map', 'business', 'status']
 async function messageContext(raw, other) {
   const kind = raw?.kind
   if (!CONTEXT_KINDS.includes(kind)) return null
@@ -2025,7 +2070,17 @@ async function messageContext(raw, other) {
   }
   if (kind === 'map') return { kind, id: clip(raw.id, 40), title: clip(raw.title || raw.id, 40), sub: 'From My City', link: '/city' }
   if (kind === 'business') return businessContext(raw, other)
+  // A reply or reaction to someone's status. The status itself is gone after
+  // 24 hours, so the card keeps a short copy of what it said.
+  if (kind === 'status') return statusContext(id)
   return null
+}
+
+async function statusContext(id) {
+  const st = await q.get('SELECT id, user_id, image, text FROM statuses WHERE id = ?', id)
+  if (!st) return null
+  return { kind: 'status', id: st.id, ownerId: st.user_id, title: String(st.text || '').trim().slice(0, 80) || 'Photo',
+    sub: 'Status', image: String(st.image || '').startsWith('data:') ? '' : st.image || '', link: '' }
 }
 
 app.get('/api/messages', requireAuth, async (req, res) => {
@@ -2222,6 +2277,7 @@ idCheckRoutes(app)
 serviceRoutes(app)
 suggestionRoutes(app)
 adRoutes(app)
+registerUsernameAdmin(app)
 
 // ── Companion ────────────────────────────────────────────────────────
 // Signed-in only. When ANTHROPIC_API_KEY is set this sends the asker's

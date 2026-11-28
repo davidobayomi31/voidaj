@@ -70,8 +70,9 @@ function CommentNode({ comment, depth, onReplied, onRefresh }) {
           ) : (
             <>
               <div className="comment-head">
-                <Avatar user={comment.author} size={24} />
-                <strong>{comment.author.name}</strong>
+                {/* Any name opens that person's profile (Nuel, Nov 28). */}
+                <Link to={`/profile/${comment.author.id}`} className="name-link"><Avatar user={comment.author} size={24} /></Link>
+                <Link to={`/profile/${comment.author.id}`} className="name-link"><strong>{comment.author.name}</strong></Link>
                 <span className="meta-dim">· {comment.ago} ago</span>
               </div>
               <p className="comment-text"><RichText text={comment.body} /></p>
@@ -163,9 +164,9 @@ export default function Thread() {
           <div className="post-card-body">
             {post.pinned && <span className="pin-badge">Pinned</span>}
             <div className="post-head">
-              <Avatar user={post.author} size={30} />
+              <Link to={`/profile/${post.author.id}`} className="name-link"><Avatar user={post.author} size={30} /></Link>
               <div className="meta-dim">
-                <strong className="post-author">{post.author.name}</strong> · {post.ago} ago
+                <Link to={`/profile/${post.author.id}`} className="name-link"><strong className="post-author">{post.author.name}</strong></Link> · {post.ago} ago
                 {community && <> · in <Link to={`/community/${community.id}`} style={{ color: community.accent }}>{community.name}</Link></>}
                 {!community && <> · {post.audience === 'city' ? <><Icon name="map-pin" size={12} /> {post.city}</> : <><Icon name="globe" size={12} /> Public</>}</>}
                 {user && post.author.id !== user.id && <> · <Link to={`/chats?dm=${post.author.id}&post=${post.id}`}><Icon name="message-circle" size={12} /> Message</Link></>}

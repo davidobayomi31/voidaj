@@ -855,6 +855,38 @@ CREATE TABLE IF NOT EXISTS images (
   owner_id TEXT,
   created_at BIGINT
 );
+-- Reactions on a status (Nuel, Nov 27: "missing a few things like
+-- reactions, takes"). One per person per status; replies go to the chat.
+CREATE TABLE IF NOT EXISTS status_reactions (
+  status_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  emoji TEXT NOT NULL,
+  created_at BIGINT,
+  PRIMARY KEY (status_id, user_id)
+);
+-- Usernames held back from ordinary sign-up (Nuel, Nov 27: "a reserved
+-- username system before public registration fully opens"). category is
+-- restricted | official | place | premium. assigned_to is set when the
+-- team hands one to a chosen account.
+CREATE TABLE IF NOT EXISTS reserved_handles (
+  handle TEXT PRIMARY KEY,
+  category TEXT NOT NULL DEFAULT 'official',
+  note TEXT DEFAULT '',
+  assigned_to TEXT,
+  created_by TEXT,
+  created_at BIGINT
+);
+-- Every username change, by the member or the team.
+CREATE TABLE IF NOT EXISTS handle_history (
+  id TEXT PRIMARY KEY,
+  user_id TEXT,
+  handle TEXT,
+  old_handle TEXT,
+  action TEXT NOT NULL,
+  actor_id TEXT,
+  note TEXT DEFAULT '',
+  created_at BIGINT
+);
 CREATE TABLE IF NOT EXISTS hidden_posts (
   user_id TEXT NOT NULL,
   post_id TEXT NOT NULL,
@@ -1325,10 +1357,11 @@ const num = (v) => Number(v) || 0
 // The full "me" object the frontend keeps as the current user.
 export async function selfUser(row) {
   if (!row) return null
-  const [communities, connections, following] = await Promise.all([
+  const [communities, connections, following, followers] = await Promise.all([
     q.all('SELECT community_id AS id, role FROM memberships WHERE user_id = ?', row.id),
     q.all('SELECT other_id FROM connections WHERE user_id = ?', row.id),
     q.all('SELECT followee_id FROM follows WHERE follower_id = ?', row.id),
+    q.get('SELECT COUNT(*)::int AS n FROM follows WHERE followee_id = ?', row.id),
   ])
   return {
     ...publicUser(row),
@@ -1341,6 +1374,7 @@ export async function selfUser(row) {
     roles: Object.fromEntries(communities.map((c) => [c.id, c.role])),
     connections: connections.map((r) => r.other_id),
     following: following.map((r) => r.followee_id),
+    followerCount: followers?.n ?? 0,
     jobSkills: json(row.job_skills),
     // Private to the member themselves — never in publicUser.
     email: row.email, phone: row.phone || '',

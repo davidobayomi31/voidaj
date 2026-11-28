@@ -298,6 +298,18 @@ function Header() {
   const { user } = useApp()
   const location = useLocation()
   const attention = useAttentionCount()
+  // Home's map, shrunk to an icon once you've scrolled past it.
+  const [mapIcon, setMapIcon] = useState(false)
+  useEffect(() => {
+    const on = (e) => setMapIcon(!!e.detail?.hidden)
+    window.addEventListener('voidaj:hero-map', on)
+    return () => window.removeEventListener('voidaj:hero-map', on)
+  }, [])
+  const showMap = mapIcon && location.pathname === '/home'
+  const openMap = () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+    window.dispatchEvent(new Event('voidaj:see-map'))
+  }
   if (IMMERSIVE.includes(location.pathname)) return null
 
   return (
@@ -313,6 +325,11 @@ function Header() {
       <div className="topbar-right">
         {/* Nuel, Nov 27: only search and notifications up here. Create lives
             in the side panel (Add Hub) and on Home. */}
+        {showMap && (
+          <button type="button" className="icon-btn subtle bar-icon topbar-map" onClick={openMap} aria-label="Back to the map">
+            <Icon name="map" size={19} />
+          </button>
+        )}
         <NavLink to="/explore" className="icon-btn subtle bar-icon topbar-search-icon" aria-label="Search">
           <Icon name="search" size={19} />
         </NavLink>
