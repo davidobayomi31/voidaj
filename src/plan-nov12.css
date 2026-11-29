@@ -677,3 +677,22 @@
 .un-list li:first-child { border-top: 0; }
 .un-list li .meta-dim { flex: 1; }
 .un-builtin summary { cursor: pointer; font-size: 13.5px; font-weight: 600; }
+
+/* Adverts on Home stand out (Nuel, Nov 28): a warm amber panel with its
+   own header and a solid button, instead of a plain white card. */
+.partners-panel.ads-standout {
+  --ad-warm: #F59E0B; --ad-warm-ink: #7A4A00;
+  background: linear-gradient(160deg, #FFF6E0 0%, #FFE9C2 100%);
+  border: 0; box-shadow: 0 6px 20px rgba(180, 110, 0, 0.16);
+}
+.ads-standout-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ads-standout-tag { display: inline-flex; align-items: center; gap: 5px; background: var(--ad-warm); color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; }
+.ads-standout-tag .icon { color: #fff; }
+.ads-standout-sub { font-size: 13px; font-weight: 600; color: var(--ad-warm-ink); }
+.ads-standout .ad2 { background: #fff; border-color: rgba(180, 110, 0, 0.18); }
+.ads-standout .ad2-tag { background: var(--ad-warm); color: #fff; }
+.btn.ads-standout-cta { background: var(--ad-warm); color: #fff; border: 0; font-weight: 700; justify-content: center; }
+.btn.ads-standout-cta:hover { background: #D97706; }
+:root[data-theme="dark"] .partners-panel.ads-standout { --ad-warm-ink: #FCD34D; background: linear-gradient(160deg, #3A2A0A 0%, #2A1E08 100%); box-shadow: none; }
+:root[data-theme="dark"] .ads-standout .ad2 { background: var(--surface); }
+:root:not([data-theme="dark"]) .ads-standout .ad2 strong { color: #141414; }

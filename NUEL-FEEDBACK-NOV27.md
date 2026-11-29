@@ -100,3 +100,17 @@ Nuel's summary of how verification should work. Nothing is built from it yet.
 
 - 8:35 PM: the tester invite message can go out (David: yes).
 - 8:53 PM: Paystack can wait until the updates are done (David: by morning).
+
+# Nov 28 afternoon (2:05 PM – 4:03 PM)
+
+## Built
+
+| Time | Nuel said | What changed |
+|---|---|---|
+| 4:03 PM | The Adverts strip on Home: "make this stand out a bit, either by colour or a different design" | The phone Adverts panel is now a warm amber card with an "Adverts" pill, a "Local businesses near you" line, amber Advert tags and a solid "Advertise your business" button. It has a dark-mode version too. |
+
+## Still open
+
+| Time | Nuel said | Why it's open |
+|---|---|---|
+| 2:05 PM | "Might have to change it from community to circle" | The name appears in about 300 places in the app (menus, buttons, pages, notifications). Waiting for a firm yes before renaming. Web addresses (/communities) would stay the same. |

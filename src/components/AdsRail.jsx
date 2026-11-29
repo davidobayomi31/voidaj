@@ -291,13 +291,19 @@ export function HomeAds({ max = 4 }) {
     return () => clearInterval(t)
   }, [all.length, max])
   return (
-    <div className="partners-panel" aria-label="Adverts">
-      <div className="hx-label"><Icon name="tag" size={12} /> Adverts</div>
+    // Nuel, Nov 28: "We need to make this stand out a bit, either by colour
+    // or a different design." A warm panel of its own, set apart from the
+    // blue of the rest of Home.
+    <div className="partners-panel ads-standout" aria-label="Adverts">
+      <div className="ads-standout-head">
+        <span className="ads-standout-tag"><Icon name="tag" size={12} /> Adverts</span>
+        <span className="ads-standout-sub">Local businesses near you</span>
+      </div>
       <div className="partners-list">
         {windowOf(all, i, max).map((ad, n) => <AdCard key={ad.id} ad={ad} active={n === 0} />)}
       </div>
-      <button type="button" className="btn brand-outline small" onClick={() => (user ? setShowForm(true) : navigate('/auth'))}>
-        <Icon name="plus" size={13} /> Advertise
+      <button type="button" className="btn small ads-standout-cta" onClick={() => (user ? setShowForm(true) : navigate('/auth'))}>
+        <Icon name="plus" size={13} /> Advertise your business
       </button>
       {showForm && <AdvertiseForm onClose={() => setShowForm(false)} />}
     </div>
