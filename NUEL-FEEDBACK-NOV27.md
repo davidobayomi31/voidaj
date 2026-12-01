@@ -114,3 +114,24 @@ Nuel's summary of how verification should work. Nothing is built from it yet.
 | Time | Nuel said | Why it's open |
 |---|---|---|
 | 2:05 PM | "Might have to change it from community to circle" | The name appears in about 300 places in the app (menus, buttons, pages, notifications). Waiting for a firm yes before renaming. Web addresses (/communities) would stay the same. |
+
+# Nov 29 (2:16 PM – 6:19 PM)
+
+## Built
+
+| Time | Nuel said | What changed |
+|---|---|---|
+| 3:10 PM | "Can we also introduce first time navigation tutorial" | A short tour the first time someone lands on Home after setting up: it spotlights Home, Explore, Add Hub, Chat, You, then search and notifications, one at a time (Next / Back / Skip). It shows once per device; "Take the tour" in the profile menu replays it. |
+| 3:13 PM | "A spot that show all active friends at the moment" | An "Active now" card under the statuses on Home: people you're connected to or follow who were online in the last few minutes. Tap one to message them. Refreshes every minute, never shows someone across a block. |
+| 4:06 PM | "Allow the option to input a category ... just in case it's not part of initial suggestions" | Events and communities: pick "Other (type your own)" and a box opens to type it. It shows on the card in their own words and is filed under Other in the filters. (Businesses already had this.) |
+| 4:28 PM | Explore: "keep it but a more distinctive view ... news sections and like hot this week" | Explore now opens with a ranked **Hot this week** list (most sparks, takes and looms in the last 7 days; "Hot right now" when the week is quiet), a **News in {city}** section of the newest posts as headlines, and coloured icons on every section heading. Trending, Suggested, Places and Popular stay. |
+| 4:41 PM | Profile: "Abuja 🇨🇦", "I think there is a bug here" | His phone guessed Canada at sign-up, so the flag was Canada's. The flag now follows the city when we know where it is (Abuja → 🇳🇬), otherwise the country picked. |
+| 4:41 PM | Notifications: "Can I get a more defined design" | Sections are a row of chips you can swipe (with counts, always visible). Notifications are grouped into Today / This week / Earlier, each card has a coloured edge for where it came from, a clearer label, the time, and an arrow. |
+| 6:19 PM | Google Search Console: "Duplicate without user-selected canonical" | Every page now tells Google its one address (`<link rel="canonical">` on voidaj.com, no trailing slash, no `?tab=`). After deploying, use "Validate fix" in Search Console. |
+
+## Still open
+
+| Time | Nuel said | Why it's open |
+|---|---|---|
+| 4:08 PM | "Business accounts and service accounts go under review before approval but we would have to talk about this cuz it only affect certain types of like health" | His words: to discuss first. Which categories need review (health, and what else?), and whether they're hidden until approved or shown with a "Pending review" label. |
+| Nov 28, 2:05 PM | Community → Circle | Still waiting for a firm yes (about 300 places in the app). |

@@ -12,7 +12,7 @@ import * as api from '../api.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
 import { EventFunds } from '../components/EventFunds.jsx'
 import { Avatar } from '../components/bits.jsx'
-import { categoryOf } from '../categories.js'
+import { tagOf } from '../categories.js'
 import { CategoryTag } from '../components/Categories.jsx'
 import { icsFor } from '../ics.js'
 import { eventTimeLabel, flagOf } from '../countries.js'
@@ -126,7 +126,7 @@ export default function EventDetail() {
           <span className="ev-date"><b>{d.toLocaleDateString('en-GB', { day: 'numeric' })}</b>{d.toLocaleDateString('en-GB', { month: 'short' })}</span>
         </div>
         <div className="evd-main">
-          <span className="ev-tags"><CategoryTag id={categoryOf(event)} short={false} />{event.format && event.format !== 'in-person' && <span className="cat-tag plain">{event.format === 'online' ? 'Online' : 'Hybrid'}</span>}</span>
+          <span className="ev-tags"><CategoryTag id={tagOf(event)} short={false} />{event.format && event.format !== 'in-person' && <span className="cat-tag plain">{event.format === 'online' ? 'Online' : 'Hybrid'}</span>}</span>
           <h1>{event.title}</h1>
           {event.ended && <p className="ended-note"><Icon name="clock" size={13} /> This event has ended. It no longer shows in lists.</p>}
           <ul className="evd-facts">

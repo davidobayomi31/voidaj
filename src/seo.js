@@ -29,3 +29,21 @@ export function useSeo({ title, description, noindex } = {}) {
     return () => { document.title = DEFAULT_TITLE; meta('description', DEFAULT_DESCRIPTION); meta('robots', null) }
   }, [title, description, noindex])
 }
+
+// Every page names its one true address (Nuel, Nov 29: Search Console
+// flagged "Duplicate without user-selected canonical"). The app answers the
+// same page at voidaj.com and www.voidaj.com, with or without a trailing
+// slash or ?tab=… in the address; this tells Google which one to list.
+const ORIGIN = 'https://voidaj.com'
+export function canonicalFor(pathname) {
+  const path = String(pathname || '/').replace(/\/+$/, '') || '/'
+  return ORIGIN + (path === '/' ? '/' : path)
+}
+export function Canonical({ pathname }) {
+  useEffect(() => {
+    let el = document.head.querySelector('link[rel="canonical"]')
+    if (!el) { el = document.createElement('link'); el.setAttribute('rel', 'canonical'); document.head.appendChild(el) }
+    el.setAttribute('href', canonicalFor(pathname))
+  }, [pathname])
+  return null
+}

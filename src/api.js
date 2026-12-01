@@ -213,6 +213,7 @@ export const confirmEmail = (code) => req('/auth/confirm-email', { method: 'POST
 export const resendEmailCode = () => req('/auth/email-code', { method: 'POST' })
 export const toggleBlock = (userId) => req(`/users/${userId}/block`, { method: 'POST' })
 export const myBlocks = () => req('/me/blocks').then((d) => d.people)
+export const activeFriends = () => req('/friends/active').then((d) => d.people)
 // Events: the organisers' side.
 const ev = (id) => `/events/${encodeURIComponent(id)}`
 export const manageEvent = (id) => req(`${ev(id)}/manage`)

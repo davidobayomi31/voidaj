@@ -7,7 +7,7 @@ import path from 'path'
 import fs from 'fs'
 import { fileURLToPath } from 'url'
 import q, {
-  init, selfUser, publicUser, getUserByEmail, getUserById,
+  init, selfUser, publicUser, ACTIVE_WINDOW_MS, getUserByEmail, getUserById,
   serializeCommunity, serializePost, threadForPost,
   serializeJob, serializeChat, serializeChatMessage, serializeDm,
   serializeAd, serializeLive, serializeEvent, SPARK_KINDS, journey, parseJson, mediaLabel, timeAgo,
@@ -1010,6 +1010,19 @@ async function blockedEitherWay(userId) {
   const rows = await q.all('SELECT blocked_id AS id FROM user_blocks WHERE blocker_id = ? UNION SELECT blocker_id AS id FROM user_blocks WHERE blocked_id = ?', userId, userId)
   return new Set(rows.map((r) => r.id))
 }
+
+// Friends who are on VOIDAJ right now (Nuel, Nov 29: "a spot that show all
+// active friends at the moment"): people you're connected to or follow,
+// seen in the last few minutes, never across a block.
+app.get('/api/friends/active', requireAuth, async (req, res) => {
+  const since = Date.now() - ACTIVE_WINDOW_MS
+  const rows = await q.all(`SELECT u.* FROM users u WHERE u.deleted_at IS NULL AND u.id <> ? AND u.last_seen_at > ?
+    AND (u.id IN (SELECT other_id FROM connections WHERE user_id = ?) OR u.id IN (SELECT user_id FROM connections WHERE other_id = ?)
+      OR u.id IN (SELECT followee_id FROM follows WHERE follower_id = ?))
+    ORDER BY u.last_seen_at DESC LIMIT 30`, req.userId, since, req.userId, req.userId, req.userId)
+  const blocked = await blockedEitherWay(req.userId)
+  res.json({ people: rows.filter((r) => !blocked.has(r.id)).map(publicUser) })
+})
 
 app.get('/api/me/blocks', requireAuth, async (req, res) => {
   const rows = await q.all('SELECT u.* FROM user_blocks b JOIN users u ON u.id = b.blocked_id WHERE b.blocker_id = ? ORDER BY b.created_at DESC', req.userId)

@@ -34,6 +34,7 @@ import { OCCUPATIONS } from '../components/JobPeople.jsx'
 import { ReviewsPanel, ProfileMore } from '../components/Trust.jsx'
 import { showVerifiedTick, verifiedLabel, verifiedLongLabel } from '../verification.js'
 import { flagOf } from '../countries.js'
+import { findCity } from '../places.js'
 import { GENDER_OPTIONS, isGenderCode, genderLabel } from '../gender.js'
 
 const PRIVACY_LEVELS = [
@@ -470,6 +471,11 @@ function SavedTab() {
   )
 }
 
+// The flag follows the city when we know where the city is (Nuel, Nov 29:
+// "Abuja 🇨🇦" — his phone guessed Canada at sign-up). Otherwise the country
+// they picked.
+const placeCountry = (u) => findCity(u.city, u.country)?.country || u.country
+
 export default function Profile() {
   const { id: idParam, handle } = useParams()
   const { profile, user: me, loading, saveProfile, connect, follow } = useApp()
@@ -569,7 +575,7 @@ export default function Profile() {
           {(picked?.headline || user.title) && <p className="pf-headline">{picked ? picked.headline || user.title : user.title}</p>}
           {user.bio && !picked && <p className="pf2-bio">{user.bio}</p>}
           <div className="pf-meta">
-            <span><Icon name="map-pin" size={13} /> {locationFor(user, isMe)}{user.country && (isMe ? user.privacy !== 'hidden' : true) && ` ${flagOf(user.country)}`}</span>
+            <span><Icon name="map-pin" size={13} /> {locationFor(user, isMe)}{user.country && (isMe ? user.privacy !== 'hidden' : true) && ` ${flagOf(placeCountry(user))}`}</span>
             {genderLabel(user.gender) && <span><Icon name="user" size={13} /> {genderLabel(user.gender)}</span>}
             {joined(user.joinedAt) && <span><Icon name="calendar" size={13} /> Joined {joined(user.joinedAt)}</span>}
             {seen && <span className={`presence-text ${user.active ? 'on' : ''}`}>{user.active && <span className="presence-dot" aria-hidden="true" />}{seen}</span>}

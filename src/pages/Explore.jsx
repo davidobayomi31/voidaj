@@ -41,6 +41,64 @@ function PhotoCard({ to, img, title, sub, onClick, tone = 'grad', icon = 'sparkl
   return onClick ? <button className="xp-card" onClick={onClick}>{body}</button> : <Link to={to} className="xp-card">{body}</Link>
 }
 
+// Hot this week: the posts people engaged with most in the last 7 days,
+// ranked (Nuel, Nov 29: "a more distinctive view ... news sections and like
+// hot this week"). Takes and looms count for more than a spark.
+const heat = (p) => (p.score || 0) + 2 * (p.commentCount || 0) + 3 * (p.loomCount || 0)
+const headline = (p) => {
+  const t = (p.title || p.body || '').replace(/\s+/g, ' ').trim()
+  return t.length <= 90 ? t : `${t.slice(0, 90).replace(/\s+\S*$/, '')}…`
+}
+const WEEK = 7 * 24 * 60 * 60 * 1000
+
+function HotThisWeek({ posts }) {
+  const recent = posts.filter((p) => !p.loomOf && Date.now() - (p.createdAt || 0) < WEEK)
+  const thisWeek = recent.length >= 3
+  const ranked = [...(thisWeek ? recent : posts.filter((p) => !p.loomOf))].sort((a, b) => heat(b) - heat(a)).slice(0, 5)
+  if (!ranked.length) return null
+  return (
+    <section className="section xp-hot">
+      <div className="row-head"><h2><span className="xp-head-tile hot"><Icon name="flame" size={15} /></span> {thisWeek ? 'Hot this week' : 'Hot right now'}</h2></div>
+      <ol className="xp-hot-list">
+        {ranked.map((p, i) => (
+          <li key={p.id}>
+            <Link to={`/post/${p.id}`}>
+              <b className="xp-rank">{i + 1}</b>
+              <span className="xp-hot-text">
+                <strong>{headline(p)}</strong>
+                <em>{p.author?.name}{p.community ? ` · ${p.community.name}` : ''} · <Icon name="heart" size={11} /> {p.score} · {p.commentCount} {p.commentCount === 1 ? 'take' : 'takes'}</em>
+              </span>
+              {firstPhoto(p) && <img src={firstPhoto(p)} alt="" loading="lazy" />}
+            </Link>
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+// News: the newest posts from your city, as headlines.
+function CityNews({ posts, city }) {
+  const local = posts.filter((p) => !p.loomOf && (!city || !p.city || p.city === city))
+  const latest = [...local].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 4)
+  if (!latest.length) return null
+  return (
+    <section className="section xp-news">
+      <div className="row-head"><h2><span className="xp-head-tile news"><Icon name="radio" size={15} /></span> News{city ? ` in ${city}` : ''}</h2><Link to="/explore?type=posts">See all <Icon name="arrow" size={13} /></Link></div>
+      <div className="xp-news-list">
+        {latest.map((p, i) => (
+          <Link key={p.id} to={`/post/${p.id}`} className={`xp-news-item${i === 0 ? ' lead' : ''}`}>
+            {i === 0 && firstPhoto(p) && <img src={firstPhoto(p)} alt="" loading="lazy" />}
+            <span className="xp-news-tag">{p.community?.name || 'Around town'}</span>
+            <strong>{headline(p)}</strong>
+            <em>{p.author?.name} · {p.ago}</em>
+          </Link>
+        ))}
+      </div>
+    </section>
+  )
+}
+
 function Discover({ posts, events, jobs, communities }) {
   const { setPlace, profile } = useApp()
   const navigate = useNavigate()
@@ -71,16 +129,18 @@ function Discover({ posts, events, jobs, communities }) {
   ]).slice(0, 6)
   return (
     <>
+      <HotThisWeek posts={posts} />
       <section className="section">
-        <div className="row-head"><h2><Icon name="flame" size={17} /> Trending Now</h2><Link to="/events">See all <Icon name="arrow" size={13} /></Link></div>
+        <div className="row-head"><h2><span className="xp-head-tile trend"><Icon name="zap" size={15} /></span> Trending Now</h2><Link to="/events">See all <Icon name="arrow" size={13} /></Link></div>
         <div className="rail xp-rail">{trending.map((t) => <PhotoCard key={t.key} {...t} />)}</div>
       </section>
+      <CityNews posts={posts} city={profile.city} />
       <section className="section">
-        <div className="row-head"><h2>Suggested for You</h2></div>
+        <div className="row-head"><h2><span className="xp-head-tile pick"><Icon name="sparkle" size={15} /></span> Suggested for You</h2></div>
         <div className="rail xp-rail">{suggested.map((t) => <PhotoCard key={t.key} {...t} />)}</div>
       </section>
       <section className="section">
-        <div className="row-head"><h2>Places</h2></div>
+        <div className="row-head"><h2><span className="xp-head-tile place"><Icon name="map-pin" size={15} /></span> Places</h2></div>
         <div className="rail xp-rail">
           {CITIES.map((c) => (
             <PhotoCard key={c.id} onClick={() => { setPlace(c.name); navigate('/home') }} img={c.photo ?? null}
@@ -89,7 +149,7 @@ function Discover({ posts, events, jobs, communities }) {
         </div>
       </section>
       <section className="section">
-        <div className="row-head"><h2>Popular Posts</h2><Link to="/explore?type=posts">See all <Icon name="arrow" size={13} /></Link></div>
+        <div className="row-head"><h2><span className="xp-head-tile pop"><Icon name="heart" size={15} /></span> Popular Posts</h2><Link to="/explore?type=posts">See all <Icon name="arrow" size={13} /></Link></div>
         <div className="xp-grid">
           {popular.map((p) => (
             <Link key={p.id} to={`/post/${p.id}`} className="xp-grid-item" aria-label={(p.title || p.body).slice(0, 60)}>

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { Canonical } from './seo.js'
+import { Tour, startTour } from './components/Tour.jsx'
 import { BrowserRouter, Routes, Route, NavLink, Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { AppProvider, useApp } from './state.jsx'
 import { Icon } from './components/Icons.jsx'
@@ -253,6 +255,7 @@ function ProfileMenu({ inSide = false, inBar = false }) {
           <Link role="menuitem" to="/badges"><Icon name="award" size={15} /> My Badges</Link>
           {user.moderatorOf?.length > 0 && <Link role="menuitem" to="/mod"><Icon name="shield" size={15} /> Moderation</Link>}
           {user.isAdmin && <Link role="menuitem" to="/admin"><Icon name="lock" size={15} /> Admin</Link>}
+          <button type="button" role="menuitem" onClick={() => { setOpen(false); startTour() }}><Icon name="compass" size={15} /> Take the tour</button>
           <Link role="menuitem" to="/notifications"><Icon name="bell" size={15} /> Notifications{attention > 0 && <b className="bar-badge menu-badge">{attention > 9 ? '9+' : attention}</b>}</Link>
           <Link role="menuitem" to="/settings"><Icon name="edit" size={15} /> Settings</Link>
           <button role="menuitem" onClick={logout}><Icon name="log-out" size={15} /> Sign out</button>
@@ -459,6 +462,12 @@ function Footer() {
   )
 }
 
+// The page's own address for search engines (see seo.js).
+function CanonicalLink() {
+  const { pathname } = useLocation()
+  return <Canonical pathname={pathname} />
+}
+
 function StartScreen() {
   const { loading } = useApp()
   return <LoadingScreen ready={!loading} />
@@ -474,6 +483,8 @@ export default function App() {
           <Header />
           <main className="main">
             <BackBar />
+            <CanonicalLink />
+            <Tour />
             <EmailConfirm />
             <Routes>
               {/* My City merged into Home; the old address lands there. */}

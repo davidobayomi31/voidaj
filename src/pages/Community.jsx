@@ -15,7 +15,7 @@ import { CommunityChat } from '../components/CommunityChat.jsx'
 import { RatingWidget, RatingSummary } from '../components/Rating.jsx'
 import { MediaButtons, MediaTray, compressPhoto } from '../components/Media.jsx'
 import { EventForm } from '../components/EventForm.jsx'
-import { categoryOf } from '../categories.js'
+import { tagOf } from '../categories.js'
 import { CategoryTag } from '../components/Categories.jsx'
 
 export default function Community() {
@@ -88,7 +88,7 @@ export default function Community() {
             {community.ended && <p className="ended-note"><Icon name="clock" size={13} /> This community has ended. It no longer shows in lists.</p>}
             <p className="community-tagline">{community.tagline}</p>
             <div className="meta-row">
-              <CategoryTag id={categoryOf(meta?.category ? meta : community)} short={false} />
+              <CategoryTag id={tagOf(meta?.category ? meta : community)} short={false} />
               <span className={`scope-badge ${community.scope}`}>
                 <Icon name={community.scope === 'global' ? 'globe' : 'map-pin'} size={12} />
                 {community.scope === 'global' ? 'Global community' : community.city}

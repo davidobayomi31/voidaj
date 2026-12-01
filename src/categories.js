@@ -4,7 +4,8 @@
 // as small tabs saying which category something falls under ("not this tho
 // it's just like small tabs"), and as filters on the Events and
 // Communities pages. The server keeps the same ids (server/categories.js).
-import { CATEGORY_IDS } from '../server/categories.js'
+import { CATEGORY_IDS, CUSTOM } from '../server/categories.js'
+export { CUSTOM }
 
 const META = {
   music: { label: 'Music & Entertainment', short: 'Music', icon: 'radio' },
@@ -26,7 +27,11 @@ const META = {
 }
 
 export const CATEGORIES = CATEGORY_IDS.map((id) => ({ id, ...META[id] }))
-export const findCategory = (id) => CATEGORIES.find((c) => c.id === id) || null
+export const isCustom = (id) => typeof id === 'string' && id.startsWith(CUSTOM)
+export const customLabel = (id) => (isCustom(id) ? id.slice(CUSTOM.length) : '')
+export const findCategory = (id) => (isCustom(id)
+  ? { id, label: customLabel(id), short: customLabel(id), icon: 'tag' }
+  : CATEGORIES.find((c) => c.id === id) || null)
 
 // Things made before categories existed (and the demo data) have none, so
 // one is worked out from their tags and name. A chosen category always wins.
@@ -50,6 +55,11 @@ const HINTS = [
 export function categoryOf(item) {
   if (!item) return null
   if (item.category && META[item.category]) return item.category
+  if (isCustom(item.category)) return 'other'
   const text = `${(item.tags || []).join(' ')} ${item.name || item.title || ''}`.toLowerCase().replace(/-/g, ' ')
   return HINTS.find(([, re]) => re.test(text))?.[0] || 'other'
 }
+
+// What the small tab on a card says: a typed category in its own words,
+// otherwise the list category.
+export const tagOf = (item) => (isCustom(item?.category) ? item.category : categoryOf(item))

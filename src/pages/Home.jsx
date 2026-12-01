@@ -11,6 +11,7 @@ import { Avatar, FavoriteButton } from '../components/bits.jsx'
 import { useCommunities, findCommunity } from '../communities.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
 import { StoriesRow } from '../components/Stories.jsx'
+import { ActiveFriends } from '../components/ActiveFriends.jsx'
 import { FeedPost, FeedComposer } from '../components/Feed.jsx'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
@@ -425,6 +426,7 @@ export default function Home() {
       <div className="home-body">
         <div className="home-main">
           <StoriesRow />
+          <ActiveFriends />
 
           {/* Phones have no room for the adverts rail, so the adverts (and
               Advertise) sit in the page here (Nuel, Nov 28: "I can't seem to
