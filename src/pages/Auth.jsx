@@ -136,7 +136,7 @@ export default function Auth() {
         </div>
 
         <h1>{mode === 'register' ? <>Step into <span className="grad-text">VOIDAJ</span></> : <>Welcome back</>}</h1>
-        <div className="auth-tagline"><span>Connect.</span><span>Discover.</span><span>Participate.</span></div>
+        <div className="auth-tagline"><span>Connect.</span><span>Discover.</span><span>Grow.</span></div>
 
         {mode === 'register' && step === 'choose' && (
           <label className="field auth-age">

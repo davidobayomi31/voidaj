@@ -59,7 +59,7 @@ export function InviteCard({ user, count }) {
   const link = `${location.origin}/auth?ref=${encodeURIComponent(user.id)}`
   const share = async () => {
     try {
-      if (navigator.share) await navigator.share({ title: 'Join me on VOIDAJ', text: 'Connect. Discover. Participate. Join me on VOIDAJ:', url: link })
+      if (navigator.share) await navigator.share({ title: 'Join me on VOIDAJ', text: 'Connect. Discover. Grow. Join me on VOIDAJ:', url: link })
       else { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 2000) }
     } catch { /* closed */ }
   }

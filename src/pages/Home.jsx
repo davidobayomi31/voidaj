@@ -278,7 +278,7 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
       )}
       <div className="hero-x-body">
         <span className="hero-x-eyebrow">
-          {user ? <><Icon name="map-pin" size={13} /> {placeLabel(homeCity, user.country) || 'Welcome'}</> : <>Connect. Discover. Participate.</>}
+          {user ? <><Icon name="map-pin" size={13} /> {placeLabel(homeCity, user.country) || 'Welcome'}</> : <>Connect. Discover. Grow.</>}
         </span>
         {home && <button type="button" className="hero-x-home" onClick={onHome}><span className="hero-x-home-arrow"><Icon name="arrow" size={13} /></span> Back to {home}</button>}
         {user

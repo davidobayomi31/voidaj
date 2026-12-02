@@ -451,7 +451,7 @@ function Footer() {
     <footer className="footer">
       <span className="footer-mark"><VoidajLockup size={16} /></span>
       <div className="footer-text">
-        <div className="footer-brand"><em>Connect. Discover. Participate.</em></div>
+        <div className="footer-brand"><em>Connect. Discover. Grow.</em></div>
         <div className="footer-line">People · Communities · Opportunities — the intelligent community network.</div>
         <div className="footer-links">
           <Link to="/privacy">Privacy</Link>

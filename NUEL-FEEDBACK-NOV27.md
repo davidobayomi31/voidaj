@@ -150,3 +150,33 @@ Nuel's summary of how verification should work. Nothing is built from it yet.
 ## Questions for Nuel
 
 - Is 7 days right for the forced sign-in, or does he want it shorter (e.g. 1 day) or longer?
+
+# Dec 2 (4:33 AM – 12:39 PM)
+
+## Built
+
+| Time | Nuel said | What changed |
+|---|---|---|
+| 4:33 AM | Screenshot of the footer with "PARTICIPATE" circled: "Grow" | The slogan is now **Connect. Discover. Grow.** everywhere it appears: the footer, the sign-in page, Home for signed-out visitors and the badge share message. (Read as "replace Participate with Grow"; to check with him.) |
+
+## Already built, not live yet
+
+These are on the `feat/events-on-map` branch (PR #20), and voidaj.com is built from `main`. They go live when the PR is merged.
+
+| Time | Nuel said | Where it is |
+|---|---|---|
+| 8:29 AM | "I also found out there is no reply feature on stories" | Built Nov 27: under someone else's status you can react with an emoji or type a reply, and it arrives in their chat with the status attached. |
+| 10:33 AM / 12:39 PM | "Are you seeing the numbers" ... "Like people that have joined" | The new admin Overview (Dec 1) shows total members, joined today and this week, active this week, online now and a 14-day sign-ups chart. |
+
+## Noted, nothing to build
+
+| Time | Nuel said | Note |
+|---|---|---|
+| 4:44 AM | The made-up communities on the landing page: "At what point can this data change to only real ones 😂" | Agreed (12:36 PM, 12:39 PM): leave them for now and delete the made-up ones once real communities come in. |
+| 10:34 AM | "Let me know when you have an update so I can get people to refer other people" | Tell him once PR #20 is live. |
+| 10:35 AM | "My business registration will soon be active and I will send you the details" | Waiting on him. |
+| 12:38 PM | "I wasn't able to check things properly on my phone" | Answers "dashboard mobile view or mobile view in general": he meant phones in general. |
+
+## Questions for Nuel
+
+- Footer: did he mean "Connect. Discover. Grow." (Participate → Grow)?
