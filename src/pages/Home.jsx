@@ -22,8 +22,20 @@ const day = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 
 const month = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { month: 'short' })
 
 // ── Search: a few results right here, everything else in Explore ──────
-function HomeSearch({ communities, posts, jobs, events }) {
+// On phones with the city map at the top, the search bar and the map take
+// turns (Nuel, Dec 1: "The two cannot show at the same time… One should
+// appear when the other disappears"): it stays out of the way while the
+// map is in view, then slides in at the top, beside a map button, once the
+// map has scrolled away.
+function HomeSearch({ communities, posts, jobs, events, floating = false, show = true }) {
   const [q, setQ] = useState('')
+  const [focused, setFocused] = useState(false)
+  const [top, setTop] = useState(64)
+  useEffect(() => {
+    if (!floating || !show) return
+    const bar = document.querySelector('.topbar')
+    if (bar) setTop(Math.max(0, Math.round(bar.getBoundingClientRect().bottom)))
+  }, [floating, show])
   const navigate = useNavigate()
   const term = q.trim().toLowerCase()
   const has = (...fields) => term.split(/\s+/).every((w) => fields.flat().filter(Boolean).join(' ').toLowerCase().includes(w))
@@ -38,12 +50,22 @@ function HomeSearch({ communities, posts, jobs, events }) {
   const submit = (e) => { e.preventDefault(); navigate(term ? `/explore?q=${encodeURIComponent(q.trim())}` : '/explore') }
 
   return (
-    <div className="home-search">
-      <form className="search-pill" onSubmit={submit} role="search">
-        <Icon name="search" size={18} />
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search VOIDAJ"
-          placeholder="Search people, communities, hubs…" />
-      </form>
+    <div className={floating ? `home-search home-search-float${show || focused || term ? ' on' : ''}` : 'home-search'}
+      style={floating ? { '--float-top': `${top}px` } : undefined} aria-hidden={floating && !show && !focused && !term ? true : undefined}>
+      <div className="home-search-row">
+        {floating && (
+          <button type="button" className="home-search-map" aria-label="Back to the map" tabIndex={show ? 0 : -1}
+            onClick={() => { window.scrollTo({ top: 0, behavior: 'smooth' }); window.dispatchEvent(new Event('voidaj:see-map')) }}>
+            <Icon name="map" size={18} />
+          </button>
+        )}
+        <form className="search-pill" onSubmit={submit} role="search">
+          <Icon name="search" size={18} />
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search VOIDAJ"
+            onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} tabIndex={floating && !show && !term ? -1 : undefined}
+            placeholder="Search people, communities, hubs…" />
+        </form>
+      </div>
       {term.length >= 2 && (
         <div className="card home-search-results">
           {results.length ? (
@@ -218,7 +240,7 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
     let last = null
     const check = () => {
       const hidden = el.getBoundingClientRect().bottom < 90
-      if (hidden !== last) { last = hidden; window.dispatchEvent(new CustomEvent('voidaj:hero-map', { detail: { hidden } })) }
+      if (hidden !== last) { last = hidden; window.__voidajHeroMap = hidden; window.dispatchEvent(new CustomEvent('voidaj:hero-map', { detail: { hidden } })) }
     }
     check()
     window.addEventListener('scroll', check, { passive: true })
@@ -227,7 +249,8 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
     return () => {
       window.removeEventListener('scroll', check)
       window.removeEventListener('voidaj:see-map', see)
-      window.dispatchEvent(new CustomEvent('voidaj:hero-map', { detail: { hidden: false } }))
+      window.__voidajHeroMap = undefined
+      window.dispatchEvent(new CustomEvent('voidaj:hero-map', { detail: { hidden: false, gone: true } }))
     }
   }, [place?.name]) // eslint-disable-line react-hooks/exhaustive-deps
   const mode = useMode()
@@ -342,6 +365,15 @@ function SidePerson({ person }) {
 
 export default function Home() {
   const { user, profile, loading, place, setPlace } = useApp()
+  // null until the hero says there's a map; then whether it's scrolled away.
+  const [mapAway, setMapAway] = useState(null)
+  useEffect(() => {
+    const on = (e) => setMapAway(e.detail?.gone ? null : !!e.detail?.hidden)
+    // The hero may have spoken before this listener was added.
+    if (window.__voidajHeroMap !== undefined) setMapAway(!!window.__voidajHeroMap)
+    window.addEventListener('voidaj:hero-map', on)
+    return () => window.removeEventListener('voidaj:hero-map', on)
+  }, [])
   const [tab, setTab] = useState('foryou')
   const [feed, setFeed] = useState(null)
   const [posts, setPosts] = useState([])
@@ -421,7 +453,7 @@ export default function Home() {
       {!user && !loading ? <Landing communities={visitorCommunities} /> : <>
 
       {/* Phones only: on larger screens the header search does this. */}
-      <HomeSearch communities={communities} posts={posts} jobs={jobs} events={[...madeEvents, ...EVENTS]} />
+      <HomeSearch communities={communities} posts={posts} jobs={jobs} events={[...madeEvents, ...EVENTS]} floating={mapAway !== null} show={!!mapAway} />
 
       <div className="home-body">
         <div className="home-main">

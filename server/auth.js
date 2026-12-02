@@ -32,8 +32,17 @@ export function clearSession(res) {
   res.clearCookie(COOKIE, { path: '/' })
 }
 
+// Away too long → sign in again (Nuel, Dec 1: "force login after being
+// away from the platform"). Anyone signed in is marked as seen at least
+// once a minute (server/index.js), so a session whose owner hasn't been
+// around for this long is ended and the cookie cleared. AWAY_SIGNOUT_DAYS
+// changes it; 0 switches it off.
+const awayDays = Number(process.env.AWAY_SIGNOUT_DAYS ?? 7)
+export const AWAY_SIGNOUT_MS = awayDays > 0 ? awayDays * 24 * 3600 * 1000 : 0
+export const awayTooLong = (row, at = Date.now()) => !!AWAY_SIGNOUT_MS && !!row?.last_seen_at && at - Number(row.last_seen_at) > AWAY_SIGNOUT_MS
+
 // Populate req.userRow (or null) from the session cookie on every request.
-export async function attachUser(req, _res, next) {
+export async function attachUser(req, res, next) {
   req.userRow = null
   req.userId = null
   const token = req.cookies?.[COOKIE]
@@ -41,7 +50,10 @@ export async function attachUser(req, _res, next) {
     try {
       const { uid, v = 0 } = jwt.verify(token, SECRET)
       const row = await getUserById(uid)
-      if (row && !row.deleted_at && (row.token_version || 0) === v) { req.userRow = row; req.userId = uid }
+      if (row && !row.deleted_at && (row.token_version || 0) === v) {
+        if (awayTooLong(row)) clearSession(res)
+        else { req.userRow = row; req.userId = uid }
+      }
     } catch { /* invalid/expired token → treated as logged out */ }
   }
   next()

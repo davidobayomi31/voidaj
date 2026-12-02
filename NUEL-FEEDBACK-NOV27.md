@@ -135,3 +135,18 @@ Nuel's summary of how verification should work. Nothing is built from it yet.
 |---|---|---|
 | 4:08 PM | "Business accounts and service accounts go under review before approval but we would have to talk about this cuz it only affect certain types of like health" | His words: to discuss first. Which categories need review (health, and what else?), and whether they're hidden until approved or shown with a "Pending review" label. |
 | Nov 28, 2:05 PM | Community → Circle | Still waiting for a firm yes (about 300 places in the app). |
+
+# Dec 1 (5:07 PM – 5:51 PM)
+
+## Built
+
+| Time | Nuel said | What changed |
+|---|---|---|
+| 5:44 PM / 5:49 PM | "When would I have a new admin dashboard display?" "And mobile view also right?" | Admin opens on a new **Overview**: member count (with this week and online now), joined today, active this week, ID verified; a **Needs you** list (ID checks, adverts and job disputes waiting, each one tap away, or "All clear"); a 14-day sign-ups chart; totals for posts, events, communities, businesses and open jobs; newest and most involved members. On computers the sections are a menu down the left (People / Business / Safety / Insights) with red counts on anything waiting. On phones the menu is a row of chips that stays at the top, and Members shows as cards with a remove button instead of a wide table. |
+| 5:51 PM | Home search bar and map: "The two cannot show at the same time.... One should appear when the other disappears" | On phones the search bar stays hidden while the map is on screen. Once the map scrolls away, the search bar slides in at the top with a map button beside it. Tapping the map button scrolls back up and hides the bar again. |
+| 5:07 PM | "We should force login after being away from the platform" | Anyone who hasn't used VOIDAJ for 7 days has to sign in again. The number of days can be changed with the `AWAY_SIGNOUT_DAYS` setting on Vercel (0 turns it off). |
+| 5:07 PM | "We don't want someone or people stealing our product" | When signed out, known scraping tools and AI crawlers are refused the app's data, and one address reading very fast while signed out is slowed down. Members and normal browsers aren't affected. |
+
+## Questions for Nuel
+
+- Is 7 days right for the forced sign-in, or does he want it shorter (e.g. 1 day) or longer?

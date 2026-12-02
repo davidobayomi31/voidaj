@@ -79,6 +79,27 @@ app.use(async (_req, _res, next) => {
 })
 app.use(attachUser)
 
+// Keeping VOIDAJ from being copied (Nuel, Dec 1: "we don't want someone or
+// people stealing our product"). Signed-out visitors can still open public
+// pages, but scripts that announce themselves as scraping tools are turned
+// away from the data, and one address reading the API very fast while
+// signed out is slowed down. Members are never limited here.
+const SCRAPER_UA = /python-requests|python-urllib|aiohttp|httpx|scrapy|curl\/|wget|go-http-client|java\/|okhttp|libwww|httpclient|headlesschrome|phantomjs|puppeteer|playwright|selenium|node-fetch|axios\/|undici|colly|crawler4j|petalbot|ahrefs|semrush|mj12bot|dotbot|bytespider|gptbot|ccbot|claudebot|anthropic-ai|perplexitybot|dataforseo/i
+const ANON_API = { max: 240, windowMs: 60 * 1000 }
+const anonHits = new Map()
+app.use('/api', (req, res, next) => {
+  if (req.userId || req.method !== 'GET' || !guard.limitsOn()) return next()
+  if (SCRAPER_UA.test(String(req.headers['user-agent'] || ''))) return err(res, 403, 'Sign in to VOIDAJ to see this.')
+  const ip = guard.ipOf(req)
+  const at = Date.now()
+  const seen = (anonHits.get(ip) || []).filter((t) => at - t < ANON_API.windowMs)
+  seen.push(at)
+  anonHits.set(ip, seen)
+  if (anonHits.size > 5000) anonHits.clear()
+  if (seen.length > ANON_API.max) return err(res, 429, 'Too many requests. Sign in to keep browsing.')
+  next()
+})
+
 // Admins named in ADMIN_EMAILS (comma-separated) get /admin without
 // anyone editing the database. Only once the address is proven theirs:
 // a confirmed email code, or a Google/Apple sign-in with that address.
@@ -657,6 +678,8 @@ async function adminUsers() {
     city: u.city || '', area: u.area || '', joinedAt: u.created_at, lastActiveAt: u.last_seen_at,
     idVerified: !!u.id_verified, onboarded: !!u.onboarded, sample: !!u.is_seed, admin: !!u.is_admin,
     communities: u.n_communities, posts: u.n_posts, jobsPosted: u.n_jobs,
+    // For the dashboard's avatars; old inline photos are too big to list.
+    color: u.color || '', photo: u.photo && u.photo.length < 600 ? u.photo : '',
   }))
 }
 
@@ -678,6 +701,31 @@ app.delete('/api/admin/users/:id', requireAuth, requireAdmin, async (req, res) =
   if (done.owes) return err(res, 400, 'This account has a paid job that isn’t finished. Settle it under Disputes first.')
   console.log(JSON.stringify({ at: 'admin.user.removed', by: req.userId, user: row.id }))
   res.json({ ok: true })
+})
+
+// The Admin dashboard's first screen (Nuel, Dec 1: "a new admin dashboard
+// display", desktop and mobile): what's waiting for an admin, and how much
+// there is on VOIDAJ. One request so the overview loads at once.
+app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req, res) => {
+  const n = async (sql, ...args) => Number((await q.get(sql, ...args))?.n || 0)
+  const week = Date.now() - 7 * 24 * 3600 * 1000
+  const [ids, ads, disputes, flags, reports, posts, postsWeek, events, communities, businesses, jobs] = await Promise.all([
+    n("SELECT COUNT(*) AS n FROM id_checks WHERE status = 'pending'"),
+    n("SELECT COUNT(*) AS n FROM ads WHERE status = 'pending'"),
+    n("SELECT COUNT(*) AS n FROM job_disputes WHERE status = 'open'"),
+    n('SELECT COUNT(*) AS n FROM risk_flags WHERE cleared_at IS NULL'),
+    n("SELECT COUNT(*) AS n FROM reports WHERE status = 'open'"),
+    n('SELECT COUNT(*) AS n FROM posts WHERE COALESCE(hidden, 0) = 0'),
+    n('SELECT COUNT(*) AS n FROM posts WHERE COALESCE(hidden, 0) = 0 AND created_at > ?', week),
+    n('SELECT COUNT(*) AS n FROM events'),
+    n('SELECT COUNT(*) AS n FROM communities'),
+    n('SELECT COUNT(*) AS n FROM businesses'),
+    n("SELECT COUNT(*) AS n FROM jobs WHERE status = 'open'"),
+  ])
+  res.json({
+    waiting: { ids, ads, disputes: disputes + flags, reports },
+    content: { posts, postsWeek, events, communities, businesses, jobs },
+  })
 })
 
 // Growth and usage numbers for the Admin → Analytics tab.

@@ -33,6 +33,18 @@ const COLUMNS = [
   { id: 'jobsPosted', label: 'Jobs' },
 ]
 
+const GROUPS = ['', 'People', 'Business', 'Safety', 'Insights']
+const SECTIONS = [
+  { id: 'overview', group: '', icon: 'home', label: 'Overview', blurb: 'What needs you today, and how VOIDAJ is growing.' },
+  { id: 'members', group: 'People', icon: 'users', label: 'Members', blurb: 'Every account. Search, sort, download or remove.' },
+  { id: 'usernames', group: 'People', icon: 'at-sign', label: 'Usernames', blurb: 'Check, reserve and hand out usernames.' },
+  { id: 'ids', group: 'People', icon: 'badge-check', label: 'ID checks', short: 'IDs', blurb: 'Compare the selfie with the ID, then approve or reject.' },
+  { id: 'ads', group: 'Business', icon: 'tag', label: 'Adverts', short: 'Ads', blurb: 'Approve adverts before they show on Home.' },
+  { id: 'accounts', group: 'Business', icon: 'lock', label: 'Company accounts', short: 'Accounts', blurb: 'Logins VOIDAJ uses for its own services.' },
+  { id: 'disputes', group: 'Safety', icon: 'flag', label: 'Job disputes', short: 'Disputes', blurb: 'Problems on Quick Jobs and payment checks.' },
+  { id: 'analytics', group: 'Insights', icon: 'trending-up', label: 'Analytics', blurb: 'Growth and usage over time.' },
+]
+
 export default function Admin() {
   const { user, loading } = useApp()
   const [users, setUsers] = useState(null)
@@ -41,29 +53,25 @@ export default function Admin() {
   const [samples, setSamples] = useState(false)
   const [sort, setSort] = useState({ by: 'joinedAt', desc: true })
   const [params, setParams] = useSearchParams()
-  const tab = ['analytics', 'accounts', 'disputes', 'ids', 'ads', 'usernames'].includes(params.get('tab')) ? params.get('tab') : 'members'
-  const setTab = (t) => setParams((p) => { t !== 'members' ? p.set('tab', t) : p.delete('tab'); return p }, { replace: true })
+  const tab = SECTIONS.some((s) => s.id === params.get('tab')) ? params.get('tab') : 'overview'
+  const setTab = (t) => {
+    setParams((p) => { t !== 'overview' ? p.set('tab', t) : p.delete('tab'); return p }, { replace: true })
+    window.scrollTo({ top: 0 })
+  }
+  const [overview, setOverview] = useState(null)
 
   useEffect(() => {
     if (!user?.isAdmin) return
     api.adminUsers().then(setUsers).catch((e) => setError(e.message))
   }, [user?.isAdmin])
+  // The waiting counts show on the menu too, so they're fetched whichever
+  // section is open, and again on coming back to the overview.
+  useEffect(() => {
+    if (!user?.isAdmin) return
+    api.adminOverview().then(setOverview).catch(() => {})
+  }, [user?.isAdmin, tab])
 
   const real = useMemo(() => (users ?? []).filter((u) => !u.sample), [users])
-  const stats = useMemo(() => {
-    const now = Date.now()
-    const since = (days) => real.filter((u) => u.joinedAt && now - u.joinedAt < days * DAY).length
-    return [
-      { label: 'Members', value: real.length, sub: 'real accounts' },
-      { label: 'Joined today', value: since(1) },
-      { label: 'This week', value: since(7) },
-      { label: 'This month', value: since(30) },
-      { label: 'Active this week', value: real.filter((u) => u.lastActiveAt && now - u.lastActiveAt < 7 * DAY).length },
-      { label: 'Finished sign-up', value: real.length ? `${Math.round((real.filter((u) => u.onboarded).length / real.length) * 100)}%` : '—' },
-      { label: 'ID verified', value: real.filter((u) => u.idVerified).length },
-    ]
-  }, [real])
-
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase()
     const list = (samples ? users ?? [] : real).filter((u) =>
@@ -101,50 +109,48 @@ export default function Admin() {
 
   const toggleSort = (by) => setSort((s) => (s.by === by ? { by, desc: !s.desc } : { by, desc: true }))
 
+  const waiting = overview?.waiting || {}
+  const badge = { ids: waiting.ids, ads: waiting.ads, disputes: waiting.disputes }
+  const current = SECTIONS.find((s) => s.id === tab)
+
   return (
-    <div className="page admin-page">
-      <section className="page-head">
-        <div>
-          <h1><Icon name="shield" size={22} /> Admin</h1>
-          <p className="meta-dim">Only admins can see this page.</p>
-        </div>
-        {tab === 'members' && <a href={api.adminUsersCsvUrl} className="btn primary small" download><Icon name="arrow-down" size={14} /> Download CSV</a>}
-      </section>
-
-      <div className="view-switch" role="tablist" aria-label="Admin">
-        <button role="tab" aria-selected={tab === 'members'} className={tab === 'members' ? 'on' : ''} onClick={() => setTab('members')}>
-          <Icon name="users" size={15} /> Members
-        </button>
-        <button role="tab" aria-selected={tab === 'analytics'} className={tab === 'analytics' ? 'on' : ''} onClick={() => setTab('analytics')}>
-          <Icon name="trending-up" size={15} /> Analytics
-        </button>
-        <button role="tab" aria-selected={tab === 'usernames'} className={tab === 'usernames' ? 'on' : ''} onClick={() => setTab('usernames')}>
-          <Icon name="at-sign" size={15} /> Usernames
-        </button>
-        <button role="tab" aria-selected={tab === 'accounts'} className={tab === 'accounts' ? 'on' : ''} onClick={() => setTab('accounts')}>
-          <Icon name="lock" size={15} /> Company accounts
-        </button>
-        <button role="tab" aria-selected={tab === 'ids'} className={tab === 'ids' ? 'on' : ''} onClick={() => setTab('ids')}>
-          <Icon name="badge-check" size={15} /> ID checks
-        </button>
-        <button role="tab" aria-selected={tab === 'ads'} className={tab === 'ads' ? 'on' : ''} onClick={() => setTab('ads')}>
-          <Icon name="tag" size={15} /> Ads
-        </button>
-        <button role="tab" aria-selected={tab === 'disputes'} className={tab === 'disputes' ? 'on' : ''} onClick={() => setTab('disputes')}>
-          <Icon name="flag" size={15} /> Job disputes
-        </button>
-      </div>
-
-      {tab === 'usernames' ? <AdminUsernames /> : tab === 'analytics' ? <AdminAnalytics /> : tab === 'ads' ? <AdminAds /> : tab === 'ids' ? <AdminIdChecks /> : tab === 'disputes' ? <AdminDisputes /> : tab === 'accounts' ? <AdminAccounts /> : <>
-
-      <div className="admin-stats">
-        {stats.map((s) => (
-          <div key={s.label} className="admin-stat">
-            <b>{users ? s.value : '…'}</b>
-            <span>{s.label}</span>
+    <div className="page admin-page adm">
+      <aside className="adm-side" aria-label="Admin sections">
+        <div className="adm-brand"><span className="adm-brand-mark"><Icon name="shield" size={16} /></span><b>Admin</b></div>
+        {GROUPS.map((g) => (
+          <div key={g} className="adm-group">
+            {g && <span className="adm-group-label">{g}</span>}
+            {SECTIONS.filter((s) => s.group === g).map((s) => (
+              <button key={s.id} type="button" className={`adm-link${tab === s.id ? ' on' : ''}`} aria-current={tab === s.id ? 'page' : undefined} onClick={() => setTab(s.id)}>
+                <Icon name={s.icon} size={16} /><span>{s.label}</span>
+                {badge[s.id] > 0 && <b className="adm-count">{badge[s.id]}</b>}
+              </button>
+            ))}
           </div>
         ))}
-      </div>
+      </aside>
+
+      <main className="adm-main">
+        <header className="adm-head">
+          <div>
+            <span className="adm-crumb">Admin</span>
+            <h1>{current.label}</h1>
+            <p className="meta-dim">{current.blurb}</p>
+          </div>
+          {tab === 'members' && <a href={api.adminUsersCsvUrl} className="btn primary small" download><Icon name="arrow-down" size={14} /> Download CSV</a>}
+        </header>
+
+        <nav className="adm-chips" aria-label="Admin sections">
+          {SECTIONS.map((s) => (
+            <button key={s.id} type="button" className={tab === s.id ? 'on' : ''} aria-current={tab === s.id ? 'page' : undefined} onClick={() => setTab(s.id)}>
+              <Icon name={s.icon} size={14} /> {s.short || s.label}
+              {badge[s.id] > 0 && <b className="adm-count">{badge[s.id]}</b>}
+            </button>
+          ))}
+        </nav>
+
+      {tab === 'overview' ? <AdminOverview users={users} real={real} overview={overview} go={setTab} />
+        : tab === 'usernames' ? <AdminUsernames /> : tab === 'analytics' ? <AdminAnalytics /> : tab === 'ads' ? <AdminAds /> : tab === 'ids' ? <AdminIdChecks /> : tab === 'disputes' ? <AdminDisputes /> : tab === 'accounts' ? <AdminAccounts /> : <>
 
       <div className="admin-tools">
         <form className="search-pill" role="search" onSubmit={(e) => e.preventDefault()}>
@@ -198,9 +204,138 @@ export default function Admin() {
               ))}
             </tbody>
           </table>
+          <ul className="adm-member-cards">
+            {shown.map((u) => (
+              <li key={u.id}>
+                <span className="adm-avatar" style={{ '--c': u.color || 'var(--brand)' }}>{u.photo ? <img src={u.photo} alt="" /> : (u.name || '?')[0]}</span>
+                <span className="adm-member-main">
+                  <Link to={`/profile/${u.id}`} className="admin-name">{u.name}{u.idVerified && <Icon name="badge-check" size={13} />}</Link>
+                  <span className="meta-dim">{u.handle}{u.admin && ' · admin'}{u.sample && ' · sample'}{!u.onboarded && ' · didn’t finish sign-up'}</span>
+                  <span className="meta-dim">{u.email || u.phone || 'No contact'}{(u.area || u.city) && ` · ${[u.area, u.city].filter(Boolean).join(', ')}`}</span>
+                  <span className="adm-member-meta">Joined {fmt(u.joinedAt)} · active {ago(u.lastActiveAt).toLowerCase()} · {u.posts} posts</span>
+                </span>
+                {!u.admin && u.id !== user.id && (
+                  <button type="button" className="adm-remove" onClick={() => remove(u)} aria-label={`Remove ${u.name}`}><Icon name="trash" size={15} /></button>
+                )}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       </>}
+      </main>
+    </div>
+  )
+}
+
+// The first screen: what needs an admin today, then how VOIDAJ is growing.
+function AdminOverview({ users, real, overview, go }) {
+  const now = Date.now()
+  const w = overview?.waiting || {}
+  const c = overview?.content || {}
+  const tasks = [
+    { id: 'ids', icon: 'badge-check', n: w.ids, one: 'ID check to look at', many: 'ID checks to look at' },
+    { id: 'ads', icon: 'tag', n: w.ads, one: 'advert waiting for approval', many: 'adverts waiting for approval' },
+    { id: 'disputes', icon: 'flag', n: w.disputes, one: 'job dispute or payment check', many: 'job disputes and payment checks' },
+  ]
+  const open = tasks.filter((t) => t.n > 0)
+  // Sign-ups for each of the last 14 days, oldest first.
+  const days = Array.from({ length: 14 }, (_, i) => {
+    const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - (13 - i))
+    const end = start.getTime() + DAY
+    return { label: start.toLocaleDateString('en-GB', { weekday: 'narrow' }), date: start.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), n: real.filter((u) => u.joinedAt >= start.getTime() && u.joinedAt < end).length }
+  })
+  const top = Math.max(1, ...days.map((d) => d.n))
+  const since = (d) => real.filter((u) => u.joinedAt && now - u.joinedAt < d * DAY).length
+  const activeWeek = real.filter((u) => u.lastActiveAt && now - u.lastActiveAt < 7 * DAY).length
+  const onlineNow = real.filter((u) => u.lastActiveAt && now - u.lastActiveAt < 5 * 60 * 1000).length
+  const newest = [...real].sort((a, b) => (b.joinedAt || 0) - (a.joinedAt || 0)).slice(0, 6)
+  const busiest = [...real].sort((a, b) => (b.posts + b.communities) - (a.posts + a.communities)).filter((u) => u.posts + u.communities > 0).slice(0, 5)
+  const dots = users === null ? '…' : null
+
+  return (
+    <div className="adm-overview">
+      <section className="adm-kpis">
+        <div className="adm-kpi adm-lead">
+          <span>Members</span><b>{dots ?? real.length.toLocaleString()}</b>
+          <em>+{dots ?? since(7)} this week · {dots ?? onlineNow} online now</em>
+        </div>
+        <div className="adm-kpi"><span>Joined today</span><b>{dots ?? since(1)}</b><em>{dots ?? since(30)} this month</em></div>
+        <div className="adm-kpi"><span>Active this week</span><b>{dots ?? activeWeek}</b><em>{real.length ? `${Math.round((activeWeek / real.length) * 100)}% of members` : '—'}</em></div>
+        <div className="adm-kpi"><span>ID verified</span><b>{dots ?? real.filter((u) => u.idVerified).length}</b><em>{real.length ? `${Math.round((real.filter((u) => u.onboarded).length / real.length) * 100)}% finished sign-up` : '—'}</em></div>
+      </section>
+
+      <section className="card adm-panel adm-todo">
+        <h2><Icon name="bell" size={16} /> Needs you</h2>
+        {!overview ? <p className="meta-dim">Checking…</p> : open.length ? (
+          <ul>
+            {open.map((t) => (
+              <li key={t.id}>
+                <button type="button" onClick={() => go(t.id)}>
+                  <span className="adm-todo-icon"><Icon name={t.icon} size={16} /></span>
+                  <span><b>{t.n}</b> {t.n === 1 ? t.one : t.many}</span>
+                  <Icon name="chevron-right" size={16} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="adm-clear"><Icon name="check" size={16} /> All clear. Nothing is waiting for an admin.</p>}
+      </section>
+
+      <section className="card adm-panel adm-chart">
+        <h2><Icon name="trending-up" size={16} /> Sign-ups, last 14 days <span className="meta-dim">{days.reduce((a, d) => a + d.n, 0)} in all</span></h2>
+        <div className="adm-bars" role="img" aria-label={`Sign-ups per day: ${days.map((d) => `${d.date} ${d.n}`).join(', ')}`}>
+          {days.map((d, i) => (
+            <span key={i} className="adm-bar" title={`${d.date}: ${d.n}`}>
+              <i style={{ height: `${Math.max(4, (d.n / top) * 100)}%` }} className={d.n ? '' : 'zero'} />
+              {d.n > 0 && <small>{d.n}</small>}
+              <em>{d.label}</em>
+            </span>
+          ))}
+        </div>
+      </section>
+
+      <section className="card adm-panel adm-content">
+        <h2><Icon name="grid" size={16} /> On VOIDAJ</h2>
+        <div className="adm-content-grid">
+          {[
+            ['Posts', c.posts, c.postsWeek != null ? `${c.postsWeek} this week` : ''],
+            ['Events', c.events],
+            ['Communities', c.communities],
+            ['Businesses', c.businesses],
+            ['Open jobs', c.jobs],
+          ].map(([label, n, sub]) => (
+            <div key={label}><b>{n ?? '…'}</b><span>{label}</span>{sub && <em>{sub}</em>}</div>
+          ))}
+        </div>
+      </section>
+
+      <section className="card adm-panel adm-people">
+        <h2><Icon name="user-plus" size={16} /> Newest members <button type="button" className="link-btn" onClick={() => go('members')}>See all</button></h2>
+        <ul>
+          {newest.map((u) => (
+            <li key={u.id}>
+              <span className="adm-avatar" style={{ '--c': u.color || 'var(--brand)' }}>{u.photo ? <img src={u.photo} alt="" /> : (u.name || '?')[0]}</span>
+              <span><Link to={`/profile/${u.id}`} className="admin-name">{u.name}</Link><span className="meta-dim">{[u.city, ago(u.joinedAt)].filter(Boolean).join(' · ')}</span></span>
+            </li>
+          ))}
+          {users !== null && !newest.length && <li className="meta-dim">No members yet.</li>}
+        </ul>
+      </section>
+
+      {busiest.length > 0 && (
+        <section className="card adm-panel adm-people">
+          <h2><Icon name="flame" size={16} /> Most involved</h2>
+          <ul>
+            {busiest.map((u) => (
+              <li key={u.id}>
+                <span className="adm-avatar" style={{ '--c': u.color || 'var(--brand)' }}>{u.photo ? <img src={u.photo} alt="" /> : (u.name || '?')[0]}</span>
+                <span><Link to={`/profile/${u.id}`} className="admin-name">{u.name}</Link><span className="meta-dim">{u.posts} posts · {u.communities} communities</span></span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   )
 }

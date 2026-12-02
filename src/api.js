@@ -42,6 +42,7 @@ export const adminReserveUsername = (body) => req('/admin/usernames', { method: 
 export const adminReleaseUsername = (h) => req(`/admin/usernames/${encodeURIComponent(h.replace(/^@/, ''))}`, { method: 'DELETE' })
 export const adminAssignUsername = (h, user) => req(`/admin/usernames/${encodeURIComponent(h.trim().replace(/^@/, ''))}/assign`, { method: 'POST', body: { user: user.trim().startsWith('@') || user.trim().startsWith('u-') ? user.trim() : `@${user.trim()}` } })
 export const adminAnalytics = () => req('/admin/analytics')
+export const adminOverview = () => req('/admin/overview')
 export const adminUsersCsvUrl = '/api/admin/users.csv'
 export const adminAccounts = () => req('/admin/accounts').then((d) => d.accounts)
 export const addAdminAccount = (body) => req('/admin/accounts', { method: 'POST', body }).then((d) => d.account)
