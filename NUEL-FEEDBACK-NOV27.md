@@ -176,6 +176,7 @@ These are on the `feat/events-on-map` branch (PR #20), and voidaj.com is built f
 | 10:34 AM | "Let me know when you have an update so I can get people to refer other people" | Tell him once PR #20 is live. |
 | 10:35 AM | "My business registration will soon be active and I will send you the details" | Waiting on him. |
 | 12:38 PM | "I wasn't able to check things properly on my phone" | Answers "dashboard mobile view or mobile view in general": he meant phones in general. |
+| 12:55 PM | "So... did u get a hang of how you will deal with the map features" | A question for David to answer. Built so far: the search bar and map take turns on phones (Dec 1), events on the Home map, the map shrinking to an icon beside search, Places opening that city's map. Not built: his Nov 28 idea of linking the map and Explore together. |
 
 ## Questions for Nuel
 
