@@ -4,6 +4,7 @@ import { useNavigate, Link, useSearchParams } from 'react-router-dom'
 import { useApp } from '../state.jsx'
 import { Icon } from '../components/Icons.jsx'
 import { VoidajMark, VJ_PATH } from '../components/VoidajMark.jsx'
+import { AuthShowcase } from '../components/AuthShowcase.jsx'
 import * as api from '../api.js'
 import { MIN_AGE, ageOn, latestBirthDate, savedRef, saveRef, saveBirthDate, clearSignUpCarryOver } from '../age.js'
 import { COUNTRIES, guessCountry, flagOf } from '../countries.js'
@@ -124,6 +125,8 @@ export default function Auth() {
       <span className="auth-orb one" aria-hidden="true" />
       <span className="auth-orb two" aria-hidden="true" />
 
+      <div className="auth-split">
+      <AuthShowcase />
       <div className="auth-card">
         <Link to="/" className="auth-logo" aria-label="VOIDAJ home">
           <svg className="auth-logo-mark" viewBox="230 410 794 462" aria-hidden="true"><path d={VJ_PATH} /></svg>
@@ -226,6 +229,7 @@ export default function Auth() {
           )}
         </div>
         <Link to="/" className="auth-explore meta-dim">← Keep exploring without an account</Link>
+      </div>
       </div>
     </div>
   )

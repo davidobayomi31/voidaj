@@ -881,3 +881,61 @@
   /* The map button now sits beside the search bar instead of in the top bar. */
   .topbar .topbar-map { display: none; }
 }
+
+/* ── Sign-up showcase (David, Dec 2): photos of what VOIDAJ does beside the
+   card on wide screens. Hidden on phones so sign-up stays short. ── */
+.auth-split { position: relative; z-index: 1; display: flex; align-items: stretch; justify-content: center; gap: 0; width: 100%; max-width: 1080px; }
+.auth-show { display: none; }
+@media (min-width: 960px) {
+  .auth-split .auth-card { border-radius: 0 26px 26px 0; flex: 0 0 420px; border-left: 0; }
+  .auth-show {
+    display: block; position: relative; flex: 1 1 auto; min-height: 600px; overflow: hidden;
+    border-radius: 26px 0 0 26px; border: 1px solid rgba(255, 255, 255, 0.14); border-right: 0;
+    background: #0C0C0D; color: #fff; animation: vj-rise 0.6s var(--ease-out) both 0.05s;
+  }
+}
+.auth-show-img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  opacity: 0; transform: scale(1.06); transition: opacity 0.9s ease, transform 6s ease-out;
+}
+.auth-show-img.on { opacity: 1; transform: scale(1); }
+.auth-show-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0.15) 0%, rgba(0,0,0,0) 30%, rgba(0,0,0,0.35) 55%, rgba(0,0,0,0.92) 100%); }
+
+.auth-show-chip {
+  position: absolute; top: 26px; right: 26px; display: inline-flex; align-items: center; gap: 8px;
+  padding: 9px 16px 9px 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.92); color: #111;
+  font-weight: 700; font-size: 15px; box-shadow: 0 10px 30px -10px rgba(0,0,0,0.6);
+  animation: auth-show-pop 0.5s var(--ease-out) both 0.25s;
+}
+.auth-show-chip svg { color: #4F46E5; }
+.auth-show-caption {
+  position: absolute; left: 50%; top: 48%; transform: translateX(-50%); margin: 0; white-space: nowrap;
+  display: flex; gap: 2px; padding: 10px 16px; border-radius: 18px;
+  background: rgba(255, 255, 255, 0.86); color: #111; font-size: 19px; font-weight: 600;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 16px 40px -16px rgba(0,0,0,0.7);
+  animation: auth-show-rise 0.55s var(--ease-out) both 0.35s;
+}
+.auth-show-caption span { padding: 1px 4px; border-radius: 6px; transition: background 0.2s, color 0.2s; }
+.auth-show-caption span.on { background: #6D5BF6; color: #fff; }
+
+.auth-show-copy { position: absolute; left: 32px; right: 32px; bottom: 92px; animation: auth-show-rise 0.6s var(--ease-out) both 0.15s; }
+.auth-show-tag { display: inline-block; padding: 4px 11px; border-radius: 999px; background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.2); font-size: 12px; font-weight: 700; margin-bottom: 10px; }
+.auth-show-copy h2 { margin: 0 0 6px; font-size: 30px; font-weight: 800; letter-spacing: -0.01em; color: #fff; }
+.auth-show-copy p { margin: 0; color: rgba(255,255,255,0.82); font-size: 15px; max-width: 440px; }
+
+.auth-show-tabs { position: absolute; left: 32px; right: 32px; bottom: 26px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.auth-show-tabs button { background: none; border: 0; padding: 0; color: rgba(255,255,255,0.6); font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; }
+.auth-show-tabs button:hover, .auth-show-tabs button.on { color: #fff; }
+.auth-show-tabs button.on { font-weight: 800; }
+.auth-show-bar { display: block; height: 3px; border-radius: 3px; background: rgba(255,255,255,0.28); overflow: hidden; margin-bottom: 9px; }
+.auth-show-bar i { display: block; height: 100%; width: 0; background: #fff; }
+.auth-show-tabs button.done .auth-show-bar i { width: 100%; }
+.auth-show-tabs button.on .auth-show-bar i { animation: auth-show-fill linear forwards; }
+.auth-show.paused .auth-show-tabs button.on .auth-show-bar i { animation-play-state: paused; }
+
+@keyframes auth-show-fill { from { width: 0; } to { width: 100%; } }
+@keyframes auth-show-pop { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: none; } }
+@keyframes auth-show-rise { from { opacity: 0; translate: 0 12px; } to { opacity: 1; translate: 0 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .auth-show-img, .auth-show-chip, .auth-show-caption, .auth-show-copy { transition: none; animation: none; }
+}
