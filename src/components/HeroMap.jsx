@@ -36,9 +36,20 @@ export default function HeroMap({ lon, lat, zoom = 11.6, mode = 'light', label, 
     map.current = m
     m.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right')
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
-    const dot = document.createElement('span')
-    dot.className = 'hm-dot'
-    new maplibregl.Marker({ element: dot }).setLngLat([lon, lat]).addTo(m)
+    // Where you really are (David, Dec 2): the old dot sat in the middle of
+    // your profile city, so someone abroad looked like they were in Lagos.
+    // Now the dot only appears once the browser shares your location, from
+    // the locate button, or straight away if you've already allowed it.
+    const locate = new maplibregl.GeolocateControl({
+      positionOptions: { enableHighAccuracy: false, timeout: 10000 },
+      fitBoundsOptions: { maxZoom: zoom }, trackUserLocation: false, showAccuracyCircle: false,
+    })
+    m.addControl(locate, 'top-right')
+    m.once('load', () => {
+      navigator.permissions?.query({ name: 'geolocation' })
+        .then((p) => { if (p.state === 'granted' && map.current === m) locate.trigger() })
+        .catch(() => {})
+    })
     // Ease in to the city, so it arrives with a little life.
     m.once('load', () => m.easeTo({ center: [lon, lat], zoom, duration: reduced() ? 0 : 1800 }))
     return () => { m.remove(); map.current = null }
