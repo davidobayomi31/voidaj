@@ -811,6 +811,10 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_type TEXT DEFAULT 'individual
 ALTER TABLE events ADD COLUMN IF NOT EXISTS fund_open INTEGER DEFAULT 0;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS fund_goal BIGINT;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS fund_note TEXT DEFAULT '';
+-- Where the venue is, looked up once (server/geocode.js), for the map.
+ALTER TABLE events ADD COLUMN IF NOT EXISTS lat DOUBLE PRECISION;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS lon DOUBLE PRECISION;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS geo_q TEXT;
 CREATE TABLE IF NOT EXISTS event_contributions (
   id TEXT PRIMARY KEY,
   event_id TEXT NOT NULL,
@@ -840,6 +844,49 @@ CREATE TABLE IF NOT EXISTS pending_signups (
   created_at BIGINT
 );
 -- Posts a member has chosen not to see (Nuel, Nov 22: post actions like hide and delete).
+-- Photos kept in the database when no Supabase Storage bucket is set up
+-- (Nuel, Nov 27: "I'm still not able to upload photos"). The browser has
+-- already shrunk each one to a few hundred KB; served from /api/images/:id.
+CREATE TABLE IF NOT EXISTS images (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  data BYTEA NOT NULL,
+  folder TEXT DEFAULT '',
+  owner_id TEXT,
+  created_at BIGINT
+);
+-- Reactions on a status (Nuel, Nov 27: "missing a few things like
+-- reactions, takes"). One per person per status; replies go to the chat.
+CREATE TABLE IF NOT EXISTS status_reactions (
+  status_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  emoji TEXT NOT NULL,
+  created_at BIGINT,
+  PRIMARY KEY (status_id, user_id)
+);
+-- Usernames held back from ordinary sign-up (Nuel, Nov 27: "a reserved
+-- username system before public registration fully opens"). category is
+-- restricted | official | place | premium. assigned_to is set when the
+-- team hands one to a chosen account.
+CREATE TABLE IF NOT EXISTS reserved_handles (
+  handle TEXT PRIMARY KEY,
+  category TEXT NOT NULL DEFAULT 'official',
+  note TEXT DEFAULT '',
+  assigned_to TEXT,
+  created_by TEXT,
+  created_at BIGINT
+);
+-- Every username change, by the member or the team.
+CREATE TABLE IF NOT EXISTS handle_history (
+  id TEXT PRIMARY KEY,
+  user_id TEXT,
+  handle TEXT,
+  old_handle TEXT,
+  action TEXT NOT NULL,
+  actor_id TEXT,
+  note TEXT DEFAULT '',
+  created_at BIGINT
+);
 CREATE TABLE IF NOT EXISTS hidden_posts (
   user_id TEXT NOT NULL,
   post_id TEXT NOT NULL,
@@ -1291,6 +1338,8 @@ export const DEFAULT_SETTINGS = {
   // When true you are left out of the Find people directory on Quick Jobs and
   // your work skills stay yours alone. Job history has always been private.
   workPrivate: false,
+  // Others don't see your Activity tab unless you switch it on (Nuel, Nov 27).
+  activityPublic: false,
   notify: { messages: true, jobs: true, community: true, events: true, push: true },
   reduceMotion: false,
   largeText: false,
@@ -1308,10 +1357,11 @@ const num = (v) => Number(v) || 0
 // The full "me" object the frontend keeps as the current user.
 export async function selfUser(row) {
   if (!row) return null
-  const [communities, connections, following] = await Promise.all([
+  const [communities, connections, following, followers] = await Promise.all([
     q.all('SELECT community_id AS id, role FROM memberships WHERE user_id = ?', row.id),
     q.all('SELECT other_id FROM connections WHERE user_id = ?', row.id),
     q.all('SELECT followee_id FROM follows WHERE follower_id = ?', row.id),
+    q.get('SELECT COUNT(*)::int AS n FROM follows WHERE followee_id = ?', row.id),
   ])
   return {
     ...publicUser(row),
@@ -1324,6 +1374,7 @@ export async function selfUser(row) {
     roles: Object.fromEntries(communities.map((c) => [c.id, c.role])),
     connections: connections.map((r) => r.other_id),
     following: following.map((r) => r.followee_id),
+    followerCount: followers?.n ?? 0,
     jobSkills: json(row.job_skills),
     // Private to the member themselves — never in publicUser.
     email: row.email, phone: row.phone || '',
@@ -1416,7 +1467,15 @@ export async function serializeComment(row, viewerId) {
 // Build a threaded comment tree, each level sorted best-voted first.
 export async function threadForPost(postId, viewerId) {
   const rows = await q.all('SELECT * FROM comments WHERE post_id = ? ORDER BY created_at ASC', postId)
-  const serialized = await Promise.all(rows.map((r) => serializeComment(r, viewerId)))
+  const blocked = viewerId
+    ? new Set((await q.all('SELECT blocked_id AS id FROM user_blocks WHERE blocker_id = ? UNION SELECT blocker_id AS id FROM user_blocks WHERE blocked_id = ?', viewerId, viewerId)).map((r) => r.id))
+    : new Set()
+  // Takes from someone on either side of a block show as hidden, so replies
+  // under them still make sense.
+  const serialized = await Promise.all(rows.map(async (r) => {
+    const c = await serializeComment(r, viewerId)
+    return blocked.has(r.author_id) ? { ...c, body: '', blocked: true } : c
+  }))
   const nodes = new Map()
   rows.forEach((r, i) => nodes.set(r.id, serialized[i]))
   const roots = []
@@ -1541,6 +1600,7 @@ export function serializeEvent(row) {
     category: row.category || null, format: row.format || 'in-person', capacity: row.capacity ?? null,
     country: row.country || 'NG', timezone: row.timezone || 'Africa/Lagos', inviteOnly: !!row.invite_only,
     updatedAt: row.updated_at || null,
+    lat: row.lat ?? null, lon: row.lon ?? null,
     expiresAt: row.expires_at == null ? null : Number(row.expires_at), ended: row.expires_at != null && Number(row.expires_at) <= Date.now(),
   }
 }

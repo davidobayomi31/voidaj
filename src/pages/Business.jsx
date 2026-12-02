@@ -164,7 +164,7 @@ function Reviews({ business }) {
           {list.map((r) => (
             <li key={r.user.id}>
               <Avatar user={r.user} size={34} />
-              <div><b>{r.user.name}</b> <span className="rating-score">{r.stars}/5</span>{r.body && <p>{r.body}</p>}</div>
+              <div><Link to={`/profile/${r.user.id}`} className="name-link"><b>{r.user.name}</b></Link> <span className="rating-score">{r.stars}/5</span>{r.body && <p>{r.body}</p>}</div>
             </li>
           ))}
         </ul>

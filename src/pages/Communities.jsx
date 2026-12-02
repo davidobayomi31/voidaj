@@ -7,7 +7,7 @@ import { useApp } from '../state.jsx'
 import { useCommunities } from '../communities.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
 import { Cover } from './Home.jsx'
-import { categoryOf } from '../categories.js'
+import { categoryOf, tagOf } from '../categories.js'
 import { CategoryChips, CategoryTag } from '../components/Categories.jsx'
 import { ReachChips, useReach } from '../components/Reach.jsx'
 import { inReach } from '../countries.js'
@@ -44,7 +44,7 @@ function PopularCard({ c }) {
         <Cover src={c.cover} />
       </div>
       <div className="cm-pop-body">
-        <CategoryTag id={categoryOf(c)} />
+        <CategoryTag id={tagOf(c)} />
         <b>{c.name}</b>
         <span>{members(c.memberCount)} members</span>
         <JoinButton c={c} />
@@ -59,7 +59,7 @@ function SuggestRow({ c, why }) {
       <span className="cm-row-photo">{c.cover ? <img src={c.cover} alt="" loading="lazy" /> : <Icon name={c.icon ?? 'community'} size={20} />}</span>
       <span className="cm-row-text">
         <b>{c.name}</b>
-        <em><CategoryTag id={categoryOf(c)} /> {members(c.memberCount)} members · {c.scope === 'global' ? 'Global' : c.city || 'Local'}</em>
+        <em><CategoryTag id={tagOf(c)} /> {members(c.memberCount)} members · {c.scope === 'global' ? 'Global' : c.city || 'Local'}</em>
         {why && <i>{why}</i>}
       </span>
       <JoinButton c={c} />

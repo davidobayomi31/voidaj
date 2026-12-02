@@ -22,6 +22,18 @@ const SECTIONS = [
   { id: 'events', label: 'Events', icon: 'calendar', tone: 'pink', from: 'Events' },
   { id: 'community', label: 'Communities', icon: 'community', tone: 'teal', from: 'Communities' },
 ]
+// Accent per source, for the coloured edge on each card.
+const EDGE = { orange: '#F97316', violet: '#8B5CF6', blue: '#3878F6', green: '#22C55E', pink: '#EC4899', teal: '#14B8A6' }
+// Today / This week / Earlier, so the list reads in clear blocks (Nuel,
+// Nov 29: "Can I get a more defined design").
+const bucketOf = (t) => {
+  const start = new Date(); start.setHours(0, 0, 0, 0)
+  if ((t || 0) >= start.getTime()) return 'Today'
+  if ((t || 0) >= start.getTime() - 6 * 86400000) return 'This week'
+  return 'Earlier'
+}
+const BUCKETS = ['Today', 'This week', 'Earlier']
+
 const SPARK_WORD = { spark: 'sparked', insight: 'found insight in', support: 'supported', fire: 'put fire on', relate: 'related to' }
 const ago = (t) => {
   const m = Math.floor((Date.now() - t) / 60000)
@@ -33,7 +45,6 @@ const ago = (t) => {
 export default function Notifications() {
   const { user, profile, loading } = useApp()
   const [items, setItems] = useState(null)
-  const [filtersOpen, setFiltersOpen] = useState(false)
   const [params, setParams] = useSearchParams()
   const section = SECTIONS.some((s) => s.id === params.get('s')) ? params.get('s') : 'all'
 
@@ -104,8 +115,7 @@ export default function Notifications() {
 
   const count = (id) => (items || []).filter((n) => id === 'all' || n.section === id).length
   const shown = (items || []).filter((n) => section === 'all' || n.section === section)
-  const active = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0]
-
+  
   return (
     <div className="page notif-page notif2">
       <header className="page-head">
@@ -113,19 +123,11 @@ export default function Notifications() {
         <p className="meta-dim">Sparks, looms, takes, follows, connections and jobs. Messages are in Chat.</p>
       </header>
 
-      {/* Only the active section shows (All, to start). Clicking it opens the
-          rest — Jobs, People, Posts and so on — and picking one closes it
-          again, so the page leads with the notifications, not the filters. */}
-      <div className={`chip-row float-bar notif-filter${filtersOpen ? ' open' : ''}`} role="tablist" aria-label="Sections">
-        <button role="tab" aria-selected className="on" aria-expanded={filtersOpen}
-          onClick={() => setFiltersOpen((v) => !v)}>
-          {active.icon && <Icon name={active.icon} size={13} />} {active.label}
-          {items && count(active.id) > 0 && <span className="filter-count">{count(active.id)}</span>}
-          <Icon name="chevron-down" size={13} className="notif-filter-caret" />
-        </button>
-        {filtersOpen && SECTIONS.filter((s) => s.id !== section).map((s) => (
-          <button key={s.id} role="tab" aria-selected={false}
-            onClick={() => { setParams(s.id === 'all' ? {} : { s: s.id }, { replace: true }); setFiltersOpen(false) }}>
+      {/* Every section in one row you can swipe, with how many are in each. */}
+      <div className="chip-row notif3-tabs" role="tablist" aria-label="Sections">
+        {SECTIONS.filter((s) => s.id === 'all' || !items || count(s.id) > 0 || s.id === section).map((s) => (
+          <button key={s.id} role="tab" aria-selected={s.id === section} className={s.id === section ? 'on' : ''}
+            onClick={() => setParams(s.id === 'all' ? {} : { s: s.id }, { replace: true })}>
             {s.icon && <Icon name={s.icon} size={13} />} {s.label}{items && count(s.id) > 0 && <span className="filter-count">{count(s.id)}</span>}
           </button>
         ))}
@@ -144,21 +146,32 @@ export default function Notifications() {
           </span>
         </div>
       ) : (
-        <div className="notif-list stagger">
-          {shown.map((n) => {
-            const src = SECTIONS.find((s) => s.id === n.section)
+        <div className="notif3">
+          {BUCKETS.map((b) => {
+            const group = shown.filter((n) => bucketOf(n.at) === b)
+            if (!group.length) return null
             return (
-              <Link key={n.key} to={n.to} className="card notif-item notif2-item">
-                <span className="notif2-face">
-                  {n.person ? <Avatar user={n.person} size={44} /> : <IconTile name={src.icon} tone={src.tone} size={44} />}
-                  {n.person && <IconTile name={src.icon} tone={src.tone} size={20} iconSize={11} className="notif2-badge" />}
-                </span>
-                <span className="notif2-text">
-                  <span className={`notif2-from itone-${src.tone}`}>{src.from}</span>
-                  <span>{n.text}</span>
-                </span>
-                <span className="notif2-time">{ago(n.at)}</span>
-              </Link>
+              <section key={b} className="notif3-group">
+                <h2 className="notif3-when">{b}<span>{group.length}</span></h2>
+                <div className="notif3-list">
+                  {group.map((n) => {
+                    const src = SECTIONS.find((s) => s.id === n.section)
+                    return (
+                      <Link key={n.key} to={n.to} className="notif3-item" style={{ '--edge': EDGE[src.tone] }}>
+                        <span className="notif2-face">
+                          {n.person ? <Avatar user={n.person} size={46} /> : <IconTile name={src.icon} tone={src.tone} size={46} />}
+                          {n.person && <IconTile name={src.icon} tone={src.tone} size={20} iconSize={11} className="notif2-badge" />}
+                        </span>
+                        <span className="notif3-text">
+                          <span className="notif3-meta"><span className={`notif2-from itone-${src.tone}`}>{src.from}</span><span className="notif3-time">{ago(n.at)}</span></span>
+                          <span className="notif3-body">{n.text}</span>
+                        </span>
+                        <Icon name="chevron-right" size={16} className="notif3-go" />
+                      </Link>
+                    )
+                  })}
+                </div>
+              </section>
             )
           })}
         </div>

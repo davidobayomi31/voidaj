@@ -2,7 +2,7 @@
 // city" card he liked, status rings, quick icons, then For You /
 // Following / Nearby and a feed of posts with events, people to follow
 // and jobs woven in between.
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { EVENTS, USERS, PURPOSE } from '../data/seed.js'
 import { placeLabel, findCity } from '../places.js'
@@ -11,6 +11,7 @@ import { Avatar, FavoriteButton } from '../components/bits.jsx'
 import { useCommunities, findCommunity } from '../communities.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
 import { StoriesRow } from '../components/Stories.jsx'
+import { ActiveFriends } from '../components/ActiveFriends.jsx'
 import { FeedPost, FeedComposer } from '../components/Feed.jsx'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
@@ -21,8 +22,20 @@ const day = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 
 const month = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { month: 'short' })
 
 // ── Search: a few results right here, everything else in Explore ──────
-function HomeSearch({ communities, posts, jobs, events }) {
+// On phones with the city map at the top, the search bar and the map take
+// turns (Nuel, Dec 1: "The two cannot show at the same time… One should
+// appear when the other disappears"): it stays out of the way while the
+// map is in view, then slides in at the top, beside a map button, once the
+// map has scrolled away.
+function HomeSearch({ communities, posts, jobs, events, floating = false, show = true }) {
   const [q, setQ] = useState('')
+  const [focused, setFocused] = useState(false)
+  const [top, setTop] = useState(64)
+  useEffect(() => {
+    if (!floating || !show) return
+    const bar = document.querySelector('.topbar')
+    if (bar) setTop(Math.max(0, Math.round(bar.getBoundingClientRect().bottom)))
+  }, [floating, show])
   const navigate = useNavigate()
   const term = q.trim().toLowerCase()
   const has = (...fields) => term.split(/\s+/).every((w) => fields.flat().filter(Boolean).join(' ').toLowerCase().includes(w))
@@ -37,12 +50,22 @@ function HomeSearch({ communities, posts, jobs, events }) {
   const submit = (e) => { e.preventDefault(); navigate(term ? `/explore?q=${encodeURIComponent(q.trim())}` : '/explore') }
 
   return (
-    <div className="home-search">
-      <form className="search-pill" onSubmit={submit} role="search">
-        <Icon name="search" size={18} />
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search VOIDAJ"
-          placeholder="Search people, communities, hubs…" />
-      </form>
+    <div className={floating ? `home-search home-search-float${show || focused || term ? ' on' : ''}` : 'home-search'}
+      style={floating ? { '--float-top': `${top}px` } : undefined} aria-hidden={floating && !show && !focused && !term ? true : undefined}>
+      <div className="home-search-row">
+        {floating && (
+          <button type="button" className="home-search-map" aria-label="Back to the map" tabIndex={show ? 0 : -1}
+            onClick={() => { window.scrollTo({ top: 0, behavior: 'smooth' }); window.dispatchEvent(new Event('voidaj:see-map')) }}>
+            <Icon name="map" size={18} />
+          </button>
+        )}
+        <form className="search-pill" onSubmit={submit} role="search">
+          <Icon name="search" size={18} />
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search VOIDAJ"
+            onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} tabIndex={floating && !show && !term ? -1 : undefined}
+            placeholder="Search people, communities, hubs…" />
+        </form>
+      </div>
       {term.length >= 2 && (
         <div className="card home-search-results">
           {results.length ? (
@@ -200,20 +223,51 @@ const VISITOR_TILES = [
 // panel of what's on. Signed-out visitors get the brand line, a rotating set
 // of photos and the way in; members get a greeting and their city.
 // (David, Nov 10: "follow the images sent as examples".)
-function Hero({ user, first, city: homeCity, counts, me }) {
+function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
   const city = homeCity || 'your city'
   const photos = user ? heroPhotos(homeCity, user.country) : worldHeroPhotos()
   // Members get their city's street map behind the hero; the arrow clears the
   // panel away so the map can be seen (and moved) properly.
   const place = user && homeCity ? findCity(homeCity, user.country) : null
   const [clear, setClear] = useState(false)
+  // Scrolled past the map, it shrinks to an icon beside the search bar
+  // (Nuel, Nov 28). The top bar listens for this; tapping the icon brings
+  // you back up with the map in full view.
+  const heroRef = useRef(null)
+  useEffect(() => {
+    const el = heroRef.current
+    if (!place || !el) return
+    let last = null
+    const check = () => {
+      const hidden = el.getBoundingClientRect().bottom < 90
+      if (hidden !== last) { last = hidden; window.__voidajHeroMap = hidden; window.dispatchEvent(new CustomEvent('voidaj:hero-map', { detail: { hidden } })) }
+    }
+    check()
+    window.addEventListener('scroll', check, { passive: true })
+    const see = () => setClear(true)
+    window.addEventListener('voidaj:see-map', see)
+    return () => {
+      window.removeEventListener('scroll', check)
+      window.removeEventListener('voidaj:see-map', see)
+      window.__voidajHeroMap = undefined
+      window.dispatchEvent(new CustomEvent('voidaj:hero-map', { detail: { hidden: false, gone: true } }))
+    }
+  }, [place?.name]) // eslint-disable-line react-hooks/exhaustive-deps
   const mode = useMode()
+  const navigate = useNavigate()
+  // Events with a place, pinned on the map: members' events (placed by the
+  // server) and the demo city calendar.
+  const [mapEvents, setMapEvents] = useState(() => EVENTS.filter((e) => e.lat != null))
+  useEffect(() => {
+    if (!place) return
+    api.eventsMap().then((evs) => setMapEvents([...evs, ...EVENTS.filter((e) => e.lat != null)])).catch(() => {})
+  }, [place?.name]) // eslint-disable-line react-hooks/exhaustive-deps
   const hour = new Date().getHours()
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
   return (
-    <section className={`hero-x hero-x-clear${place ? ' hero-x-mapped' : ''}${place && clear ? ' hero-x-see' : ''}`}>
+    <section ref={heroRef} className={`hero-x hero-x-clear${place ? ' hero-x-mapped' : ''}${place && clear ? ' hero-x-see' : ''}`}>
       {place
-        ? <Suspense fallback={<HeroSlides photos={photos} />}><HeroMap lon={place.lon} lat={place.lat} mode={mode} label={`Map of ${city}`} /></Suspense>
+        ? <Suspense fallback={<HeroSlides photos={photos} />}><HeroMap lon={place.lon} lat={place.lat} mode={mode} label={`Map of ${city}`} events={mapEvents} onOpenEvent={(e) => navigate(`/event/${e.id}`)} /></Suspense>
         : <HeroSlides key={photos.map((p) => p.src).join()} photos={photos} />}
       <div className="hero-x-shade" aria-hidden="true" />
       {place && (
@@ -224,8 +278,9 @@ function Hero({ user, first, city: homeCity, counts, me }) {
       )}
       <div className="hero-x-body">
         <span className="hero-x-eyebrow">
-          {user ? <><Icon name="map-pin" size={13} /> {placeLabel(homeCity, user.country) || 'Welcome'}</> : <>Connect. Discover. Participate.</>}
+          {user ? <><Icon name="map-pin" size={13} /> {placeLabel(homeCity, user.country) || 'Welcome'}</> : <>Connect. Discover. Grow.</>}
         </span>
+        {home && <button type="button" className="hero-x-home" onClick={onHome}><span className="hero-x-home-arrow"><Icon name="arrow" size={13} /></span> Back to {home}</button>}
         {user
           ? <h1>{greet}, <em>{first}</em>.</h1>
           : <h1>A new space for <em>people</em>, communities &amp; opportunities.</h1>}
@@ -234,7 +289,6 @@ function Hero({ user, first, city: homeCity, counts, me }) {
           {user ? (
             <>
               <Link to="/explore" className="btn primary">Explore {city} <Icon name="arrow" size={15} /></Link>
-              <Link to="/add" className="btn glass"><Icon name="plus" size={15} /> Create</Link>
             </>
           ) : (
             <>
@@ -251,6 +305,7 @@ function Hero({ user, first, city: homeCity, counts, me }) {
             <Link to="/events"><b>{counts.events}</b><span>Events</span></Link>
             <Link to="/jobs"><b>{counts.jobs}</b><span>Open jobs</span></Link>
             <Link to="/communities"><b>{counts.communities}</b><span>Communities</span></Link>
+            <Link to="/businesses"><b>{counts.businesses ?? '–'}</b><span>Businesses</span></Link>
           </nav>
         ) : (
           <nav className="hero-x-stats hero-x-tiles" aria-label="What you can do on VOIDAJ">
@@ -276,9 +331,9 @@ function YourSpace({ inHero = false }) {
         <span><b>{user.name}</b><em>View profile</em></span>
       </Link>
       <div className="ys-stats">
+        {/* Nuel, Nov 28: connections and followers only. */}
         <Link to="/profile/me"><b>{profile.connections.length}</b><span>Connections</span></Link>
-        <Link to="/communities?tab=mine"><b>{profile.communities.length}</b><span>Communities</span></Link>
-        <Link to="/badges"><b>{j ? j.badges.length + j.custom.length : '–'}</b><span>Badges</span></Link>
+        <Link to="/profile/me"><b>{profile.followerCount ?? 0}</b><span>Followers</span></Link>
       </div>
       {j && (
         <Link to="/badges" className="ys-level">
@@ -309,7 +364,16 @@ function SidePerson({ person }) {
 }
 
 export default function Home() {
-  const { user, profile, loading } = useApp()
+  const { user, profile, loading, place, setPlace } = useApp()
+  // null until the hero says there's a map; then whether it's scrolled away.
+  const [mapAway, setMapAway] = useState(null)
+  useEffect(() => {
+    const on = (e) => setMapAway(e.detail?.gone ? null : !!e.detail?.hidden)
+    // The hero may have spoken before this listener was added.
+    if (window.__voidajHeroMap !== undefined) setMapAway(!!window.__voidajHeroMap)
+    window.addEventListener('voidaj:hero-map', on)
+    return () => window.removeEventListener('voidaj:hero-map', on)
+  }, [])
   const [tab, setTab] = useState('foryou')
   const [feed, setFeed] = useState(null)
   const [posts, setPosts] = useState([])
@@ -343,7 +407,17 @@ export default function Home() {
     ...communities.filter((c) => c.scope !== 'global' && c.cover && !CITY_WORDS.test(c.name)),
   ].slice(0, 4)
   const first = profile.name?.split(' ')[0]
-  const city = profile.city || ''
+  // A place picked on Explore → Places (Lagos, Ibadan, Abuja…) shows here
+  // until the member goes back to their own city (Nuel, Nov 27: "Places is
+  // not working properly" — Home used to ignore the choice).
+  const city = place || profile.city || ''
+  // The fourth box on the Home card: businesses in this city (Nuel, Nov 28).
+  const [bizCount, setBizCount] = useState(null)
+  useEffect(() => {
+    if (!user) return
+    api.listBusinesses({ city }).then((b) => setBizCount(b.length)).catch(() => setBizCount(null))
+  }, [user?.id, city]) // eslint-disable-line react-hooks/exhaustive-deps
+  const away = !!profile.city && city.toLowerCase() !== profile.city.toLowerCase()
   // Nearby: posts for your city and from local communities.
   const shown = feed && (tab === 'nearby'
     ? feed.filter((p) => p.audience === 'city' || (p.community && findCommunity(p.community.id)?.scope !== 'global'))
@@ -366,10 +440,11 @@ export default function Home() {
 
   return (
     <div className="page home2 home3">
-      <Hero user={user} first={first} city={city} me={user ? <YourSpace inHero /> : null} counts={{
+      <Hero user={user} first={first} city={city} home={away ? profile.city : null} onHome={() => setPlace(null)} me={user ? <YourSpace inHero /> : null} counts={{
         events: [...madeEvents, ...EVENTS].length,
         jobs: jobs.length,
         communities: communities.filter((c) => (c.city || '').toLowerCase() === city.toLowerCase()).length || communities.length,
+        businesses: bizCount,
       }} />
 
       {/* Visitors who aren't signed in get a short tour, not the whole feed
@@ -378,11 +453,12 @@ export default function Home() {
       {!user && !loading ? <Landing communities={visitorCommunities} /> : <>
 
       {/* Phones only: on larger screens the header search does this. */}
-      <HomeSearch communities={communities} posts={posts} jobs={jobs} events={[...madeEvents, ...EVENTS]} />
+      <HomeSearch communities={communities} posts={posts} jobs={jobs} events={[...madeEvents, ...EVENTS]} floating={mapAway !== null} show={!!mapAway} />
 
       <div className="home-body">
         <div className="home-main">
           <StoriesRow />
+          <ActiveFriends />
 
           {/* Phones have no room for the adverts rail, so the adverts (and
               Advertise) sit in the page here (Nuel, Nov 28: "I can't seem to

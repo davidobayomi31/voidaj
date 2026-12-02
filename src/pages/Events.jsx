@@ -8,7 +8,7 @@ import { findCommunity } from '../communities.js'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
-import { categoryOf } from '../categories.js'
+import { categoryOf, tagOf } from '../categories.js'
 import { CategoryChips, CategoryTag } from '../components/Categories.jsx'
 import { ReachChips, useReach } from '../components/Reach.jsx'
 import { eventTimeLabel, inReach } from '../countries.js'
@@ -41,7 +41,7 @@ function EventBig({ event, status, count, onJoin, onInterested, focused }) {
       <button className={`ev-interest${status === 'interested' ? ' on' : ''}`} onClick={onInterested} aria-pressed={status === 'interested'} aria-label="Interested" title={status === 'interested' ? 'Interested' : 'Mark as interested'}><Icon name="star" size={16} /></button>
       <div className="ev-body">
         <div className="ev-text">
-          <span className="ev-tags"><CategoryTag id={categoryOf(event)} />{event.format && event.format !== 'in-person' && <span className="cat-tag plain">{event.format === 'online' ? 'Online' : 'Hybrid'}</span>}</span>
+          <span className="ev-tags"><CategoryTag id={tagOf(event)} />{event.format && event.format !== 'in-person' && <span className="cat-tag plain">{event.format === 'online' ? 'Online' : 'Hybrid'}</span>}</span>
           <Link to={`/event/${event.id}`} className="ev-title"><b>{event.title}</b></Link>
           <span><Icon name="clock" size={12} /> {d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}{when.local ? ` · ${when.local}` : ''}{when.yours ? ` (${when.yours})` : ''}</span>
           {event.venue && <span><Icon name={event.format === 'online' ? 'monitor' : 'map-pin'} size={12} /> {event.venue}</span>}

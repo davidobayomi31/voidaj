@@ -34,6 +34,7 @@ import { OCCUPATIONS } from '../components/JobPeople.jsx'
 import { ReviewsPanel, ProfileMore } from '../components/Trust.jsx'
 import { showVerifiedTick, verifiedLabel, verifiedLongLabel } from '../verification.js'
 import { flagOf } from '../countries.js'
+import { findCity } from '../places.js'
 import { GENDER_OPTIONS, isGenderCode, genderLabel } from '../gender.js'
 
 const PRIVACY_LEVELS = [
@@ -372,6 +373,34 @@ function FactsCard({ user, isMe }) {
   )
 }
 
+// Who sees your Activity tab (Nuel, Nov 27: "Other people should not be able
+// to see other people's activity… they can turn it off and on").
+function ActivityPrivacyCard() {
+  const { user, setUser } = useApp()
+  const [busy, setBusy] = useState(false)
+  const shown = !!user?.settings?.activityPublic
+  const set = async (next) => {
+    setBusy(true)
+    try { setUser(await api.patchMe({ settings: { activityPublic: next } })) } finally { setBusy(false) }
+  }
+  return (
+    <section className="card privacy-card">
+      <div className="side-card-head"><Icon name="lock" size={15} /> Who sees this</div>
+      <p className="meta-dim">Only you can see your activity unless you choose to show it on your profile.</p>
+      <div className="privacy-toggle" role="radiogroup" aria-label="Activity visibility">
+        <button role="radio" aria-checked={!shown} disabled={busy}
+          className={`toggle-seg ${shown ? '' : 'active'}`} onClick={() => set(false)}>
+          Only me
+        </button>
+        <button role="radio" aria-checked={shown} disabled={busy}
+          className={`toggle-seg ${shown ? 'active' : ''}`} onClick={() => set(true)}>
+          Everyone
+        </button>
+      </div>
+    </section>
+  )
+}
+
 // Work visibility. Job history was always private; this covers the part
 // other people can see — the Find people directory on Quick Jobs.
 function WorkPrivacyCard() {
@@ -442,6 +471,11 @@ function SavedTab() {
   )
 }
 
+// The flag follows the city when we know where the city is (Nuel, Nov 29:
+// "Abuja 🇨🇦" — his phone guessed Canada at sign-up). Otherwise the country
+// they picked.
+const placeCountry = (u) => findCity(u.city, u.country)?.country || u.country
+
 export default function Profile() {
   const { id: idParam, handle } = useParams()
   const { profile, user: me, loading, saveProfile, connect, follow } = useApp()
@@ -452,7 +486,8 @@ export default function Profile() {
   useSeo(person && !isMe ? { title: person.name, description: person.bio, noindex: isSampleId(person.id) || !!person.sample } : {})
   const [missing, setMissing] = useState(false)
   const [params, setParams] = useSearchParams()
-  const visibleTabs = TABS.filter((t) => !t.mine || isMe)
+  // Someone else's Activity tab only shows if they chose to share it.
+  const visibleTabs = TABS.filter((t) => (!t.mine || isMe) && !(t.id === 'activity' && !isMe && person?.activityHidden))
   const tab = visibleTabs.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'posts'
   const setTab = (t) => setParams((p) => { t === 'posts' ? p.delete('tab') : p.set('tab', t); return p }, { replace: true })
   const { all: allCommunities } = useCommunities()
@@ -540,7 +575,7 @@ export default function Profile() {
           {(picked?.headline || user.title) && <p className="pf-headline">{picked ? picked.headline || user.title : user.title}</p>}
           {user.bio && !picked && <p className="pf2-bio">{user.bio}</p>}
           <div className="pf-meta">
-            <span><Icon name="map-pin" size={13} /> {locationFor(user, isMe)}{user.country && (isMe ? user.privacy !== 'hidden' : true) && ` ${flagOf(user.country)}`}</span>
+            <span><Icon name="map-pin" size={13} /> {locationFor(user, isMe)}{user.country && (isMe ? user.privacy !== 'hidden' : true) && ` ${flagOf(placeCountry(user))}`}</span>
             {genderLabel(user.gender) && <span><Icon name="user" size={13} /> {genderLabel(user.gender)}</span>}
             {joined(user.joinedAt) && <span><Icon name="calendar" size={13} /> Joined {joined(user.joinedAt)}</span>}
             {seen && <span className={`presence-text ${user.active ? 'on' : ''}`}>{user.active && <span className="presence-dot" aria-hidden="true" />}{seen}</span>}
@@ -664,6 +699,7 @@ export default function Profile() {
 
         {tab === 'activity' && (
           <div className="pf-panel">
+            {isMe && <ActivityPrivacyCard />}
             <section className="card pf-activity">
               <div className="side-card-head"><Icon name="clock" size={15} /> Recent activity</div>
               {user.activity?.length ? (

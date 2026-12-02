@@ -1,15 +1,29 @@
 // The shared Event & Community categories (src/categories.js) as UI: a
 // picker for the create forms, the small tab on each card that says which
 // category it falls under, and the row of filter chips on the list pages.
-import { CATEGORIES, findCategory } from '../categories.js'
+import { useState } from 'react'
+import { CATEGORIES, findCategory, isCustom, customLabel, CUSTOM } from '../categories.js'
 import { Icon } from './Icons.jsx'
 
+// Picking "Other" opens a box to type your own (Nuel, Nov 29). A typed one
+// is sent as "custom:<text>"; left empty it stays plain Other.
 export function CategorySelect({ value, onChange, id = 'category' }) {
+  const custom = isCustom(value)
+  const [typing, setTyping] = useState(custom || value === 'other')
+  const picked = custom ? 'other' : value || ''
   return (
-    <select id={id} className="job-select" value={value || ''} onChange={(e) => onChange(e.target.value)} aria-label="Category" required>
-      <option value="" disabled>Pick a category</option>
-      {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-    </select>
+    <>
+      <select id={id} className="job-select" value={picked} aria-label="Category" required
+        onChange={(e) => { const v = e.target.value; setTyping(v === 'other'); onChange(v) }}>
+        <option value="" disabled>Pick a category</option>
+        {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.id === 'other' ? 'Other (type your own)' : c.label}</option>)}
+      </select>
+      {typing && (
+        <input className="cat-own" value={customLabel(value)} maxLength={40} autoFocus
+          placeholder="Type your category, e.g. Photography walks" aria-label="Your own category"
+          onChange={(e) => onChange(e.target.value.trim() ? CUSTOM + e.target.value : 'other')} />
+      )}
+    </>
   )
 }
 

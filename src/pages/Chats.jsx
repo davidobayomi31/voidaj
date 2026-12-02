@@ -49,26 +49,32 @@ const ORIGIN = {
   map: { icon: 'map-pin', tone: 'green', label: 'My City', re: 'Started from My City' },
   business: { icon: 'store', tone: 'green', label: 'Business', re: 'An enquiry about this business' },
   person: { icon: 'user', tone: 'blue', label: 'Shared profile', re: 'Shared profile · tap to view' },
+  status: { icon: 'image', tone: 'violet', label: 'Status', re: 'A reply to a status' },
 }
 
 // Only these say something useful; a chat started from someone's profile
 // doesn't need a card (Nuel, Nov 28: "reduced… or to only certain activities").
-const SHOWN = ['job', 'post', 'event', 'community', 'business', 'person']
+const SHOWN = ['job', 'post', 'event', 'community', 'business', 'person', 'status']
+// A status reply sits on its message only, not as a banner over the chat.
+const BANNER = SHOWN.filter((k) => k !== 'status')
 
 // The "Re:" card: what this conversation is about, with a way back to it.
 function OriginCard({ context, compact = false }) {
   if (!SHOWN.includes(context?.kind)) return null
   const o = ORIGIN[context.kind] ?? ORIGIN.post
-  return (
-    <Link to={context.link || '#'} className={`dm-origin ${compact ? 'compact' : ''}`}>
+  const inside = (
+    <>
       {context.image ? <img src={context.image} alt="" /> : <IconTile name={o.icon} tone={o.tone} size={compact ? 26 : 40} />}
       <span>
         <b>{context.kind === 'person' ? context.title : `Re: ${context.title}`}</b>
-        <em>{compact ? [o.label, context.sub].filter(Boolean).join(' · ') : o.re}</em>
+        <em>{compact ? (context.kind === 'status' ? o.label : [o.label, context.sub].filter(Boolean).join(' · ')) : o.re}</em>
       </span>
-      <Icon name="chevron-right" size={18} />
-    </Link>
+      {context.link && <Icon name="chevron-right" size={18} />}
+    </>
   )
+  // A status disappears after a day, so there's nothing to open.
+  if (!context.link) return <div className={`dm-origin ${compact ? 'compact' : ''}`}>{inside}</div>
+  return <Link to={context.link} className={`dm-origin ${compact ? 'compact' : ''}`}>{inside}</Link>
 }
 
 // A quiet note under messages about paying outside VOIDAJ or "I've paid
@@ -263,6 +269,8 @@ export default function Chats() {
   // ?chat=<id> opens that group straight away (an event's Event Circle).
   const [activeGroup, setActiveGroup] = useState(params.get('chat') || null)
   const [dmUser, setDmUser] = useState(null)
+  // Whether a block stands between you and the person in the open chat.
+  const [block, setBlock] = useState({ blocked: false, blockedYou: false })
   const [messages, setMessages] = useState([])
   const [search, setSearch] = useState('')
   // Typing a name also finds people you haven't messaged yet.
@@ -309,8 +317,9 @@ export default function Chats() {
   useEffect(() => {
     if (tab !== 'direct' || !activeDm) return
     setMessages([])
-    api.getThread(activeDm).then(({ other, messages }) => {
-      setDmUser(other); setMessages(messages); loadConversations()
+    setBlock({ blocked: false, blockedYou: false })
+    api.getThread(activeDm).then(({ other, messages, blocked, blockedYou }) => {
+      setDmUser(other); setMessages(messages); setBlock({ blocked: !!blocked, blockedYou: !!blockedYou }); loadConversations()
     }).catch(() => api.getUser(activeDm).then(setDmUser).catch(() => {}))
   }, [activeDm, tab]) // eslint-disable-line
 
@@ -443,7 +452,7 @@ export default function Chats() {
                   <button key={c.other.id} className={`dm-item ${activeDm === c.other.id ? 'active' : ''} ${c.unread ? 'unread' : ''}`} onClick={() => openDm(c.other.id)}>
                     <Face user={c.other} size={56} />
                     <span className="dm-item-text">
-                      <span className="dm-item-name">{c.other.name}{c.request && <span className="dm-request">Request</span>}</span>
+                      <span className="dm-item-name">{c.other.name}{c.blocked ? <span className="dm-request">Blocked</span> : c.request && <span className="dm-request">Request</span>}</span>
                       <OriginChip context={c.context} />
                       <span className="dm-item-preview">
                         <span className="dm-item-last">{c.lastMessage}</span>
@@ -517,7 +526,7 @@ export default function Chats() {
                 </Link>
                 <Link to={`/profile/${dmUser.id}`} className="dm-icon-btn" aria-label="Profile details"><Icon name="info" size={24} /></Link>
               </header>
-              {(threadContext || pending) && SHOWN.includes((threadContext && !pending ? threadContext : pending)?.kind) && <div className="dm-origin-bar"><OriginCard context={threadContext && !pending ? threadContext : { ...pending, link: pendingLink(pending) }} /></div>}
+              {(threadContext || pending) && BANNER.includes((threadContext && !pending ? threadContext : pending)?.kind) && <div className="dm-origin-bar"><OriginCard context={threadContext && !pending ? threadContext : { ...pending, link: pendingLink(pending) }} /></div>}
               {(threadContext || pending)?.kind === 'job' && <MoneyNote />}
               <Thread
                 messages={messages} meId={user.id} other={dmUser}
@@ -530,7 +539,16 @@ export default function Chats() {
                   </div>
                 )}
               />
-              <Composer onSend={sendDm} pending={pending} onDropPending={() => setPending(null)} />
+              {block.blocked ? (
+                <div className="dm-blocked">
+                  <span>You blocked {dmUser.name.split(' ')[0]}. They can’t message you.</span>
+                  <button className="btn small" onClick={() => api.toggleBlock(dmUser.id).then(() => { setBlock((b) => ({ ...b, blocked: false })); loadConversations() }).catch(() => {})}>Unblock</button>
+                </div>
+              ) : block.blockedYou ? (
+                <div className="dm-blocked"><span>You can’t reply to this conversation.</span></div>
+              ) : (
+                <Composer onSend={sendDm} pending={pending} onDropPending={() => setPending(null)} />
+              )}
             </>
           )}
 

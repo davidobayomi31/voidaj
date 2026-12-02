@@ -35,7 +35,14 @@ export const deleteAccount = (password) => req('/auth/me', { method: 'DELETE', b
 export const sendSupport = (body) => req('/support', { method: 'POST', body })
 export const exportUrl = '/api/me/export'
 export const adminUsers = () => req('/admin/users').then((d) => d.users)
+export const adminRemoveUser = (id) => req(`/admin/users/${id}`, { method: 'DELETE' })
+export const adminUsernames = () => req('/admin/usernames')
+export const adminCheckUsername = (h) => req(`/admin/usernames/check?h=${encodeURIComponent(h)}`)
+export const adminReserveUsername = (body) => req('/admin/usernames', { method: 'POST', body })
+export const adminReleaseUsername = (h) => req(`/admin/usernames/${encodeURIComponent(h.replace(/^@/, ''))}`, { method: 'DELETE' })
+export const adminAssignUsername = (h, user) => req(`/admin/usernames/${encodeURIComponent(h.trim().replace(/^@/, ''))}/assign`, { method: 'POST', body: { user: user.trim().startsWith('@') || user.trim().startsWith('u-') ? user.trim() : `@${user.trim()}` } })
 export const adminAnalytics = () => req('/admin/analytics')
+export const adminOverview = () => req('/admin/overview')
 export const adminUsersCsvUrl = '/api/admin/users.csv'
 export const adminAccounts = () => req('/admin/accounts').then((d) => d.accounts)
 export const addAdminAccount = (body) => req('/admin/accounts', { method: 'POST', body }).then((d) => d.account)
@@ -92,6 +99,8 @@ export const listStatuses = () => req('/statuses').then((d) => d.groups)
 export const postStatus = (body) => req('/statuses', { method: 'POST', body })
 export const viewStatus = (id) => req(`/statuses/${id}/view`, { method: 'POST' })
 export const deleteStatus = (id) => req(`/statuses/${id}`, { method: 'DELETE' })
+export const reactToStatus = (id, emoji) => req(`/statuses/${id}/react`, { method: 'POST', body: { emoji } }).then((d) => d.reaction)
+export const statusViewers = (id) => req(`/statuses/${id}/viewers`).then((d) => d.viewers)
 export const getPost = (id) => req(`/posts/${id}`)
 export const addComment = (postId, body) => req(`/posts/${postId}/comments`, { method: 'POST', body })
 export const vote = (targetType, targetId, value) =>
@@ -168,6 +177,7 @@ export const spark = (postId, kind) => req(`/posts/${postId}/spark`, { method: '
 export const loom = (postId, body) => req(`/posts/${postId}/loom`, { method: 'POST', body }).then((d) => d.post)
 export const tagPosts = (tag) => req(`/tags/${encodeURIComponent(tag)}`)
 export const userByHandle = (handle) => req(`/handles/${encodeURIComponent(handle.replace(/^@/, ''))}`).then((d) => d.user)
+export const eventsMap = () => req('/events/map').then((d) => d.events)
 export const searchPeople = (q = '') => req(`/people/search?q=${encodeURIComponent(q)}`).then((d) => d.people)
 export const searchHandles = (q) => req(`/handles?q=${encodeURIComponent(q)}`).then((d) => d.users)
 export const eventPeople = (id, params = {}) => req(`/events/${encodeURIComponent(id)}/people?${new URLSearchParams(params)}`)
@@ -204,6 +214,7 @@ export const confirmEmail = (code) => req('/auth/confirm-email', { method: 'POST
 export const resendEmailCode = () => req('/auth/email-code', { method: 'POST' })
 export const toggleBlock = (userId) => req(`/users/${userId}/block`, { method: 'POST' })
 export const myBlocks = () => req('/me/blocks').then((d) => d.people)
+export const activeFriends = () => req('/friends/active').then((d) => d.people)
 // Events: the organisers' side.
 const ev = (id) => `/events/${encodeURIComponent(id)}`
 export const manageEvent = (id) => req(`${ev(id)}/manage`)

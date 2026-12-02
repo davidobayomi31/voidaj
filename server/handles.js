@@ -23,6 +23,35 @@ export async function usernameTaken(h, exceptId = null) {
   return !!row
 }
 
+// ── Reserved usernames (Nuel, Nov 27) ───────────────────────────────
+// Names nobody can claim at sign-up: they'd let someone pass as staff or as
+// VOIDAJ itself, or interfere with how the platform works. The team can
+// add more from Admin → Usernames (reserved_handles); these are built in.
+export const RESTRICTED = [
+  'admin', 'administrator', 'root', 'system', 'support', 'help', 'helpdesk', 'verified', 'verify', 'security',
+  'official', 'everyone', 'here', 'all', 'staff', 'team', 'moderator', 'mod', 'mods', 'owner', 'founder', 'ceo',
+  'voidaj', 'voidajhq', 'voidajteam', 'voidajsupport', 'voidajofficial', 'voidajverify',
+  'api', 'app', 'www', 'mail', 'email', 'noreply', 'null', 'undefined', 'anonymous', 'unknown', 'deleted',
+  'settings', 'privacy', 'terms', 'legal', 'billing', 'payments', 'abuse', 'report', 'reports', 'safety', 'trust',
+  'home', 'explore', 'chats', 'chat', 'jobs', 'quickjobs', 'events', 'communities', 'businesses', 'badges', 'hub',
+]
+// Words that may not appear anywhere in a username, even with extra
+// letters or look-alike digits around them ("v0idaj_support", "the_admin").
+const PROTECTED_WORDS = ['voidaj', 'admin', 'moderator', 'official', 'verified', 'support']
+const LOOKALIKE = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b', '@': 'a', $: 's' }
+export const skeleton = (h) => String(h || '').toLowerCase().replace(/^@/, '').replace(/[0-9@$]/g, (c) => LOOKALIKE[c] ?? c).replace(/[^a-z]/g, '').replace(/l/g, 'i')
+
+// Why a username can't be claimed by this person, or '' if it can.
+export async function reservedReason(h, userId = null) {
+  const name = String(h || '').toLowerCase().replace(/^@/, '')
+  const row = await q.get('SELECT category, assigned_to FROM reserved_handles WHERE handle = ?', name)
+  if (row) return row.assigned_to && row.assigned_to === userId ? '' : 'That username is reserved.'
+  if (RESTRICTED.includes(name)) return 'That username is reserved.'
+  const sk = skeleton(name)
+  if (PROTECTED_WORDS.some((w) => sk.includes(skeleton(w)))) return 'That username is too close to an official VOIDAJ name.'
+  return ''
+}
+
 // The first free username for this name, with the "@".
 export async function uniqueHandle(name) {
   const parts = String(name || '').trim().split(/\s+/).map(clean).filter(Boolean)
@@ -30,11 +59,12 @@ export async function uniqueHandle(name) {
   const last = parts.length > 1 ? parts[parts.length - 1] : ''
   const bases = [fit(first)]
   if (last) bases.push(fit(`${first}_${last}`))
-  for (const b of bases) if (!(await usernameTaken(b))) return `@${b}`
+  const free = async (h) => !(await usernameTaken(h)) && !(await reservedReason(h))
+  for (const b of bases) if (await free(b)) return `@${b}`
   const root = bases[bases.length - 1].slice(0, 17)
   for (let n = 2; n < 1000; n++) {
     const h = `${root}${n}`
-    if (!(await usernameTaken(h))) return `@${h}`
+    if (await free(h)) return `@${h}`
   }
   return `@member${crypto.randomInt(100000, 999999)}`
 }

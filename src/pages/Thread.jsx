@@ -13,6 +13,34 @@ import { ReportButton } from '../components/ReportButton.jsx'
 import { PostActions } from '../components/PostActions.jsx'
 import { MediaView } from '../components/Media.jsx'
 
+// A like on a take (Nuel, Nov 27: "People should be able to like comment
+// also"). It's an upvote on the comment underneath, so takes people like
+// still rise to the top.
+function LikeTake({ comment }) {
+  const { user } = useApp()
+  const navigate = useNavigate()
+  const [liked, setLiked] = useState(comment.myVote === 1)
+  const [score, setScore] = useState(comment.score || 0)
+  const [busy, setBusy] = useState(false)
+  const toggle = async () => {
+    if (!user) return navigate('/auth')
+    if (busy) return
+    setBusy(true)
+    const next = !liked
+    setLiked(next); setScore((n) => n + (next ? 1 : -1))
+    try {
+      const res = await api.vote('comment', comment.id, next ? 1 : 0)
+      setLiked(res.myVote === 1); setScore(res.score)
+    } catch { setLiked(!next); setScore((n) => n + (next ? -1 : 1)) }
+    setBusy(false)
+  }
+  return (
+    <button className={`link-btn take-like${liked ? ' on' : ''}`} onClick={toggle} aria-pressed={liked} aria-label={liked ? 'Unlike this take' : 'Like this take'}>
+      <Icon name="heart" size={13} /> {score > 0 ? score : 'Like'}
+    </button>
+  )
+}
+
 function CommentNode({ comment, depth, onReplied, onRefresh }) {
   const { user } = useApp()
   const navigate = useNavigate()
@@ -37,15 +65,19 @@ function CommentNode({ comment, depth, onReplied, onRefresh }) {
         <div className="comment-body">
           {comment.hidden ? (
             <p className="comment-removed"><Icon name="shield" size={13} /> This take was removed</p>
+          ) : comment.blocked ? (
+            <p className="comment-removed"><Icon name="shield" size={13} /> Hidden: one of you blocked the other</p>
           ) : (
             <>
               <div className="comment-head">
-                <Avatar user={comment.author} size={24} />
-                <strong>{comment.author.name}</strong>
+                {/* Any name opens that person's profile (Nuel, Nov 28). */}
+                <Link to={`/profile/${comment.author.id}`} className="name-link"><Avatar user={comment.author} size={24} /></Link>
+                <Link to={`/profile/${comment.author.id}`} className="name-link"><strong>{comment.author.name}</strong></Link>
                 <span className="meta-dim">· {comment.ago} ago</span>
               </div>
               <p className="comment-text"><RichText text={comment.body} /></p>
               <div className="comment-actions">
+                <LikeTake comment={comment} />
                 <button className="link-btn" onClick={() => (user ? setReplying((r) => !r) : navigate('/auth'))}>
                   <Icon name="reply" size={13} /> Reply
                 </button>
@@ -132,9 +164,9 @@ export default function Thread() {
           <div className="post-card-body">
             {post.pinned && <span className="pin-badge">Pinned</span>}
             <div className="post-head">
-              <Avatar user={post.author} size={30} />
+              <Link to={`/profile/${post.author.id}`} className="name-link"><Avatar user={post.author} size={30} /></Link>
               <div className="meta-dim">
-                <strong className="post-author">{post.author.name}</strong> · {post.ago} ago
+                <Link to={`/profile/${post.author.id}`} className="name-link"><strong className="post-author">{post.author.name}</strong></Link> · {post.ago} ago
                 {community && <> · in <Link to={`/community/${community.id}`} style={{ color: community.accent }}>{community.name}</Link></>}
                 {!community && <> · {post.audience === 'city' ? <><Icon name="map-pin" size={12} /> {post.city}</> : <><Icon name="globe" size={12} /> Public</>}</>}
                 {user && post.author.id !== user.id && <> · <Link to={`/chats?dm=${post.author.id}&post=${post.id}`}><Icon name="message-circle" size={12} /> Message</Link></>}
