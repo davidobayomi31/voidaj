@@ -177,16 +177,15 @@ export async function seedExtras() {
 
   // Business on VOIDAJ (Nuel, Nov 8): a few sample businesses run by the
   // sample members, with listings, so Explore Businesses isn't empty on a
-  // new database. Akinyede Estates is the one from Nuel's mockup.
+  // new database.
+  // Nuel asked for the sample Akinyede Estates to come down (Dec 3), so it's
+  // no longer seeded and is removed wherever it was.
+  if (await q.get('SELECT 1 FROM businesses WHERE id = ?', 'biz-akinyede')) {
+    for (const t of ['business_listings', 'business_follows', 'business_reviews', 'business_promotions']) await q.run(`DELETE FROM ${t} WHERE business_id = ?`, 'biz-akinyede')
+    await q.run('DELETE FROM businesses WHERE id = ?', 'biz-akinyede')
+  }
   if ((await q.get('SELECT COUNT(*) AS n FROM businesses')).n === 0) {
     const BIZ = [
-      { id: 'biz-akinyede', owner: 'u-tunde', name: 'Akinyede Estates', category: 'real-estate', area: 'Lekki', verified: 1,
-        description: 'Real estate · Property management · Sales & rentals across Lagos.', cover: '/images/city/lagos.jpg', hours: 'Mon–Sat, 9am–6pm',
-        listings: [
-          { kind: 'property', title: '4 Bedroom Duplex', price: 220000000, status: 'for-sale', area: 'Lekki, Lagos', image: '/images/city/lagos.jpg', description: 'Fully detached duplex with a BQ, fitted kitchen and 24-hour power. Gated estate.', promote: true },
-          { kind: 'property', title: '2 Bedroom Flat', price: 4500000, status: 'for-rent', area: 'Yaba, Lagos', image: '/images/communities/lagos-entrepreneurs.jpg', description: 'Yearly rent. Close to the tech hubs.' },
-          { kind: 'service', title: 'Property management', price: null, area: 'Lagos', description: 'We collect rent, handle repairs and keep your tenants happy.' },
-        ] },
       { id: 'biz-nue-auto', owner: 'u-chidi', name: 'Nue Auto Services', category: 'auto', area: 'Ikeja', verified: 1,
         description: 'Brake service, diagnostics and repairs. We come to you.', cover: '/images/jobs/auto-repair.jpg',
         listings: [

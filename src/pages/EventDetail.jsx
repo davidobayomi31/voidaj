@@ -31,6 +31,14 @@ function mapLink(event) {
   return where ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(where)}` : null
 }
 
+// The same place in Apple Maps (Nuel, Dec 3: "Google Maps or Apple").
+function appleLink(event) {
+  if (event.format === 'online') return null
+  if (event.lat != null && event.lon != null) return `https://maps.apple.com/?ll=${event.lat},${event.lon}&q=${encodeURIComponent(event.venue || event.title || 'Event')}`
+  const where = [event.venue, event.city].filter(Boolean).join(', ')
+  return where ? `https://maps.apple.com/?q=${encodeURIComponent(where)}` : null
+}
+
 export default function EventDetail() {
   const { id } = useParams()
   const { user } = useApp()
@@ -131,7 +139,8 @@ export default function EventDetail() {
           {event.ended && <p className="ended-note"><Icon name="clock" size={13} /> This event has ended. It no longer shows in lists.</p>}
           <ul className="evd-facts">
             <li><Icon name="calendar" size={16} /> {d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}{when.local ? ` · ${when.local}` : ''}{when.yours && <em className="evd-yours"> ({when.yours})</em>}</li>
-            {event.venue && <li><Icon name={event.format === 'online' ? 'monitor' : 'map-pin'} size={16} /> {mapLink(event) ? <a href={mapLink(event)} target="_blank" rel="noopener noreferrer" className="evd-map-link">{event.venue} <Icon name="arrow" size={12} /></a> : event.venue}</li>}
+            {event.venue && <li><Icon name={event.format === 'online' ? 'monitor' : 'map-pin'} size={16} /> {mapLink(event) ? <a href={mapLink(event)} target="_blank" rel="noopener noreferrer" className="evd-map-link">{event.venue} <Icon name="arrow" size={12} /></a> : event.venue}
+              {appleLink(event) && <> <a href={appleLink(event)} target="_blank" rel="noopener noreferrer" className="evd-apple-link">Apple Maps</a></>}</li>}
             <li><Icon name={c ? 'community' : event.audience === 'city' ? 'map-pin' : 'globe'} size={16} /> {c ? <Link to={`/community/${c.id}?tab=events`}>{where}</Link> : where}{event.country && event.country !== 'NG' ? ` ${flagOf(event.country)}` : ''}</li>
             {event.inviteOnly && <li><Icon name="lock" size={16} /> Invite only — the hosts approve who comes</li>}
             <li><Icon name="users" size={16} /> {count} going{interested ? ` · ${interested} interested` : ''}{spots !== null ? ` · ${spots ? `${spots} place${spots === 1 ? '' : 's'} left` : 'Full'}` : ''}</li>

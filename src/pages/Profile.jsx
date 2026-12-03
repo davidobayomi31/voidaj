@@ -547,6 +547,7 @@ export default function Profile() {
     stats.communities >= 3 && { id: 'connector', icon: 'community', label: 'Connector', tone: 'teal', note: 'In 3+ communities' },
     user.jobSkills?.length > 0 && { id: 'pro', icon: 'wrench', label: OCCUPATIONS[user.jobSkills[0]]?.role ?? 'Pro', tone: 'orange', note: 'Does quick jobs' },
   ].filter(Boolean)
+  const short = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : n)
   const counts = [
     { id: 'posts', n: stats.posts, label: 'Posts', onClick: () => setTab('posts') },
     { id: 'followers', n: followers ?? stats.followers ?? 0, label: 'Followers', onClick: () => setList('followers') },
@@ -582,8 +583,14 @@ export default function Profile() {
           </div>
         </div>
 
-        <div className="pf2-stats">
-          {counts.map((c) => <button key={c.id} onClick={c.onClick}><b>{c.n >= 1000 ? `${(c.n / 1000).toFixed(1)}k` : c.n}</b><span>{c.label}</span></button>)}
+        {/* Nuel, Dec 2: Connections sit apart from Posts · Followers · Following. */}
+        <div className="pf2-counts">
+          <div className="pf2-stats three">
+            {counts.filter((c) => c.id !== 'connections').map((c) => <button key={c.id} onClick={c.onClick}><b>{short(c.n)}</b><span>{c.label}</span></button>)}
+          </div>
+          {counts.filter((c) => c.id === 'connections').map((c) => (
+            <button key={c.id} className="pf2-conn-count" onClick={c.onClick}><Icon name="users" size={15} /><b>{short(c.n)}</b><span>{c.label}</span></button>
+          ))}
         </div>
 
         <div className="pf2-actions">
@@ -595,24 +602,27 @@ export default function Profile() {
             </>
           ) : (
             <>
-              {/* Connect is the one action on the surface; Follow, Message and
-                  Save sit under ••• so the header stays uncluttered. */}
-              <button className={`btn ${connected ? 'ghost connected' : 'primary'}`} onClick={() => (me ? connect(user.id) : navigate('/auth'))}
+              {/* Nuel, Dec 2: Follow and Connect as two separate buttons, and
+                  the ••• menu (Message, Send profile, Save, Block) moved up
+                  to the corner of the card. */}
+              <button type="button" className={`btn ${following ? 'ghost' : 'primary'}`} onClick={doFollow}>
+                <Icon name={following ? 'check' : 'user-plus'} size={15} /> {following ? 'Following' : 'Follow'}
+              </button>
+              <button type="button" className={`btn ${connected ? 'ghost connected' : 'brand-outline'}`} onClick={() => (me ? connect(user.id) : navigate('/auth'))}
                 title={connected ? 'Remove from your connections' : 'Add to your connections — the people you pick out'}>
                 <Icon name={connected ? 'user-check' : 'users'} size={15} /> {connected ? 'Connected' : 'Connect'}
               </button>
-              <ProfileMore user={user} blocked={user.blockedByMe} canBlock={!!me}>
-                <button role="menuitem" type="button" onClick={doFollow}>
-                  <Icon name={following ? 'check' : 'user-plus'} size={14} /> {following ? 'Following' : 'Follow'}
-                </button>
-                <Link role="menuitem" to={me ? `/chats?dm=${user.id}&from=profile` : '/auth'}>
-                  <Icon name="message-circle" size={14} /> Message
-                </Link>
-                <Link role="menuitem" to={me ? `/chats?share=${user.id}` : '/auth'}>
-                  <Icon name="send" size={14} /> Send profile to…
-                </Link>
-                <FavoriteButton item={{ kind: 'person', id: user.id, title: user.name, subtitle: user.title, href: `/profile/${user.id}` }} label />
-              </ProfileMore>
+              <span className="pf2-corner">
+                <ProfileMore user={user} blocked={user.blockedByMe} canBlock={!!me}>
+                  <Link role="menuitem" to={me ? `/chats?dm=${user.id}&from=profile` : '/auth'}>
+                    <Icon name="message-circle" size={14} /> Message
+                  </Link>
+                  <Link role="menuitem" to={me ? `/chats?share=${user.id}` : '/auth'}>
+                    <Icon name="send" size={14} /> Send profile to…
+                  </Link>
+                  <FavoriteButton item={{ kind: 'person', id: user.id, title: user.name, subtitle: user.title, href: `/profile/${user.id}` }} label />
+                </ProfileMore>
+              </span>
             </>
           )}
         </div>

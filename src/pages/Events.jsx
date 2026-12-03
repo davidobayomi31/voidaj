@@ -8,6 +8,7 @@ import { findCommunity } from '../communities.js'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
+import { Avatar } from '../components/bits.jsx'
 import { categoryOf, tagOf } from '../categories.js'
 import { CategoryChips, CategoryTag } from '../components/Categories.jsx'
 import { ReachChips, useReach } from '../components/Reach.jsx'
@@ -56,8 +57,42 @@ function EventBig({ event, status, count, onJoin, onInterested, focused }) {
   )
 }
 
+// A small card for the rows on Upcoming (Nuel, Dec 3: "new arrangement for
+// event just the way explore is ... new event, upcoming, Hot, You might
+// like, Friends are going").
+function EventMini({ event, count, friends }) {
+  const c = findCommunity(event.communityId)
+  const d = dayOf(event.date)
+  const cover = event.cover || c?.cover
+  return (
+    <Link to={`/event/${event.id}`} className="ev-mini card-link">
+      <span className="ev-mini-photo">
+        {cover ? <img src={cover} alt="" loading="lazy" /> : <Icon name="calendar" size={26} />}
+        <span className="ev-date"><b>{d.toLocaleDateString('en-GB', { day: 'numeric' })}</b>{d.toLocaleDateString('en-GB', { month: 'short' })}</span>
+      </span>
+      <span className="ev-mini-text">
+        <b>{event.title}</b>
+        <em>{event.venue || (event.format === 'online' ? 'Online' : c?.name || 'Public')}</em>
+        {friends?.length
+          ? <span className="ev-mini-friends"><span className="ev-mini-faces">{friends.slice(0, 3).map((u) => <Avatar key={u.id} user={u} size={20} />)}</span>{friends[0].name.split(' ')[0]}{friends.length > 1 ? ` +${friends.length - 1}` : ''} going</span>
+          : <span>{count} going</span>}
+      </span>
+    </Link>
+  )
+}
+
+function EventRow({ icon, tone, title, events, count, friends }) {
+  if (!events.length) return null
+  return (
+    <section className="section ev-row">
+      <div className="row-head"><h2><span className={`xp-head-tile ${tone}`}><Icon name={icon} size={15} /></span> {title}</h2></div>
+      <div className="rail xp-rail">{events.map((e) => <EventMini key={e.id} event={e} count={count(e)} friends={friends?.[e.id]} />)}</div>
+    </section>
+  )
+}
+
 export default function Events() {
-  const { user } = useApp()
+  const { user, profile } = useApp()
   const [reach, setReach] = useReach()
   // Events you host (or co-host) count as yours too.
   const [hosting, setHosting] = useState([])
@@ -69,7 +104,7 @@ export default function Events() {
   // ?event=<id> (a new event, or a link from Explore) scrolls to that card.
   const focus = params.get('event')
   const [made, setMade] = useState([])
-  const [rsvps, setRsvps] = useState({ counts: {}, mine: [], status: {} })
+  const [rsvps, setRsvps] = useState({ counts: {}, mine: [], status: {}, friends: {} })
   const category = params.get('category') || ''
   const setCategory = (v) => setParams((p) => { v ? p.set('category', v) : p.delete('category'); return p }, { replace: true })
 
@@ -93,6 +128,24 @@ export default function Events() {
   }[tab].filter((e) => inReach(e, reach, user))
   const shown = category ? list.filter((e) => categoryOf(e) === category) : list
   const catCounts = list.reduce((m, e) => { const k = categoryOf(e); m[k] = (m[k] || 0) + 1; return m }, {})
+  // The rows above the full list on Upcoming, like Explore.
+  const rows = (() => {
+    if (tab !== 'upcoming' || category || focus) return null
+    const near = upcoming.filter((e) => inReach(e, reach, user))
+    const newest = near.filter((e) => e.createdAt && !demoIds.has(e.id)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 10)
+    const hot = [...near].filter((e) => count(e) > 0).sort((a, b) => count(b) - count(a)).slice(0, 10)
+    const friendsGoing = near.filter((e) => rsvps.friends?.[e.id]?.length).slice(0, 10)
+    // You might like: the kinds of events you've joined or starred, and your interests.
+    const liked = new Set([
+      ...all.filter((e) => rsvps.status?.[e.id]).map(categoryOf),
+      ...(profile.interests || []).map((t) => String(t).toLowerCase()),
+    ])
+    const seen = new Set([...newest, ...hot, ...friendsGoing].map((e) => e.id))
+    const mightLike = near.filter((e) => !rsvps.status?.[e.id] && !seen.has(e.id)
+      && (liked.has(categoryOf(e)) || [...liked].some((t) => `${e.title} ${e.category || ''}`.toLowerCase().includes(t)))).slice(0, 10)
+    return { newest, hot, friendsGoing, mightLike }
+  })()
+
   const found = !!focus && shown.some((e) => e.id === focus)
   useEffect(() => {
     if (found) document.getElementById(`event-${focus}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
@@ -132,6 +185,17 @@ export default function Events() {
       <ReachChips value={reach} onChange={setReach} me={user} />
       <CategoryChips value={category} onChange={setCategory} counts={catCounts} />
 
+      {rows && (
+        <>
+          <EventRow icon="sparkle" tone="pick" title="New events" events={rows.newest} count={count} />
+          <EventRow icon="zap" tone="trend" title="Hot" events={rows.hot} count={count} />
+          <EventRow icon="users" tone="place" title="Friends are going" events={rows.friendsGoing} count={count} friends={rsvps.friends} />
+          <EventRow icon="heart" tone="pop" title="You might like" events={rows.mightLike} count={count} />
+          {(rows.newest.length + rows.hot.length + rows.friendsGoing.length + rows.mightLike.length > 0) && (
+            <div className="row-head ev-all-head"><h2><span className="xp-head-tile"><Icon name="calendar" size={15} /></span> All upcoming</h2></div>
+          )}
+        </>
+      )}
       {shown.length === 0 ? (
         <div className="card feed-empty">
           <IconTile name="calendar" tone="pink" size={52} />

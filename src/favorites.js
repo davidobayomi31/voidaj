@@ -5,6 +5,7 @@
 // Each one keeps the title and link it was saved with.
 import { useSyncExternalStore } from 'react'
 import { FEATURES } from './features.js'
+import { track } from './api.js'
 
 const KEY = 'voidaj:favorites'
 const listeners = new Set()
@@ -34,7 +35,7 @@ export const isFavorite = (list, kind, id) => list.some((f) => same(f, kind, id)
 export function toggleFavorite(item) {
   const list = read()
   if (isFavorite(list, item.kind, item.id)) write(list.filter((f) => !same(f, item.kind, item.id)))
-  else write([{ ...item, savedAt: Date.now() }, ...list])
+  else { write([{ ...item, savedAt: Date.now() }, ...list]); track('stash_created', item.kind) }
 }
 
 export const removeFavorite = (kind, id) => write(read().filter((f) => !same(f, kind, id)))
@@ -54,6 +55,9 @@ export const stashOf = (list, kind, id) => list.find((f) => same(f, kind, id))
 
 // Put an item in a collection (or move it there if it's already stashed).
 export function stash(item, collection = 'all') {
-  const list = read().filter((f) => !same(f, item.kind, item.id))
+  const all = read()
+  const list = all.filter((f) => !same(f, item.kind, item.id))
+  // Counted for the Founder Dashboard when it's a new save, not a move.
+  if (list.length === all.length) track('stash_created', item.kind)
   write([{ ...item, collection, savedAt: Date.now() }, ...list])
 }

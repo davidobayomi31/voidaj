@@ -13,31 +13,38 @@ import { ReportButton } from '../components/ReportButton.jsx'
 import { PostActions } from '../components/PostActions.jsx'
 import { MediaView } from '../components/Media.jsx'
 
-// A like on a take (Nuel, Nov 27: "People should be able to like comment
-// also"). It's an upvote on the comment underneath, so takes people like
-// still rise to the top.
+// Like and dislike on a take (Nuel, Nov 27: "People should be able to like
+// comment also"; Dec 3: "Include dislike in the replies"). A like is an
+// upvote and a dislike a downvote on the comment, so the takes people like
+// still rise to the top. Tapping the same one again takes it back.
 function LikeTake({ comment }) {
   const { user } = useApp()
   const navigate = useNavigate()
-  const [liked, setLiked] = useState(comment.myVote === 1)
+  const [vote, setVote] = useState(comment.myVote || 0)
   const [score, setScore] = useState(comment.score || 0)
   const [busy, setBusy] = useState(false)
-  const toggle = async () => {
+  const cast = async (value) => {
     if (!user) return navigate('/auth')
     if (busy) return
     setBusy(true)
-    const next = !liked
-    setLiked(next); setScore((n) => n + (next ? 1 : -1))
+    const before = { vote, score }
+    const next = vote === value ? 0 : value
+    setVote(next); setScore((n) => n - vote + next)
     try {
-      const res = await api.vote('comment', comment.id, next ? 1 : 0)
-      setLiked(res.myVote === 1); setScore(res.score)
-    } catch { setLiked(!next); setScore((n) => n + (next ? -1 : 1)) }
+      const res = await api.vote('comment', comment.id, next)
+      setVote(res.myVote || 0); setScore(res.score)
+    } catch { setVote(before.vote); setScore(before.score) }
     setBusy(false)
   }
   return (
-    <button className={`link-btn take-like${liked ? ' on' : ''}`} onClick={toggle} aria-pressed={liked} aria-label={liked ? 'Unlike this take' : 'Like this take'}>
-      <Icon name="heart" size={13} /> {score > 0 ? score : 'Like'}
-    </button>
+    <>
+      <button className={`link-btn take-like${vote === 1 ? ' on' : ''}`} onClick={() => cast(1)} aria-pressed={vote === 1} aria-label={vote === 1 ? 'Unlike this take' : 'Like this take'}>
+        <Icon name="heart" size={13} /> {score > 0 ? score : 'Like'}
+      </button>
+      <button className={`link-btn take-dislike${vote === -1 ? ' on' : ''}`} onClick={() => cast(-1)} aria-pressed={vote === -1} aria-label={vote === -1 ? 'Take back your dislike' : 'Dislike this take'}>
+        <Icon name="thumbs-down" size={13} />
+      </button>
+    </>
   )
 }
 

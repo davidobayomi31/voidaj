@@ -11,6 +11,7 @@ import { ShareLinkButton } from '../components/ShareLinkButton.jsx'
 import { useApp } from '../state.jsx'
 import { JOB_CATEGORIES } from '../data/seed.js'
 import * as api from '../api.js'
+import { ReportButton } from '../components/ReportButton.jsx'
 import { Icon, IconTile } from '../components/Icons.jsx'
 import { Avatar, SectionHead, FavoriteButton } from '../components/bits.jsx'
 import { JobPeople } from '../components/JobPeople.jsx'
@@ -338,6 +339,8 @@ function JobSheet({ job, onInterest, onOffer, onClose, onChange }) {
           <ShareLinkButton path={`/jobs?job=${job.id}`} title={job.title} text={`${job.title} on VOIDAJ`} label="" className="icon-btn subtle" />
           <button className="icon-btn subtle" onClick={onClose} aria-label="Close"><Icon name="x" size={16} /></button>
         </div>
+        {/* Scam or fake listings go to the VOIDAJ team (Dec 3). */}
+        {!mine && <div className="job-report"><ReportButton targetType="job" targetId={job.id} label="Report this listing" /></div>}
         <ul className="job-facts">
           {job.area && <li><Icon name="map-pin" size={14} /> {job.area}{job.city ? `, ${job.city}` : ''}</li>}
           {job.arrangement !== 'local' && <li><Icon name={job.arrangement === 'hybrid' ? 'globe' : 'monitor'} size={14} /> {job.arrangement === 'hybrid' ? 'Hybrid — partly in person, partly remote' : 'Can be done remotely'}</li>}

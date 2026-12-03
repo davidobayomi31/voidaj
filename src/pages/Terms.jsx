@@ -11,6 +11,7 @@ import { CHARTER } from '../data/seed.js'
 import { PAYMENT_NOTE } from './Jobs.jsx'
 import { MIN_AGE } from '../age.js'
 import { CONTACT_EMAIL } from '../contact.js'
+import { COMPANY } from '../company.js'
 import { VERIFICATION_IS_REAL } from '../verification.js'
 import { LegalPage, Section } from '../components/LegalPage.jsx'
 
@@ -23,7 +24,7 @@ export default function Terms() {
       <p className="legal-meta">
         <strong>Effective date:</strong> {TERMS_EFFECTIVE}<br />
         <strong>Platform:</strong> VOIDAJ<br />
-        <strong>Legal operator:</strong> VOIDAJ<br />
+        <strong>Legal operator:</strong> {COMPANY}, a company registered in Nigeria<br />
         <strong>Contact:</strong> <Mail /><br />
         <strong>Governing law:</strong> Nigeria, subject to applicable mandatory laws and users' legal rights.
       </p>

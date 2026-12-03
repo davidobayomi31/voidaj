@@ -44,6 +44,22 @@ export const adminAssignUsername = (h, user) => req(`/admin/usernames/${encodeUR
 export const adminAnalytics = () => req('/admin/analytics')
 export const adminOverview = () => req('/admin/overview')
 export const adminUsersCsvUrl = '/api/admin/users.csv'
+// The Founder Dashboard (Dec 3). `filters` is { days } or { from, to }, plus country / city.
+const qs = (o = {}) => { const p = new URLSearchParams(Object.entries(o).filter(([, v]) => v != null && v !== '')); return p.toString() ? `?${p}` : '' }
+export const founderStats = (filters) => req(`/admin/founder${qs(filters)}`)
+export const platformStats = () => req('/admin/platform')
+export const financeList = (filters) => req(`/admin/finance${qs(filters)}`)
+export const financeAdd = (body) => req('/admin/finance', { method: 'POST', body }).then((d) => d.entry)
+export const financeSettle = (id, settled) => req(`/admin/finance/${id}`, { method: 'PATCH', body: { settled } }).then((d) => d.entry)
+export const financeDelete = (id) => req(`/admin/finance/${id}`, { method: 'DELETE' })
+export const financeCsvUrl = '/api/admin/finance.csv'
+export const summaryCsvUrl = (filters) => `/api/admin/report.csv${qs(filters)}`
+export const adminAccess = () => req('/admin/access')
+export const adminReports = () => req('/admin/reports').then((d) => d.groups)
+export const adminReportAction = (id, action) => req(`/admin/reports/${id}`, { method: 'POST', body: { action } })
+export const setFounderAccess = (id, founder) => req(`/admin/access/${id}`, { method: 'POST', body: { founder } })
+// Things only the page sees (a stash, an advert shown or tapped). Never blocks anything.
+export const track = (name, category) => { fetch('/api/track', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({ name, category }) }).catch(() => {}) }
 export const adminAccounts = () => req('/admin/accounts').then((d) => d.accounts)
 export const addAdminAccount = (body) => req('/admin/accounts', { method: 'POST', body }).then((d) => d.account)
 export const saveAdminAccount = (id, body) => req(`/admin/accounts/${id}`, { method: 'PATCH', body }).then((d) => d.account)

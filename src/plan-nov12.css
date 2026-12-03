@@ -262,6 +262,13 @@
 .footer-links { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; }
 .footer-links a { font-size: 12.5px; color: var(--text-dim); }
 .footer-links a:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+/* Nuel's Dec 3 footer: tagline, a rule, links joined by dots, then who runs it. */
+.footer-brand { padding-bottom: 10px; border-bottom: 1px solid var(--border-soft, rgba(127,127,127,.2)); }
+.footer-links { gap: 4px 0; margin-top: 10px; }
+.footer-links a { font-size: 13.5px; color: var(--text); font-weight: 500; }
+.footer-links a + a::before { content: '·'; display: inline-block; margin: 0 8px; color: var(--text-dim); text-decoration: none; }
+.footer .footer-line { margin-top: 8px; font-size: 12.5px; }
+.footer .footer-copy { margin-top: 4px; }
 
 /* ── Ads panel: floats like the left menu, each ad its own soft card
    (Nuel, Nov 13 + 18: "make this just the same way the navigation area is
@@ -452,6 +459,7 @@
   border: 1px solid color-mix(in srgb, var(--accent, var(--brand)) 22%, var(--border));
   background: var(--surface, rgba(255,255,255,.04)); box-shadow: 0 6px 18px -12px rgba(0,0,0,.5); transition: transform .2s, box-shadow .2s; cursor: default; }
 .ad2.clickable { cursor: pointer; }
+button.ad2 { font: inherit; text-align: left; width: 100%; }
 .ad2.clickable:hover { transform: translateY(-2px); box-shadow: 0 14px 28px -14px color-mix(in srgb, var(--accent, var(--brand)) 70%, transparent); }
 .ad2.enlarged { box-shadow: 0 10px 26px -14px color-mix(in srgb, var(--accent, var(--brand)) 65%, transparent); }
 .ad2-cover { position: relative; aspect-ratio: 16 / 9; display: block;
@@ -591,6 +599,8 @@
 /* Likes on takes (Nuel, Nov 27) */
 .take-like.on { color: #e0245e; }
 .take-like.on svg { fill: currentColor; }
+.take-dislike.on { color: var(--brand, #5b4bff); }
+.take-dislike.on svg { fill: currentColor; fill-opacity: .25; }
 /* A chat with someone you blocked (Nuel, Nov 27) */
 .dm-blocked {
   display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap;
@@ -626,7 +636,10 @@
 .story-reacts button:hover { transform: scale(1.12); }
 .story-reacts button.on { background: rgba(255, 255, 255, 0.85); transform: scale(1.12); }
 .story-reply { display: flex; gap: 8px; }
-.story-reply input {
+/* The second, longer selector outranks the site-wide glass input rule
+   (glass.css), which painted this box white in light mode: white text on
+   a white box hid what you typed in a status reply (Dec 3). */
+.story-reply input, .story-reply input:not([type]):not([type="checkbox"]):not([type="radio"]) {
   flex: 1; min-width: 0; height: 44px; padding: 0 16px; border-radius: 999px; font: inherit; font-size: 15px; color: #fff;
   background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.35); outline: none;
 }
@@ -939,3 +952,175 @@
 @media (prefers-reduced-motion: reduce) {
   .auth-show-img, .auth-show-chip, .auth-show-caption, .auth-show-copy { transition: none; animation: none; }
 }
+
+/* Nuel, Dec 2: "Image or video content should be square ... Or rectangle".
+   Feed photos and videos sit in one fixed square frame whatever shape they
+   were taken in; tap a photo to see all of it. */
+.feed-post .media-view:not(.compact) .media-photo img {
+  aspect-ratio: 1 / 1; height: auto; max-height: none; width: 100%; object-fit: cover;
+}
+.feed-post .media-view:not(.compact) .media-video {
+  aspect-ratio: 1 / 1; height: auto; max-height: none; width: 100%; object-fit: cover; background: #000;
+}
+
+/* Profile (Nuel, Dec 2): Posts · Followers · Following together, Connections
+   on its own beside them; Follow and Connect side by side; ••• in the corner. */
+.pf2-counts { display: flex; align-items: stretch; gap: 10px; width: calc(100% - 36px); margin: 4px 18px 0; }
+.pf2-counts .pf2-stats.three { grid-template-columns: repeat(3, 1fr); flex: 1; width: auto; margin: 0; }
+.pf2-conn-count { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 8px 14px; border-radius: 16px;
+  border: 1px solid var(--border-soft); background: var(--brand-soft, var(--surface-2)); color: var(--text); cursor: pointer; }
+.pf2-conn-count .icon { color: var(--brand-strong, currentColor); }
+.pf2-conn-count b { font-size: 17px; font-weight: 800; line-height: 1; }
+.pf2-conn-count span { font-size: 11.5px; color: var(--text-dim); font-weight: 600; }
+.pf2-actions .btn { min-width: 118px; justify-content: center; }
+.pf2-corner { position: absolute; top: 12px; right: 12px; z-index: 3; }
+.pf2-corner .btn.icon-only { background: rgba(3, 8, 23, 0.55); color: #fff; border-color: transparent; backdrop-filter: blur(8px); }
+.feed-post.tappable { cursor: pointer; }
+
+/* Light mode must tell the browser it's light (Dec 3 bug: typing in a DM
+   on a phone set to dark mode showed white text on the white box). The
+   page says "light dark" in its meta tag, so without this the browser
+   drew form text in the phone's dark-mode colours whatever VOIDAJ's mode. */
+:root[data-mode="light"] { color-scheme: light; }
+:root[data-mode="dark"] { color-scheme: dark; }
+
+/* Events in rows like Explore (Nuel, Dec 3): New events, Hot, Friends are
+   going, You might like, then the full list. */
+.ev-row { margin-top: 18px; }
+.ev-row .rail.xp-rail { display: flex; gap: 12px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 6px; }
+.ev-mini { flex: 0 0 210px; display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; background: var(--surface); border: 1px solid var(--border-soft); color: var(--text); text-decoration: none; }
+.ev-mini-photo { position: relative; height: 120px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); }
+.ev-mini-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ev-mini-photo .ev-date { position: absolute; top: 8px; left: 8px; }
+.ev-mini-text { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px 12px; font-size: 12.5px; color: var(--text-dim); min-width: 0; }
+.ev-mini-text b { color: var(--text); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ev-mini-text em { font-style: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ev-mini-friends { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-weight: 600; }
+.ev-mini-faces { display: inline-flex; }
+.ev-mini-faces .avatar + .avatar { margin-left: -6px; }
+.ev-all-head { margin-top: 22px; }
+.ev-all-head .xp-head-tile { background: linear-gradient(135deg, #3878F6, #14B8A6); }
+@media (max-width: 640px) { .ev-mini { flex-basis: 168px; } .ev-mini-photo { height: 100px; } }
+
+/* ── Founder Dashboard (Nuel's spec, Dec 3) ───────────────────────── */
+.fd-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 14px 0 4px; }
+.fd-periods { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); }
+.fd-periods button { border: 0; background: none; color: var(--text-dim); font: inherit; font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+.fd-periods button.on { background: var(--text); color: var(--bg); }
+.fd-range { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.fd-range label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--text-dim); }
+.fd-range input, .fd-place select, .fd-place input, .fd-fin-form input, .fd-fin-form select { height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 13.5px; }
+.fd-place { display: flex; gap: 8px; margin-left: auto; }
+.fd-place input { width: 160px; }
+.fd-tools { margin: 12px 0 2px; max-width: 620px; }
+.fd-tools .adm-count { margin-left: 6px; }
+.fd-cards { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)) !important; margin-top: 14px; }
+.fd-card b { font-size: 26px; }
+.fd-card.adm-lead b { font-size: 32px; }
+.fd-card em { display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
+.fd-card .fd-sub { display: block; width: 100%; }
+button.fd-card { font: inherit; text-align: left; cursor: pointer; color: inherit; }
+button.fd-card:not(.adm-lead) { color: var(--text); }
+.fd-click:hover { border-color: var(--brand); }
+.fd-change { font-style: normal; font-weight: 700; color: var(--text-dim); }
+.fd-change.up { color: #16A34A; }
+.fd-change.down { color: #DC2626; }
+.adm-lead .fd-change.up { color: #86EFAC; }
+.adm-lead .fd-change.down { color: #FCA5A5; }
+.fd-locked b { font-size: 18px !important; }
+.fd-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+.fd-panel.wide, .fd-note.wide { grid-column: 1 / -1; }
+.fd-bars { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; }
+.fd-bars .adm-bar em { white-space: nowrap; }
+.fd-total { margin: -6px 0 6px; }
+.fd-tally { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.fd-tally li { display: grid; grid-template-columns: minmax(80px, 40%) 1fr auto; align-items: center; gap: 10px; font-size: 13.5px; }
+.fd-tally-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: capitalize; }
+.fd-tally-bar { height: 8px; border-radius: 99px; background: var(--border-soft, var(--border)); overflow: hidden; }
+.fd-tally-bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #3D5BD9, #14B8A6); }
+.fd-tally b { font-variant-numeric: tabular-nums; }
+.fd-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.fd-rows li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--border-soft, var(--border)); font-size: 13.5px; }
+.fd-rows li:first-child { border-top: 0; }
+.fd-rows li > :last-child { margin-left: auto; }
+.fd-note { margin: 12px 0 0; font-size: 12.5px; color: var(--text-dim); display: flex; gap: 6px; align-items: flex-start; }
+.fd-sub-head { margin: 22px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-dim); }
+.fd-overview-more { margin-top: 14px; }
+.fd-alerts { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.fd-alert { margin: 0; padding: 10px 14px; border-radius: 12px; display: flex; gap: 8px; align-items: center; font-size: 13.5px; font-weight: 600; }
+.fd-alert.high { background: rgba(220, 38, 38, .12); color: #B91C1C; }
+.fd-alert.low { background: rgba(245, 158, 11, .14); color: #92400E; }
+:root[data-mode="dark"] .fd-alert.high { color: #FCA5A5; }
+:root[data-mode="dark"] .fd-alert.low { color: #FCD34D; }
+.fd-months { display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; height: 160px; align-items: end; }
+.fd-months span { position: relative; display: flex; align-items: flex-end; justify-content: center; gap: 2px; height: 100%; padding-bottom: 18px; }
+.fd-months i { width: 40%; max-width: 12px; min-height: 2px; border-radius: 4px 4px 2px 2px; }
+.fd-months i.rev, .fd-legend .rev { background: #16A34A; }
+.fd-months i.exp, .fd-legend .exp { background: #DC2626; }
+.fd-months em { position: absolute; bottom: 0; font-style: normal; font-size: 10.5px; color: var(--text-dim); }
+.fd-legend { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 12.5px; color: var(--text-dim); }
+.fd-legend span { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-left: 8px; }
+.fd-fin-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: end; }
+.fd-fin-form label:not(.admin-check) { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--text-dim); font-weight: 600; }
+.fd-fin-form .fd-wide { grid-column: span 2; }
+.fd-amount { display: flex; gap: 6px; }
+.fd-amount select { width: 76px; }
+.fd-amount input { flex: 1; min-width: 0; }
+.fd-fin-table td.fd-in { color: #16A34A; font-weight: 700; }
+.fd-fin-table td.fd-out { color: #DC2626; font-weight: 700; }
+@media (max-width: 760px) {
+  .fd-grid { grid-template-columns: minmax(0, 1fr); }
+  .fd-cards { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .fd-card b { font-size: 21px; }
+  .fd-card.adm-lead { grid-column: 1 / -1; }
+  .fd-place { margin-left: 0; width: 100%; }
+  .fd-place select, .fd-place input { flex: 1; min-width: 0; width: auto; }
+  .fd-fin-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .fd-fin-form .fd-wide { grid-column: 1 / -1; }
+}
+
+/* Reporting jobs and people (Dec 3). */
+.more-reasons { display: flex; flex-direction: column; border-top: 1px solid var(--border-soft, var(--border)); margin-top: 4px; padding-top: 6px; }
+.more-reasons b { font-size: 12px; color: var(--text-dim); padding: 4px 10px 6px; font-weight: 600; }
+.more-reasons button { font-size: 13px; }
+.more-note { display: flex; align-items: center; gap: 6px; padding: 8px 10px; font-size: 13px; color: #16A34A; }
+.job-report { display: flex; justify-content: flex-end; margin: -4px 0 6px; }
+.job-report .report-wrap { display: flex; flex-direction: column; align-items: flex-end; }
+/* The job window scrolls, so a pop-up would be cut off: the reasons open in place. */
+.job-report .report-menu { position: static; margin-top: 6px; width: min(100%, 300px); }
+.fd-report { display: grid; gap: 10px; }
+.fd-report-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.fd-report-head .cat-tag { text-transform: capitalize; }
+.fd-report-list { list-style: none; margin: 0; padding: 0; font-size: 13px; color: var(--text-dim); display: flex; flex-direction: column; gap: 4px; }
+.fd-report-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.fd-report.closed { opacity: .65; }
+
+/* Side columns scroll on their own (Nuel, Dec 3: "They should not all
+   slide together"). They were already sticky, but taller than the screen,
+   so they moved with the page. Now each is at most a screen tall with its
+   own scroll: the feed scrolls with the page, the column beside it on its
+   own. Only where they sit beside the content; on phones they stack. */
+@media (min-width: 1240px) {
+  /* design.css had let Home's column scroll with the page; it stays put now, under the top bar. */
+  .home-aside, .pf2-side, .biz-hero { position: sticky; top: calc(var(--topbar-h, 56px) + 12px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: transparent transparent; max-height: calc(100vh - var(--topbar-h, 56px) - 24px); padding: 4px 6px 16px; margin: -4px -6px 0; }
+  .home-aside:hover, .pf2-side:hover, .biz-hero:hover { scrollbar-color: var(--border-strong, rgba(127,127,127,.4)) transparent; }
+}
+@media (min-width: 981px) {
+  .space-side, .community-side, .mod-side, .settings-nav { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: transparent transparent; max-height: calc(100vh - 100px); padding: 4px 6px 16px; margin-left: -6px; margin-right: -6px; }
+  .space-side:hover, .community-side:hover, .mod-side:hover, .settings-nav:hover { scrollbar-color: var(--border-strong, rgba(127,127,127,.4)) transparent; }
+  .adm-side { max-height: calc(100vh - 100px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+}
+
+/* ── Light mode isn't plain white any more (Nuel, Dec 3: "light mode is
+   too light ... a kind of design like whatsapp") ─────────────────────────
+   The page is a soft blue-grey with VOIDAJ's own doodles on it (drawn by
+   scripts/make-doodle.py from the app's icons, not his sample), and the
+   cards stay white so they stand out from it. Dark mode gets the same
+   doodles, fainter. Chats show them more, like WhatsApp. */
+:root[data-mode="light"] { --bg: #EEF1F7; --bg-raised: #F5F7FB; }
+body { background-attachment: fixed; }
+:root[data-mode="light"] body { background: #EEF1F7 url(/patterns/doodle-light.svg) repeat fixed; }
+:root[data-mode="dark"] body { background-image: url(/patterns/doodle-dark.svg); background-repeat: repeat; background-attachment: fixed; }
+:root[data-mode="light"] .dm-thread { background: #E7ECF5 url(/patterns/doodle-light.svg) repeat; }
+:root[data-mode="dark"] .dm-thread { background-image: url(/patterns/doodle-dark.svg); background-repeat: repeat; }
+@media (prefers-reduced-data: reduce) { body, .dm-thread { background-image: none !important; } }

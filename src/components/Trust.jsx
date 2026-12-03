@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import * as api from '../api.js'
+import { REPORT_REASONS } from './ReportButton.jsx'
 import { Icon } from './Icons.jsx'
 import { Avatar } from './bits.jsx'
 
@@ -104,6 +105,12 @@ export function ProfileMore({ user, blocked: startBlocked, onChange, children, c
     document.addEventListener('keydown', key)
     return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', key) }
   }, [open])
+  const [reporting, setReporting] = useState(false)
+  const [reported, setReported] = useState(false)
+  useEffect(() => { if (!open) setReporting(false) }, [open])
+  const report = async (reason) => {
+    try { await api.report('user', user.id, reason); setReported(true); setReporting(false) } catch (e) { window.alert(e.message) }
+  }
   const toggle = async () => {
     if (!blocked && !window.confirm(`Block ${user.name}? They won’t be able to message you, and you won’t see their posts. You can unblock them in Settings → Privacy.`)) return
     const r = await api.toggleBlock(user.id)
@@ -120,6 +127,19 @@ export function ProfileMore({ user, blocked: startBlocked, onChange, children, c
               <Icon name={blocked ? 'check' : 'x'} size={14} /> {blocked ? `Unblock ${user.name.split(' ')[0]}` : `Block ${user.name.split(' ')[0]}`}
             </button>
           )}
+          {/* Fake accounts, impersonators and scams go to the VOIDAJ team (Dec 3). */}
+          {canBlock && (reported ? (
+            <span className="more-note"><Icon name="check" size={14} /> Reported. Our team will look at it.</span>
+          ) : reporting ? (
+            <span className="more-reasons" role="group" aria-label={`Why are you reporting ${user.name.split(' ')[0]}?`}>
+              <b>Why are you reporting {user.name.split(' ')[0]}?</b>
+              {REPORT_REASONS.user.map((r) => <button key={r} role="menuitem" type="button" onClick={() => report(r)}>{r}</button>)}
+            </span>
+          ) : (
+            <button role="menuitem" type="button" className="danger" onClick={() => setReporting(true)}>
+              <Icon name="flag" size={14} /> Report {user.name.split(' ')[0]}
+            </button>
+          ))}
         </span>
       )}
     </span>
