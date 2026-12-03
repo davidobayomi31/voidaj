@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Canonical } from './seo.js'
 import { Tour, startTour } from './components/Tour.jsx'
+import { createPortal } from 'react-dom'
 import { BrowserRouter, Routes, Route, NavLink, Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { AppProvider, useApp } from './state.jsx'
 import { Icon } from './components/Icons.jsx'
@@ -224,16 +225,40 @@ function ProfileMenu({ inSide = false, inBar = false }) {
   const attention = useAttentionCount()
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
+  const sheet = useRef(null)
   const location = useLocation()
-  useEffect(() => setOpen(false), [location.pathname])
+  useEffect(() => setOpen(false), [location.pathname, location.search])
   useEffect(() => {
     if (!open) return
-    const away = (e) => { if (!ref.current?.contains(e.target)) setOpen(false) }
+    const away = (e) => { if (!ref.current?.contains(e.target) && !sheet.current?.contains(e.target)) setOpen(false) }
     const esc = (e) => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('mousedown', away)
     document.addEventListener('keydown', esc)
-    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc) }
-  }, [open])
+    // The phone sheet holds the page still behind it.
+    if (inBar) document.body.classList.add('sheet-open')
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); document.body.classList.remove('sheet-open') }
+  }, [open, inBar])
+
+  // Your own things, as tiles on a phone and a list on a computer.
+  const mine = [
+    { to: '/profile/me', icon: 'user', label: 'My Profile', short: 'Profile' },
+    { to: '/id', icon: 'badge-check', label: 'VOIDAJ ID', short: 'VOIDAJ ID' },
+    { to: '/communities?tab=mine', icon: 'community', label: 'My Communities', short: 'Communities' },
+    { to: '/jobs?view=mine', icon: 'briefcase', label: 'My Jobs', short: 'Jobs' },
+    { to: '/businesses?view=mine', icon: 'store', label: 'My Businesses', short: 'Businesses' },
+    { to: '/services?view=mine', icon: 'hand-coins', label: 'My Services', short: 'Services' },
+    { to: '/saved', icon: 'bookmark', label: 'My Stash', short: 'Stash' },
+    { to: '/badges', icon: 'award', label: 'My Badges', short: 'Badges' },
+    { to: '/notifications', icon: 'bell', label: 'Notifications', short: 'Alerts', badge: attention },
+  ]
+  const extra = [
+    user.moderatorOf?.length > 0 && <Link key="mod" role="menuitem" to="/mod"><Icon name="shield" size={16} /> Moderation</Link>,
+    user.isAdmin && <Link key="admin" role="menuitem" to="/admin"><Icon name="lock" size={16} /> Admin</Link>,
+    <button key="tour" type="button" role="menuitem" onClick={() => { setOpen(false); startTour() }}><Icon name="compass" size={16} /> Take the tour</button>,
+    <Link key="settings" role="menuitem" to="/settings"><Icon name="settings" size={16} /> Settings</Link>,
+    <button key="out" type="button" role="menuitem" className="danger" onClick={logout}><Icon name="log-out" size={16} /> Sign out</button>,
+  ].filter(Boolean)
+  const count = (n) => n > 0 && <b className="bar-badge menu-badge">{n > 9 ? '9+' : n}</b>
 
   return (
     <div className={`profile-menu ${inSide ? 'in-side' : ''} ${inBar ? 'in-bar' : ''}`} ref={ref}>
@@ -242,27 +267,36 @@ function ProfileMenu({ inSide = false, inBar = false }) {
         {inBar && <span className="me-chip-label">You</span>}
         {inSide && <span className="me-chip-name"><strong>{user.name}</strong><em>{user.handle}</em></span>}
       </button>
-      {open && (
+      {open && !inBar && (
         <div className="profile-menu-list" role="menu">
           <div className="profile-menu-head">
             <strong>{user.name}</strong>
             <span className="meta-dim">{user.handle}</span>
           </div>
-          <Link role="menuitem" to="/profile/me"><Icon name="user" size={15} /> My Profile</Link>
-          <Link role="menuitem" to="/id"><Icon name="badge-check" size={15} /> VOIDAJ ID</Link>
-          <Link role="menuitem" to="/communities?tab=mine"><Icon name="community" size={15} /> My Communities</Link>
-          <Link role="menuitem" to="/jobs?view=mine"><Icon name="briefcase" size={15} /> My Jobs</Link>
-          <Link role="menuitem" to="/businesses?view=mine"><Icon name="store" size={15} /> My Businesses</Link>
-          <Link role="menuitem" to="/services?view=mine"><Icon name="hand-coins" size={15} /> My Services</Link>
-          <Link role="menuitem" to="/saved"><Icon name="bookmark" size={15} /> My Stash</Link>
-          <Link role="menuitem" to="/badges"><Icon name="award" size={15} /> My Badges</Link>
-          {user.moderatorOf?.length > 0 && <Link role="menuitem" to="/mod"><Icon name="shield" size={15} /> Moderation</Link>}
-          {user.isAdmin && <Link role="menuitem" to="/admin"><Icon name="lock" size={15} /> Admin</Link>}
-          <button type="button" role="menuitem" onClick={() => { setOpen(false); startTour() }}><Icon name="compass" size={15} /> Take the tour</button>
-          <Link role="menuitem" to="/notifications"><Icon name="bell" size={15} /> Notifications{attention > 0 && <b className="bar-badge menu-badge">{attention > 9 ? '9+' : attention}</b>}</Link>
-          <Link role="menuitem" to="/settings"><Icon name="edit" size={15} /> Settings</Link>
-          <button role="menuitem" onClick={logout}><Icon name="log-out" size={15} /> Sign out</button>
+          {mine.map((m) => <Link key={m.to} role="menuitem" to={m.to}><Icon name={m.icon} size={15} /> {m.label}{count(m.badge)}</Link>)}
+          {extra}
         </div>
+      )}
+      {/* On a phone, a sheet from the bottom instead of a menu over the whole
+          page (David, Dec 3: "clicking my profile on mobile covers the whole page"). */}
+      {open && inBar && createPortal(
+        <div className="me-sheet-backdrop" onClick={() => setOpen(false)}>
+          <div className="me-sheet" ref={sheet} role="dialog" aria-label="Your account" onClick={(e) => e.stopPropagation()}>
+            <span className="me-sheet-grab" aria-hidden="true" />
+            <Link to="/profile/me" className="me-sheet-head">
+              <Avatar user={user} size={44} />
+              <span><strong>{user.name}</strong><em>{user.handle}</em></span>
+              <Icon name="chevron-right" size={18} />
+            </Link>
+            <nav className="me-sheet-grid" aria-label="Your things">
+              {mine.slice(1).map((m) => (
+                <Link key={m.to} to={m.to} className="me-tile"><span className="me-tile-icon"><Icon name={m.icon} size={19} />{count(m.badge)}</span>{m.short}</Link>
+              ))}
+            </nav>
+            <div className="me-sheet-list" role="menu">{extra}</div>
+          </div>
+        </div>,
+        document.body,
       )}
     </div>
   )

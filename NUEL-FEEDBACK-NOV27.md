@@ -250,6 +250,9 @@ These are on the `feat/events-on-map` branch (PR #20), and voidaj.com is built f
 | David, Dec 3 evening | Explore → People → Profile: "We couldn't find that person"; only the badges opened it | Not a missing person: the live database ran out of connections ("max client connections reached, limit: 200"). Each person card asked for its badges separately (40 at once). Now one request covers all the cards, the server waits and retries when the database is briefly full, and a profile that fails to load says "Try again" instead of "couldn't find". |
 | David | A message after following, bottom-left, gone in 7 seconds; at the top on phones | Follow: "You're now following Eva" (or "You unfollowed Eva"); Connect: "Invitation sent to Eva" (or "Removed Eva from your connections"). Bottom-left beside the menu on a computer, at the top on a phone; gone after 7 seconds or with ×. |
 
+| David | Phone: the "You" menu "covers the whole page" | On phones it's now a sheet from the bottom: your name (opens your profile), your things as tiles (ID, Communities, Jobs, Businesses, Services, Stash, Badges, Alerts), then Admin / Tour / Settings / Sign out. Tap outside to close. Computers keep the dropdown. |
+| 5:37 – 5:43 PM | "Suspending accounts ... take down something ... if I tap delete ... the email or username should be blacklisted ... I'm asking you how it works" | **Today:** Remove deletes the account and frees its email and username, so the same person can sign up again. No suspend yet. **To build:** Suspend (reversible), Ban (removes and blocks the email and username from coming back). |
+
 ## Founder Dashboard: not built yet (said on the page)
 
 - Suspending accounts and appeals (also on the Dec 2 list).
