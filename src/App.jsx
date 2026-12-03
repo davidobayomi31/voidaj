@@ -46,6 +46,7 @@ import IdCard from './pages/IdCard.jsx'
 import Privacy from './pages/Privacy.jsx'
 import Terms from './pages/Terms.jsx'
 import About from './pages/About.jsx'
+import { Toaster } from './components/Toast.jsx'
 import { COMPANY, COMPANY_COUNTRY } from './company.js'
 import LoadingScreen from './components/LoadingScreen.jsx'
 import * as api from './api.js'
@@ -560,6 +561,7 @@ export default function App() {
             </Routes>
           </main>
           <Footer />
+          <Toaster />
           <AdsForMembers />
           {FEATURES.companion && <Assistant />}
           <MobileNav />

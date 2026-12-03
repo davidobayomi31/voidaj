@@ -44,4 +44,14 @@ describe('Dec 3', () => {
     const r = (await me.agent.get('/api/rsvps')).body
     expect(r.friends[ev.id].map((u) => u.id)).toEqual([shown.user.id])
   })
+
+  it('gives badges for many people in one request', async () => {
+    const a = await signUp('Badge A')
+    const b = await signUp('Badge B')
+    const r = await a.agent.get(`/api/badges?ids=${a.user.id},${b.user.id},nobody`)
+    expect(r.status).toBe(200)
+    expect(Object.keys(r.body.badges).sort()).toEqual([a.user.id, b.user.id, 'nobody'].sort())
+    expect(Array.isArray(r.body.badges[b.user.id])).toBe(true)
+    expect(r.body.badges.nobody).toEqual([])
+  })
 })

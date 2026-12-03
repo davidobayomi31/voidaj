@@ -1124,3 +1124,33 @@ body { background-attachment: fixed; }
 :root[data-mode="light"] .dm-thread { background: #E7ECF5 url(/patterns/doodle-light.svg) repeat; }
 :root[data-mode="dark"] .dm-thread { background-image: url(/patterns/doodle-dark.svg); background-repeat: repeat; }
 @media (prefers-reduced-data: reduce) { body, .dm-thread { background-image: none !important; } }
+
+/* The four numbers on the Home card share the panel's width equally and
+   never spill out of it (Nuel, Dec 3: "business kinda went past line";
+   the capital labels made the four boxes 381px in a 360px panel). */
+.hero-x-side .hero-x-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; box-sizing: border-box; }
+.hero-x-side .hero-x-stats a { min-width: 0; padding: 10px 6px; }
+.hero-x-side .hero-x-stats span { font-size: 10px; letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* On phones the capitals don't fit four in a row: plain case, a touch smaller. */
+@media (max-width: 480px) {
+  .hero-x-side .hero-x-stats a { padding: 8px 4px; align-items: center; text-align: center; }
+  .hero-x-side .hero-x-stats span { font-size: 11px; letter-spacing: 0; text-transform: none; }
+}
+/* Leave the map's "© OpenStreetMap" credit clear below the panel where
+   the card stacks (it has to stay readable). */
+@media (max-width: 1180px) { .hero-x.hero-x-mapped { padding-bottom: 48px; } }
+
+/* Toasts (components/Toast.jsx): bottom-left on a computer, top on a phone. */
+.toasts { position: fixed; left: 20px; bottom: 20px; z-index: 200; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: 360px; padding: 12px 10px 12px 14px; border-radius: 14px; background: #111827; color: #fff; font-size: 14px; font-weight: 500; box-shadow: 0 10px 30px -10px rgba(0,0,0,.5); animation: toast-in .25s var(--ease-out, ease-out); }
+:root[data-mode="dark"] .toast { background: #F5F7FB; color: #0A0A0B; }
+.toast .icon:first-child { flex-shrink: 0; color: #22C55E; }
+.toast button { margin-left: auto; border: 0; background: none; color: inherit; opacity: .6; cursor: pointer; padding: 4px; display: grid; }
+.toast button:hover { opacity: 1; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@media (max-width: 699px) {
+  .toasts { left: 12px; right: 12px; bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 64px); align-items: center; }
+  .toast { width: 100%; max-width: 420px; }
+  @keyframes toast-in { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+}
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
