@@ -34,6 +34,7 @@ import { companionReply } from './companion.js'
 import * as social from './social.js'
 import { businessRoutes, businessContext, countEnquiry } from './business.js'
 import { founderRoutes, trackingMiddleware, audit } from './founder.js'
+import { adminSafetyRoutes, isBannedEmail } from './admin-safety.js'
 import { storeImage, loadImage, cleanCover } from './storage.js'
 import { requestLogger, errorHandler, healthHandler } from './monitoring.js'
 import { VERIFICATION_IS_REAL } from './verification.js'
@@ -185,6 +186,7 @@ app.post('/api/auth/register', async (req, res) => {
   const ageError = checkAge(req.body?.birthDate)
   if (ageError) return err(res, 400, ageError)
   if (!(await guard.registerGuard(req, res))) return
+  if (await isBannedEmail(q, email)) return err(res, 403, 'This email can’t be used on VOIDAJ.')
   if (await getUserByEmail(email)) return err(res, 409, 'An account with that email already exists.')
   const country = cleanCountry(req.body?.country) || DEFAULT_COUNTRY
 
@@ -292,6 +294,7 @@ app.post('/api/auth/login', async (req, res) => {
     await guard.loginFailed(req, email || '')
     return err(res, 401, 'Wrong email or password.')
   }
+  if (row.suspended_at) return err(res, 403, 'This account is suspended. If you think this is a mistake, email hello@voidaj.com.')
   await guard.loginSucceeded(email)
   issueSession(res, row.id, row.token_version)
   await recordLogin(req, row.id)
@@ -315,6 +318,8 @@ async function socialSignIn(req, provider, profile) {
     if (row && !row.is_seed && !row.deleted_at) await q.run(`UPDATE users SET ${col} = ? WHERE id = ?`, profile.sub, row.id)
   }
   if (row && (row.is_seed || row.deleted_at)) throw new Error('That account can’t be used to sign in.')
+  if (row?.suspended_at) throw new Error('This account is suspended. If you think this is a mistake, email hello@voidaj.com.')
+  if (!row && await isBannedEmail(q, profile.email)) throw new Error('This email can’t be used on VOIDAJ.')
   if (!row) {
     const id = uid('u')
     const name = (profile.name || profile.email?.split('@')[0] || 'New member').trim().slice(0, 80)
@@ -680,6 +685,7 @@ async function adminUsers() {
     id: u.id, name: u.name, handle: u.handle, email: u.email || '', phone: u.phone || '',
     city: u.city || '', area: u.area || '', joinedAt: u.created_at, lastActiveAt: u.last_seen_at,
     idVerified: !!u.id_verified, onboarded: !!u.onboarded, sample: !!u.is_seed, admin: !!u.is_admin,
+    suspended: !!u.suspended_at, suspendedReason: u.suspended_reason || '',
     communities: u.n_communities, posts: u.n_posts, jobsPosted: u.n_jobs,
     // For the dashboard's avatars; old inline photos are too big to list.
     color: u.color || '', photo: u.photo && u.photo.length < 600 ? u.photo : '',
@@ -778,6 +784,9 @@ app.post('/api/admin/reports/:id', requireAuth, requireAdmin, async (req, res) =
   await audit(q, req, `report.${action}`, `${r.target_type} ${r.target_id}`)
   res.json({ ok: true })
 })
+
+// Suspend, ban and take down (Dec 3, server/admin-safety.js).
+adminSafetyRoutes(app, { q, requireAuth, requireAdmin, err, audit, eraseAccount, publicUser, getUserById })
 
 // The Founder Dashboard's numbers, money, exports and access (Dec 3).
 founderRoutes(app, { q, requireAuth, requireAdmin, err, publicUser })
@@ -1152,7 +1161,8 @@ app.get('/api/users/:id', async (req, res) => {
   const row = key.startsWith('@')
     ? await q.get('SELECT * FROM users WHERE LOWER(handle) = LOWER(?)', key)
     : await getUserById(key)
-  if (!row || row.deleted_at) return err(res, 404, 'Person not found.')
+  // Suspended people's profiles are hidden from everyone but admins.
+  if (!row || row.deleted_at || (row.suspended_at && !req.userRow?.is_admin)) return err(res, 404, 'Person not found.')
   const id = row.id
   // Their citizen level, kept fresh whenever someone opens the profile.
   const j = await journey(row)
@@ -1387,6 +1397,8 @@ async function friendsGoing(userId) {
 app.get('/api/events/:id/people', async (req, res) => {
   const id = String(req.params.id).slice(0, 80)
   const row = await q.get('SELECT * FROM events WHERE id = ?', id)
+  // Taken down by the VOIDAJ team (server/admin-safety.js).
+  if (row?.removed_at && !req.userRow?.is_admin) return res.json({ event: null, removed: true, organizers: [], going: [], hiddenGoing: 0, totals: null })
   const communityId = row?.community_id || String(req.query.community || '').slice(0, 80) || null
   const hostId = row?.creator_id || String(req.query.host || '').slice(0, 80) || null
   const [host, staff, going, totals] = await Promise.all([
@@ -1662,10 +1674,10 @@ app.get('/api/people/search', async (req, res) => {
   const text = String(req.query.q || '').trim().replace(/^@/, '').toLowerCase().slice(0, 60)
   const like = `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
   const rows = text
-    ? await q.all(`SELECT * FROM users WHERE deleted_at IS NULL AND (LOWER(name) LIKE ? OR LOWER(handle) LIKE ? OR LOWER(COALESCE(title, '')) LIKE ? OR LOWER(COALESCE(area, '')) LIKE ? OR LOWER(COALESCE(city, '')) LIKE ? OR LOWER(COALESCE(bio, '')) LIKE ? OR LOWER(COALESCE(skills, '')) LIKE ? OR LOWER(COALESCE(interests, '')) LIKE ?)
+    ? await q.all(`SELECT * FROM users WHERE deleted_at IS NULL AND suspended_at IS NULL AND (LOWER(name) LIKE ? OR LOWER(handle) LIKE ? OR LOWER(COALESCE(title, '')) LIKE ? OR LOWER(COALESCE(area, '')) LIKE ? OR LOWER(COALESCE(city, '')) LIKE ? OR LOWER(COALESCE(bio, '')) LIKE ? OR LOWER(COALESCE(skills, '')) LIKE ? OR LOWER(COALESCE(interests, '')) LIKE ?)
         ORDER BY COALESCE(is_seed, 0), (LOWER(name) LIKE ? OR LOWER(handle) LIKE ?) DESC, name LIMIT 40`,
       like, like, like, like, like, like, like, like, `${text}%`, `@${text}%`)
-    : await q.all('SELECT * FROM users WHERE deleted_at IS NULL ORDER BY COALESCE(is_seed, 0), created_at DESC LIMIT 40')
+    : await q.all('SELECT * FROM users WHERE deleted_at IS NULL AND suspended_at IS NULL ORDER BY COALESCE(is_seed, 0), created_at DESC LIMIT 40')
   const hide = await blockedEitherWay(req.userId)
   res.json({ people: rows.filter((r) => !hide.has(r.id)).map(publicUser).filter(Boolean) })
 })

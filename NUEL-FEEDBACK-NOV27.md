@@ -251,11 +251,11 @@ These are on the `feat/events-on-map` branch (PR #20), and voidaj.com is built f
 | David | A message after following, bottom-left, gone in 7 seconds; at the top on phones | Follow: "You're now following Eva" (or "You unfollowed Eva"); Connect: "Invitation sent to Eva" (or "Removed Eva from your connections"). Bottom-left beside the menu on a computer, at the top on a phone; gone after 7 seconds or with ×. |
 
 | David | Phone: the "You" menu "covers the whole page" | On phones it's now a sheet from the bottom: your name (opens your profile), your things as tiles (ID, Communities, Jobs, Businesses, Services, Stash, Badges, Alerts), then Admin / Tour / Settings / Sign out. Tap outside to close. Computers keep the dropdown. |
-| 5:37 – 5:43 PM | "Suspending accounts ... take down something ... if I tap delete ... the email or username should be blacklisted ... I'm asking you how it works" | **Today:** Remove deletes the account and frees its email and username, so the same person can sign up again. No suspend yet. **To build:** Suspend (reversible), Ban (removes and blocks the email and username from coming back). |
+| 5:37 – 5:43 PM | "Suspending accounts ... take down something ... if I tap delete ... the email or username should be blacklisted ... I'm asking you how it works" | **Built:** In Admin → Members each person has **Suspend** (can't sign in, open sessions end, profile/posts/takes/open jobs hidden; Unsuspend brings it all back), **Ban** (removes the account and blocks its email and username from coming back) and **Remove** (as before). Admin → Safety → **Suspended & banned** lists them, with Unsuspend and Lift ban. Admins also get **Take down (admin)** on any post and any event. Admins can't be suspended or banned; every action is in the audit log. |
 
 ## Founder Dashboard: not built yet (said on the page)
 
-- Suspending accounts and appeals (also on the Dec 2 list).
+- Appeals (suspending is built).
 - Marketing / review / revenue team roles; two-factor sign-in.
 - Page-load speed, bandwidth and hosting cost per service; average sessions; confirmed event attendance.
 - Ad and promotion revenue recorded automatically: needs adverts/promotions to be paid for in the app. Until then the founder enters them under Revenue & Finance.
