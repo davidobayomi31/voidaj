@@ -1671,6 +1671,21 @@ app.get('/api/people/search', async (req, res) => {
 })
 
 // ── Citizen level and badges (Badging) ──────────────────────────────
+// Badges for many people at once, for the cards on Explore (Dec 3: one
+// request per card meant 40 at once, which used up the database's
+// connections). Up to 60 people; hidden badges left out.
+app.get('/api/badges', async (req, res) => {
+  const ids = [...new Set(String(req.query.ids || '').split(',').map((x) => x.trim()).filter(Boolean))].slice(0, 60)
+  const out = {}
+  for (const id of ids) {
+    const row = await getUserById(id)
+    if (!row || row.deleted_at) { out[id] = []; continue }
+    const j = await journey(row)
+    out[id] = [...j.badges, ...j.custom].filter((b) => row.id === req.userId || !b.hidden)
+  }
+  res.json({ badges: out })
+})
+
 app.get('/api/users/:id/journey', async (req, res) => {
   const key = req.params.id === 'me' ? req.userId : req.params.id
   const row = key && (key.startsWith('@') ? await q.get('SELECT * FROM users WHERE LOWER(handle) = LOWER(?)', key) : await getUserById(key))

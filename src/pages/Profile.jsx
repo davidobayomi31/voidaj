@@ -246,7 +246,7 @@ function PeopleSheet({ user, list, onList, onClose }) {
                   <span><b>{p.name}{showVerifiedTick() && p.idVerified && <Icon name="badge-check" size={13} className="fp-tick" />}</b><em>{p.title || p.handle}</em></span>
                 </Link>
                 {p.id !== me?.id && (
-                  <button className={`btn small ${following ? 'ghost' : 'primary'}`} onClick={() => (me ? follow(p.id) : navigate('/auth'))}>
+                  <button className={`btn small ${following ? 'ghost' : 'primary'}`} onClick={() => (me ? follow(p.id, p.name) : navigate('/auth'))}>
                     {following ? 'Following' : 'Follow'}
                   </button>
                 )}
@@ -485,6 +485,7 @@ export default function Profile() {
   const [person, setPerson] = useState(null)
   useSeo(person && !isMe ? { title: person.name, description: person.bio, noindex: isSampleId(person.id) || !!person.sample } : {})
   const [missing, setMissing] = useState(false)
+  const [retry, setRetry] = useState(0)
   const [params, setParams] = useSearchParams()
   // Someone else's Activity tab only shows if they chose to share it.
   const visibleTabs = TABS.filter((t) => (!t.mine || isMe) && !(t.id === 'activity' && !isMe && person?.activityHidden))
@@ -507,8 +508,20 @@ export default function Profile() {
     setPerson(null); setMissing(false); setFollowers(null)
     const target = isMe ? me?.id : key
     if (!target) return
-    api.getUser(target).then(setPerson).catch(() => setMissing(true))
-  }, [key, isMe, me?.id])
+    // Only a real "not found" says the person is gone; anything else (the
+    // server busy, a dropped connection) tries once more, then offers a
+    // retry (Dec 3: profiles from Explore said "couldn't find" when the
+    // server was only busy).
+    let live = true
+    const load = (again) => api.getUser(target).then((p) => live && setPerson(p)).catch((e) => {
+      if (!live) return
+      if (e.status === 404) setMissing('gone')
+      else if (again) setTimeout(() => live && load(false), 800)
+      else setMissing('error')
+    })
+    load(true)
+    return () => { live = false }
+  }, [key, isMe, me?.id, retry])
   useEffect(() => {
     setPosts(null)
     if (person?.id) api.listPosts({ author: person.id }).then(setPosts).catch(() => setPosts([]))
@@ -522,7 +535,9 @@ export default function Profile() {
       <div className="page">
         <div className="card ghost-card left" style={{ marginTop: 40 }}>
           <Icon name="user" size={22} />
-          <p><strong>We couldn’t find that person.</strong><br />The link may be old, or they may have left VOIDAJ. <Link to="/explore?type=people">Find people in Explore</Link>.</p>
+          {missing === 'gone'
+            ? <p><strong>We couldn’t find that person.</strong><br />The link may be old, or they may have left VOIDAJ. <Link to="/explore?type=people">Find people in Explore</Link>.</p>
+            : <p><strong>This profile didn’t load.</strong><br />Something went wrong on our end. <button type="button" className="link-btn" onClick={() => setRetry((n) => n + 1)}>Try again</button></p>}
         </div>
       </div>
     )
@@ -556,7 +571,7 @@ export default function Profile() {
   ]
   const doFollow = async () => {
     if (!me) return navigate('/auth')
-    const r = await follow(user.id).catch(() => null)
+    const r = await follow(user.id, user.name).catch(() => null)
     if (r) setFollowers(r.followers)
   }
 
@@ -608,7 +623,7 @@ export default function Profile() {
               <button type="button" className={`btn ${following ? 'ghost' : 'primary'}`} onClick={doFollow}>
                 <Icon name={following ? 'check' : 'user-plus'} size={15} /> {following ? 'Following' : 'Follow'}
               </button>
-              <button type="button" className={`btn ${connected ? 'ghost connected' : 'brand-outline'}`} onClick={() => (me ? connect(user.id) : navigate('/auth'))}
+              <button type="button" className={`btn ${connected ? 'ghost connected' : 'brand-outline'}`} onClick={() => (me ? connect(user.id, user.name) : navigate('/auth'))}
                 title={connected ? 'Remove from your connections' : 'Add to your connections — the people you pick out'}>
                 <Icon name={connected ? 'user-check' : 'users'} size={15} /> {connected ? 'Connected' : 'Connect'}
               </button>

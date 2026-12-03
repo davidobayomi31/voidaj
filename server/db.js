@@ -62,10 +62,22 @@ const toPg = (sql) => {
 
 // The query surface the rest of the server uses. `get` returns one row or
 // undefined, `all` returns an array, `run` reports how many rows changed.
+// When the database is briefly full (the hosted pooler's client limit, Dec 3:
+// "max client connections reached" made profiles fail on Explore), wait a
+// moment and try again rather than failing the request straight away.
+const FULL = (e) => /EMAXCONN|too many (clients|connections)|remaining connection slots/i.test(e?.message || '') || e?.code === '53300'
+async function query(sql, args) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await pool.query(toPg(sql), args) } catch (e) {
+      if (!FULL(e) || attempt >= 3) throw e
+      await new Promise((r) => setTimeout(r, 150 * 2 ** attempt + Math.random() * 100))
+    }
+  }
+}
 export const q = {
-  get: async (sql, ...args) => (await pool.query(toPg(sql), args)).rows[0],
-  all: async (sql, ...args) => (await pool.query(toPg(sql), args)).rows,
-  run: async (sql, ...args) => ({ changes: (await pool.query(toPg(sql), args)).rowCount }),
+  get: async (sql, ...args) => (await query(sql, args)).rows[0],
+  all: async (sql, ...args) => (await query(sql, args)).rows,
+  run: async (sql, ...args) => ({ changes: (await query(sql, args)).rowCount }),
 }
 
 // ── Schema ───────────────────────────────────────────────────────────

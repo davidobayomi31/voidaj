@@ -245,6 +245,11 @@ These are on the `feat/events-on-map` branch (PR #20), and voidaj.com is built f
 | 4:10 – 4:12 PM | Home: "They should not all slide together" | Side columns (Home's People / Jobs near you / Communities, profile card, business card, Quick Jobs and thread sidebars, community sidebar, settings menu) now stay in place and scroll on their own; the feed scrolls with the page. Phones unchanged (columns stack there). |
 | David | Remove the word-by-word caption on the sign-up photos | Removed. |
 
+| 4:12 / 5:32 PM | Home card photo: "Bug" ... "business kinda went past line" | The four numbers (Events, Open jobs, Communities, Businesses) needed 381px in a 360px panel, so Businesses stuck out. They now share the width equally with room to spare; on phones the labels drop the capitals so all four fit in one row. The map's © OpenStreetMap credit is no longer covered on phones. |
+
+| David, Dec 3 evening | Explore → People → Profile: "We couldn't find that person"; only the badges opened it | Not a missing person: the live database ran out of connections ("max client connections reached, limit: 200"). Each person card asked for its badges separately (40 at once). Now one request covers all the cards, the server waits and retries when the database is briefly full, and a profile that fails to load says "Try again" instead of "couldn't find". |
+| David | A message after following, bottom-left, gone in 7 seconds; at the top on phones | Follow: "You're now following Eva" (or "You unfollowed Eva"); Connect: "Invitation sent to Eva" (or "Removed Eva from your connections"). Bottom-left beside the menu on a computer, at the top on a phone; gone after 7 seconds or with ×. |
+
 ## Founder Dashboard: not built yet (said on the page)
 
 - Suspending accounts and appeals (also on the Dec 2 list).

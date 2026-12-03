@@ -9,7 +9,7 @@ async function req(path, opts = {}) {
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { code: data.code })
+  if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { code: data.code, status: res.status })
   return data
 }
 
@@ -198,6 +198,7 @@ export const searchPeople = (q = '') => req(`/people/search?q=${encodeURICompone
 export const searchHandles = (q) => req(`/handles?q=${encodeURIComponent(q)}`).then((d) => d.users)
 export const eventPeople = (id, params = {}) => req(`/events/${encodeURIComponent(id)}/people?${new URLSearchParams(params)}`)
 // Citizen level and badges.
+export const badgesFor = (ids) => req(`/badges?ids=${ids.map(encodeURIComponent).join(',')}`).then((d) => d.badges)
 export const journey = (userId = 'me') => req(`/users/${encodeURIComponent(userId)}/journey`)
 export const createBadge = (name, style, image = '') => req('/badges', { method: 'POST', body: { name, style, image } })
 export const setBadgeHidden = (id, hidden) => req(`/badges/${encodeURIComponent(id)}/visibility`, { method: 'POST', body: { hidden } })

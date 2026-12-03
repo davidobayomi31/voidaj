@@ -166,7 +166,7 @@ export function PersonTile({ person }) {
       <Link to={`/profile/${person.id}`} className="tile-title stretched">{person.name}</Link>
       <span className="tile-meta">{person.title}</span>
       <button className={`btn small ${following ? 'ghost' : 'primary'}`}
-        onClick={() => (user ? follow(person.id) : navigate('/auth'))}>
+        onClick={() => (user ? follow(person.id, person.name) : navigate('/auth'))}>
         {following ? <><Icon name="check" size={13} /> Following</> : <><Icon name="user-plus" size={13} /> Follow</>}
       </button>
     </div>
@@ -356,7 +356,7 @@ function SidePerson({ person }) {
         <Avatar user={person} size={40} />
         <span><b>{person.name}</b><em>{person.title}</em></span>
       </Link>
-      <button className={`btn small ${following ? 'ghost' : 'primary'}`} onClick={() => (user ? follow(person.id) : navigate('/auth'))}>
+      <button className={`btn small ${following ? 'ghost' : 'primary'}`} onClick={() => (user ? follow(person.id, person.name) : navigate('/auth'))}>
         {following ? 'Following' : 'Follow'}
       </button>
     </div>

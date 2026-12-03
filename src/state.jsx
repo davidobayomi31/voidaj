@@ -4,6 +4,7 @@
 // placeholder so public pages can render without an account.
 import { createContext, useContext, useEffect, useState } from 'react'
 import * as api from './api.js'
+import { toast } from './components/Toast.jsx'
 
 const AppContext = createContext(null)
 
@@ -75,8 +76,19 @@ export function AppProvider({ children }) {
 
   const joinCommunity = async (id) => { const { user: u } = await api.joinCommunity(id); setUser(u) }
   const leaveCommunity = async (id) => { const { user: u } = await api.leaveCommunity(id); setUser(u) }
-  const connect = async (id) => { const u = await api.connect(id); setUser(u) }
-  const follow = async (id) => { const r = await api.follow(id); setUser(r.user); return r }
+  // `name` is for the little confirmation message (components/Toast.jsx).
+  const connect = async (id, name) => {
+    const was = (user?.connections || []).includes(id)
+    const u = await api.connect(id); setUser(u)
+    const first = String(name || '').split(' ')[0]
+    if (first) toast(was ? `Removed ${first} from your connections` : `Invitation sent to ${first}`, was ? 'x' : 'send')
+  }
+  const follow = async (id, name) => {
+    const r = await api.follow(id); setUser(r.user)
+    const first = String(name || '').split(' ')[0]
+    if (first) toast(r.following ? `You’re now following ${first}` : `You unfollowed ${first}`, r.following ? 'check' : 'x')
+    return r
+  }
 
   const value = {
     user, setUser,

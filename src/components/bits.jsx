@@ -130,17 +130,36 @@ export function CommunityCard({ community, shared = [], source, because, compact
 
 // A person's earned badges on their card (Nuel, Nov 28: "if the person had
 // badges it will show there"). Each person is fetched once per visit.
+// Cards that appear together ask in one request (Dec 3: 40 cards asking one
+// by one used up the database's connections and made profiles fail).
 const badgeCache = new Map()
+let badgeQueue = null
+function loadBadges(id) {
+  if (!badgeQueue) {
+    const batch = { ids: new Set(), waiting: [] }
+    badgeQueue = batch
+    setTimeout(() => {
+      badgeQueue = null
+      const ids = [...batch.ids]
+      const chunks = []
+      for (let i = 0; i < ids.length; i += 60) chunks.push(ids.slice(i, i + 60))
+      Promise.all(chunks.map((c) => api.badgesFor(c).catch(() => ({}))))
+        .then((parts) => Object.assign({}, ...parts))
+        .then((all) => { for (const w of batch.waiting) w(all) })
+    }, 40)
+  }
+  badgeQueue.ids.add(id)
+  return new Promise((resolve) => badgeQueue.waiting.push((all) => resolve(all[id] || [])))
+}
 function PersonBadges({ id }) {
   const [list, setList] = useState(() => badgeCache.get(id) ?? null)
   useEffect(() => {
     if (badgeCache.has(id)) return
     let live = true
-    api.journey(id).then((j) => {
-      const all = [...(j.badges || []), ...(j.custom || [])]
+    loadBadges(id).then((all) => {
       badgeCache.set(id, all)
       if (live) setList(all)
-    }).catch(() => { badgeCache.set(id, []); if (live) setList([]) })
+    })
     return () => { live = false }
   }, [id])
   if (!list?.length) return null
