@@ -181,3 +181,80 @@ These are on the `feat/events-on-map` branch (PR #20), and voidaj.com is built f
 ## Questions for Nuel
 
 - Footer: did he mean "Connect. Discover. Grow." (Participate → Grow)?
+
+# Dec 2 (3:40 PM) – Dec 3 (6:25 AM)
+
+## Built (Dec 3)
+
+| Time | Nuel said | What changed |
+|---|---|---|
+| 4:05 PM | Header search icon circled on Home: "Take that one out" | Home no longer shows the search icon in the top bar; its own search bar is right below. Other pages keep the icon. |
+| 6:31 PM | "Separate connections from the three ... follow and connect separately ... move (...) to a corner" | Profile: Posts · Followers · Following in one box, Connections in its own box beside it; **Follow** and **Connect** are two buttons; the ••• menu (Message, Send profile, Save, Block) sits in the top-right corner of the card. |
+| 10:15 PM | "Image or video content should be square" | Feed photos and videos show in a square frame (cropped to fit); tapping a photo still opens all of it. Messages and small previews keep their own shape. |
+| Dec 3 4:21 AM | Event form: category, venue address for Google/Apple Maps, "no statement on what the box is for" | Every box on the event form has a label ("Event name", "What type of event?", "How many people can come?", "Venue address", "About the event"...). The venue asks for the full address and shows "Check it: Google Maps · Apple Maps" links; the event page now offers Apple Maps next to the Google Maps link. |
+
+## Still open (to build)
+
+| Time | Nuel said | What it needs |
+|---|---|---|
+| 3:52 PM – 5:06 PM | "I checked and there was no spot for account suspension" ... admin people list "only says delete" | Admin can **suspend** a member (reversible; they can't sign in or post) as well as delete. David asked "suspend instead of delete or add delete to that"; Nuel: "Add". Keep both. |
+| 4:33 PM | Typing "@femi" in the composer: "a thing should show so I can confirm it's the right account I'm mentioning" | @mention suggestions while typing: a small list of matching people (photo, name, @handle) to pick from. |
+| 4:33 PM / 5:06 PM | "Also allow # tags" ... "The way hashtags used in insta" | #tags already turn into links in posts. Check they work end to end (tap a tag → posts with it) and maybe suggest tags while typing like Instagram. |
+| 5:51 PM | Photo of the first-time tour on desktop: "Wanted to show you this" | Probably fine; check the tour card on desktop sits well (it overlaps the sidebar logo in his photo). |
+| 6:54 PM | Photo of "Start a community": "There should be a spot that says open circle or locked... some where people would have to be accepted, like request to join" | Community form gets **Open / Locked**. Locked = request to join, admins approve. |
+| 7:08 PM / 7:10 PM | Long spec: "1. Create a Post — Fast creation" (fields: what's on your mind required; photos/videos, category, location optional; who can see it Public/Followers/Private default Public; allow Takes default on; tag people or communities) then "2. Create a Community — Structured creation"... "Please use this to edit questions asked before creating certain things" | Rework the create forms to match his spec. **Message is cut off at "Read more"; need the full text.** |
+| Dec 3 4:27 – 4:36 AM | "I did like some things in the previous dashboard" ... "The Founder Dashboard should contain: Overview, Users & Growth, Engagement & Content, Communities & Events, Business & Skills, Jobs & Services, Advertisements & Promotions, Revenue & Finance, Geographic Analytics, Safety & Moderation, Platform Performance, Reports & Exports, Dashboard Settings" | Admin dashboard sections to match this list. **Also cut off at "Read more"; need the full text.** |
+| Dec 3 6:25 AM | Screen recording "Bug found": chat with arnold eze on a phone | Can't play the video from here. The still shows the chat page with the site footer ("Connect. Discover. Grow.") under the message box; likely the footer or page scrolling showing inside chat on phones. **Confirm with Nuel/David.** |
+
+## Noted, nothing to build
+
+| Time | Nuel said | Note |
+|---|---|---|
+| 3:40 – 3:51 PM | "Okay cool" ... "I seen them" ... "Wow cool" | Reply to David's "all updates should be live now". |
+| 5:57 – 6:51 PM | "Bro I want to do something cool..." then "something about having multiple accounts but I'll keep that aside" | Parked by Nuel. |
+| Dec 3 2:34 AM | "Good luck in your exams" | — |
+
+## Questions for Nuel / David
+
+- Paste the full 7:08 PM (Create a Post / Create a Community) and 4:36 AM (Founder Dashboard) messages; WhatsApp won't expand "Read more" from the background.
+- What does the 6:25 AM "Bug found" video show?
+- Square or rectangle for post media? (4:5 portrait like Instagram is a common middle ground.)
+
+# Dec 3 (8:16 AM – 3:47 PM)
+
+## Built (Dec 3, afternoon)
+
+| Time | Nuel / David said | What changed |
+|---|---|---|
+| 11:56 AM | "Company name has been registered: VOIDAJ digital limited" + new footer mockup | Footer: **Connect. Discover. Grow.**, **About · Terms · Privacy · Community Guidelines · Help**, "VOIDAJ is operated by VOIDAJ DIGITAL LIMITED, a company registered in Nigeria." and "© 2026 VOIDAJ DIGITAL LIMITED. All rights reserved." New public **About** page with a Help section; Community Guidelines opens the Charter in the Terms. Terms' legal operator is VOIDAJ Digital Limited (`src/company.js`). The footer no longer shows under Chats. |
+| 12:40 PM / 3:44 PM | "If you tap on a post it doesn't open to see more" ... "I tried with a real account did not work" | Tapping anywhere on a post card (not a button, link or photo) opens the full post, not just Take. Tapping a photo still opens the photo. |
+| 3:46 PM | "Even the advert also" | Adverts open when tapped: a real advert opens its link or its page; the built-in examples (Kola Foods, Adire by Funke…) open "Advertise your business". |
+| 12:42 PM | Home tab circled: "Should tap to return to top" | Tapping Home (or the logo) while on Home scrolls to the top and loads the newest posts, like Instagram/TikTok. Other tabs scroll to the top. |
+| 1:57 PM | "Include dislike in the replies" | 👎 next to Like on takes and replies; disliked takes sink. |
+| 2:05 PM | "take down that akinyede estates" | No longer seeded; removed from the database when the server starts. Admins get **Take down** on any business page. |
+| 6:25 AM video + David | Light mode: "users can't see what they are writing" in a DM | The site never told the browser it was in light mode, so on a phone set to dark mode typed text was white on the white box. Fixed for the whole site. Scanned 140 text boxes on 21 pages in light and dark mode (phone in dark mode): none hard to read. The status reply box had its own version (white box, white text): fixed. |
+| David | "be able to send a reply to stories" | Replies existed, but tapping into the box let the status carry on and skip ahead, losing what you typed. The status now stays paused while you reply. |
+| 9:06 AM | Events "just the way explore is ... new event, upcoming, Hot, You might like, Friends are going" | Upcoming now opens with rows: **New events, Hot, Friends are going** (people you follow who chose to show they're going), **You might like**, then **All upcoming**. |
+| 8:16 AM | "Can we also look event to feed?" | Already there: Home's feed has a "Happening in [city]" row after the second post (members' events first). Now it also shows when there are fewer than two posts. |
+| 4:36 AM (full text pasted by David) | The Founder Dashboard spec | **Phase 1 built.** Admin is now the Founder Dashboard with all 13 sections (old tools moved inside them), Today / 7 / 30 / 90 days / custom range, country and city filters, every number compared with the period before. Revenue & Finance is **founders only** (FOUNDER_EMAILS, or given by another founder): record revenue, expenses, refunds and money put in; profit is kept apart from cash received, cash paid, available funds and money owed; month-by-month chart; CSV export. Audit log for money changes, exports, removed members and access changes. Action tracking (posts, sparks, takes, looms, stashes, joins, RSVPs, job inquiries, reports, ad views and taps, business views) runs from now on; never what anyone wrote. |
+
+| 3:21 PM (Ayo, VIS First Circle) | "is there anything in place to flag fake events, scam job opportunities ... identify impersonator accounts?" | **Report this listing** on every job and service (Scam or fraud, Asks for money up front, Fake or misleading listing, Asks to pay or talk outside VOIDAJ…), and **Report [name]** in a profile's ⋯ menu (Fake account or pretending to be someone, Scam, Harassment, Spam, Looks under age…). They go to the VOIDAJ team: Admin → Safety & Moderation → **Reports**, grouped by listing or person, with Take down listing / Dealt with / Nothing wrong. Counted under "Needs you" on the overview. |
+
+| 12:56 – 1:05 PM | "light mode is too light ... a kind of design like whatsapp" (not his exact sample) | Light mode's page is a soft blue-grey (#EEF1F7) with VOIDAJ's own faint doodle pattern (our icons and the V, `scripts/make-doodle.py` → `public/patterns/`); cards stay white. Chats show the doodles more, like WhatsApp. Dark mode gets the same doodles, fainter. |
+| 3:48 – 3:50 PM | Status reply box: "It's supposed to say 'send a reply'" | Placeholder is now **Send a reply**. |
+| 4:10 – 4:12 PM | Home: "They should not all slide together" | Side columns (Home's People / Jobs near you / Communities, profile card, business card, Quick Jobs and thread sidebars, community sidebar, settings menu) now stay in place and scroll on their own; the feed scrolls with the page. Phones unchanged (columns stack there). |
+| David | Remove the word-by-word caption on the sign-up photos | Removed. |
+
+## Founder Dashboard: not built yet (said on the page)
+
+- Suspending accounts and appeals (also on the Dec 2 list).
+- Marketing / review / revenue team roles; two-factor sign-in.
+- Page-load speed, bandwidth and hosting cost per service; average sessions; confirmed event attendance.
+- Ad and promotion revenue recorded automatically: needs adverts/promotions to be paid for in the app. Until then the founder enters them under Revenue & Finance.
+- Excel export is CSV (opens in Excel).
+- **Set `FOUNDER_EMAILS` on Vercel** (Nuel's and David's emails) or nobody sees the finances.
+
+## Questions for Nuel / David
+
+- 3:45 PM: David asked "the only one it does that for is fake posts, do u want me to take those out?" and Nuel said "Yes". Take the sample posts off the live site?
+- 2:33 PM "load orientation": newest first at the top of feeds (more as you scroll down), newest at the bottom in chats. Is that what he wants?

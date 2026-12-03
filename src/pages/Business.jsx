@@ -224,6 +224,13 @@ function BusinessPage({ id }) {
               <button className={`btn ${biz.isFollowing ? 'ghost' : 'primary'}`} onClick={follow}>
                 <Icon name={biz.isFollowing ? 'check' : 'plus'} size={15} /> {biz.isFollowing ? 'Following' : 'Follow'}
               </button>
+              {/* An admin can take a business down (Nuel, Dec 3). */}
+              {user?.admin && (
+                <button className="btn danger" onClick={async () => {
+                  if (!window.confirm(`Take down ${biz.name}? Its page, listings and reviews are removed for everyone.`)) return
+                  try { await api.deleteBusiness(biz.id); navigate('/businesses', { replace: true }) } catch (e) { window.alert(e.message) }
+                }}><Icon name="trash" size={15} /> Take down</button>
+              )}
             </div>
           )}
           <div className="pf2-stats biz-stats">

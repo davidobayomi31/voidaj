@@ -44,6 +44,7 @@ function LoomedPost({ post }) {
 }
 
 export function FeedPost({ post, onLoomed }) {
+  const navigate = useNavigate()
   // 'hidden' is the member's own hide (with Undo); 'deleted' is the author's delete.
   const [gone, setGone] = useState('')
   const c = post.community ?? findCommunity(post.communityId)
@@ -58,8 +59,15 @@ export function FeedPost({ post, onLoomed }) {
       </article>
     )
   }
+  // Tapping anywhere on a post that isn't a button, link or photo opens it
+  // (Nuel, Dec 3: "If you tap on a post it doesn't open to see more").
+  const open = (e) => {
+    if (e.target.closest('a, button, input, textarea, select, label, video, img, .media-view, [role="menu"], [role="dialog"]')) return
+    if (window.getSelection?.()?.toString()) return
+    navigate(`/post/${post.id}`)
+  }
   return (
-    <article className="card feed-post">
+    <article className="card feed-post tappable" onClick={open}>
       {loomed && <div className="fp-loom-tag"><Icon name="shuffle" size={13} /> {post.author.name.split(' ')[0]} loomed this</div>}
       <header className="fp-head">
         <Link to={`/profile/${post.author.id}`} className="fp-who">

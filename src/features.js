@@ -10,7 +10,6 @@ export const FEATURES = {
   organization: false, // organisation pages (Add Hub)
 }
 
-// Ads are shown but can't be opened yet. There are no paying advertisers,
-// and the example ads don't lead anywhere. Turn this on once real ads have
-// a page or link to send people to (Nuel/David, Nov 19).
-export const ADS_CLICKABLE = false
+// Ads open when tapped (Nuel, Dec 3). A real ad opens its link or its page;
+// an example ad offers the Advertise form. Was off since Nov 19.
+export const ADS_CLICKABLE = true

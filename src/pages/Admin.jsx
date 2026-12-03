@@ -11,6 +11,10 @@ import { AdminAccounts } from '../components/AdminAccounts.jsx'
 import { AdminUsernames } from '../components/AdminUsernames.jsx'
 import { AdminAnalytics } from '../components/AdminAnalytics.jsx'
 import { AdMark, coverOf } from '../components/AdsRail.jsx'
+import {
+  PeriodBar, useFounderStats, FounderOverview, UsersGrowth, Engagement, CommunitiesEvents, BusinessSkills, JobsServices,
+  AdsPromotions, Finance, Geographic, SafetyStats, Platform, ReportsExports, DashboardSettings, SiteReports,
+} from '../components/FounderDashboard.jsx'
 
 const DAY = 24 * 3600 * 1000
 const fmt = (ts) => (ts ? new Date(ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -33,17 +37,33 @@ const COLUMNS = [
   { id: 'jobsPosted', label: 'Jobs' },
 ]
 
-const GROUPS = ['', 'People', 'Business', 'Safety', 'Insights']
+// The Founder Dashboard's thirteen sections (Nuel's spec, Dec 3). The
+// tools that were already here live inside the section they belong to:
+// Members and Usernames under Users & Growth, advert approvals under
+// Advertisements, ID checks and disputes under Safety, company accounts
+// under Settings.
+const GROUPS = ['', 'Growth', 'Activity', 'Money', 'Trust', 'System']
 const SECTIONS = [
-  { id: 'overview', group: '', icon: 'home', label: 'Overview', blurb: 'What needs you today, and how VOIDAJ is growing.' },
-  { id: 'members', group: 'People', icon: 'users', label: 'Members', blurb: 'Every account. Search, sort, download or remove.' },
-  { id: 'usernames', group: 'People', icon: 'at-sign', label: 'Usernames', blurb: 'Check, reserve and hand out usernames.' },
-  { id: 'ids', group: 'People', icon: 'badge-check', label: 'ID checks', short: 'IDs', blurb: 'Compare the selfie with the ID, then approve or reject.' },
-  { id: 'ads', group: 'Business', icon: 'tag', label: 'Adverts', short: 'Ads', blurb: 'Approve adverts before they show on Home.' },
-  { id: 'accounts', group: 'Business', icon: 'lock', label: 'Company accounts', short: 'Accounts', blurb: 'Logins VOIDAJ uses for its own services.' },
-  { id: 'disputes', group: 'Safety', icon: 'flag', label: 'Job disputes', short: 'Disputes', blurb: 'Problems on Quick Jobs and payment checks.' },
-  { id: 'analytics', group: 'Insights', icon: 'trending-up', label: 'Analytics', blurb: 'Growth and usage over time.' },
+  { id: 'overview', group: '', icon: 'home', label: 'Overview', blurb: 'The most important numbers, and what needs you today.', stats: true },
+  { id: 'users', group: 'Growth', icon: 'users', label: 'Users & Growth', short: 'Users', blurb: 'Who joined, who is active, and who comes back.', stats: true,
+    tools: [['stats', 'Numbers'], ['members', 'Members'], ['usernames', 'Usernames'], ['trends', 'Sign-up path']] },
+  { id: 'geo', group: 'Growth', icon: 'globe', label: 'Geographic Analytics', short: 'Places', blurb: 'Where members are and where things happen.', stats: true },
+  { id: 'engagement', group: 'Activity', icon: 'zap', label: 'Engagement & Content', short: 'Engagement', blurb: 'Posts, Sparks, Takes, Looms and Stashes.', stats: true },
+  { id: 'community', group: 'Activity', icon: 'community', label: 'Communities & Events', short: 'Communities', blurb: 'How communities and events are doing.', stats: true },
+  { id: 'business', group: 'Activity', icon: 'store', label: 'Business & Skills', short: 'Business', blurb: 'How people find businesses and skilled people.', stats: true },
+  { id: 'jobs', group: 'Activity', icon: 'briefcase', label: 'Jobs & Services', short: 'Jobs', blurb: 'Opportunities posted, asked about and finished.', stats: true },
+  { id: 'ads', group: 'Money', icon: 'tag', label: 'Advertisements & Promotions', short: 'Ads', blurb: 'Adverts and promoted listings, counted apart.',
+    tools: [['stats', 'Numbers'], ['approvals', 'Approvals']] },
+  { id: 'finance', group: 'Money', icon: 'lock', label: 'Revenue & Finance', short: 'Finance', blurb: 'Founders only: revenue, expenses and cash.', stats: true },
+  { id: 'safety', group: 'Trust', icon: 'shield', label: 'Safety & Moderation', short: 'Safety', blurb: 'Reports, ID checks, disputes and possible fraud.',
+    tools: [['stats', 'Numbers'], ['reports', 'Reports'], ['ids', 'ID checks'], ['disputes', 'Job disputes']] },
+  { id: 'platform', group: 'System', icon: 'trending-up', label: 'Platform Performance', short: 'Platform', blurb: 'Errors, storage and alerts.' },
+  { id: 'reports', group: 'System', icon: 'file-text', label: 'Reports & Exports', short: 'Exports', blurb: 'Download the numbers as spreadsheets.', stats: true },
+  { id: 'settings', group: 'System', icon: 'settings', label: 'Dashboard Settings', short: 'Settings', blurb: 'Who can see what, the audit log, and company accounts.',
+    tools: [['access', 'Access & audit log'], ['accounts', 'Company accounts']] },
 ]
+// Old links (?tab=members and so on) still land in the right place.
+const OLD_TABS = { members: ['users', 'members'], usernames: ['users', 'usernames'], analytics: ['users', 'trends'], ids: ['safety', 'ids'], disputes: ['safety', 'disputes'], accounts: ['settings', 'accounts'] }
 
 export default function Admin() {
   const { user, loading } = useApp()
@@ -53,11 +73,19 @@ export default function Admin() {
   const [samples, setSamples] = useState(false)
   const [sort, setSort] = useState({ by: 'joinedAt', desc: true })
   const [params, setParams] = useSearchParams()
-  const tab = SECTIONS.some((s) => s.id === params.get('tab')) ? params.get('tab') : 'overview'
-  const setTab = (t) => {
-    setParams((p) => { t !== 'overview' ? p.set('tab', t) : p.delete('tab'); return p }, { replace: true })
+  const asked = OLD_TABS[params.get('tab')] || [params.get('tab'), params.get('tool')]
+  const tab = SECTIONS.some((s) => s.id === asked[0]) ? asked[0] : 'overview'
+  const current = SECTIONS.find((s) => s.id === tab)
+  const tool = current.tools?.some(([id]) => id === asked[1]) ? asked[1] : current.tools?.[0][0]
+  // setTab('ids') and the like still work: old names open the right section and tool.
+  const setTab = (t, sub) => {
+    const [to, toTool] = OLD_TABS[t] || [t, sub]
+    setParams((p) => { to !== 'overview' ? p.set('tab', to) : p.delete('tab'); toTool ? p.set('tool', toTool) : p.delete('tool'); return p }, { replace: true })
     window.scrollTo({ top: 0 })
   }
+  const [filters, setFilters] = useState({ days: 30 })
+  const showStats = !!current.stats || (current.tools && tool === 'stats')
+  const stats = useFounderStats(filters, !!user?.isAdmin)
   const [overview, setOverview] = useState(null)
 
   useEffect(() => {
@@ -110,13 +138,12 @@ export default function Admin() {
   const toggleSort = (by) => setSort((s) => (s.by === by ? { by, desc: !s.desc } : { by, desc: true }))
 
   const waiting = overview?.waiting || {}
-  const badge = { ids: waiting.ids, ads: waiting.ads, disputes: waiting.disputes }
-  const current = SECTIONS.find((s) => s.id === tab)
+  const badge = { ads: waiting.ads, safety: (waiting.ids || 0) + (waiting.disputes || 0) + (waiting.reports || 0), ids: waiting.ids, disputes: waiting.disputes, approvals: waiting.ads, reports: waiting.reports }
 
   return (
     <div className="page admin-page adm">
       <aside className="adm-side" aria-label="Admin sections">
-        <div className="adm-brand"><span className="adm-brand-mark"><Icon name="shield" size={16} /></span><b>Admin</b></div>
+        <div className="adm-brand"><span className="adm-brand-mark"><Icon name="shield" size={16} /></span><b>Founder Dashboard</b></div>
         {GROUPS.map((g) => (
           <div key={g} className="adm-group">
             {g && <span className="adm-group-label">{g}</span>}
@@ -133,11 +160,11 @@ export default function Admin() {
       <main className="adm-main">
         <header className="adm-head">
           <div>
-            <span className="adm-crumb">Admin</span>
+            <span className="adm-crumb">Founder Dashboard{stats.data && showStats ? ` · ${stats.data.period.label}` : ''}</span>
             <h1>{current.label}</h1>
             <p className="meta-dim">{current.blurb}</p>
           </div>
-          {tab === 'members' && <a href={api.adminUsersCsvUrl} className="btn primary small" download><Icon name="arrow-down" size={14} /> Download CSV</a>}
+          {tab === 'users' && tool === 'members' && <a href={api.adminUsersCsvUrl} className="btn primary small" download><Icon name="arrow-down" size={14} /> Download CSV</a>}
         </header>
 
         <nav className="adm-chips" aria-label="Admin sections">
@@ -149,8 +176,34 @@ export default function Admin() {
           ))}
         </nav>
 
-      {tab === 'overview' ? <AdminOverview users={users} real={real} overview={overview} go={setTab} />
-        : tab === 'usernames' ? <AdminUsernames /> : tab === 'analytics' ? <AdminAnalytics /> : tab === 'ads' ? <AdminAds /> : tab === 'ids' ? <AdminIdChecks /> : tab === 'disputes' ? <AdminDisputes /> : tab === 'accounts' ? <AdminAccounts /> : <>
+        {current.tools && (
+          <div className="seg fd-tools" role="tablist" aria-label={`${current.label} tools`}>
+            {current.tools.map(([id, label]) => (
+              <button key={id} type="button" role="tab" aria-selected={tool === id} className={tool === id ? 'on' : ''} onClick={() => setTab(tab, id)}>
+                {label}{badge[id] > 0 && <b className="adm-count">{badge[id]}</b>}
+              </button>
+            ))}
+          </div>
+        )}
+        {showStats && tab !== 'reports' && <PeriodBar value={filters} onChange={setFilters} countries={stats.data?.users.byCountry || []} />}
+        {tab === 'reports' && <PeriodBar value={filters} onChange={setFilters} countries={stats.data?.users.byCountry || []} />}
+
+      {tab === 'overview' ? <><FounderOverview state={stats} go={setTab} /><AdminOverview users={users} real={real} overview={overview} go={setTab} /></>
+        : tab === 'users' && tool === 'stats' ? <UsersGrowth state={stats} />
+        : tab === 'users' && tool === 'usernames' ? <AdminUsernames />
+        : tab === 'users' && tool === 'trends' ? <AdminAnalytics />
+        : tab === 'geo' ? <Geographic state={stats} />
+        : tab === 'engagement' ? <Engagement state={stats} />
+        : tab === 'community' ? <CommunitiesEvents state={stats} />
+        : tab === 'business' ? <BusinessSkills state={stats} />
+        : tab === 'jobs' ? <JobsServices state={stats} />
+        : tab === 'ads' ? (tool === 'approvals' ? <AdminAds /> : <AdsPromotions state={stats} />)
+        : tab === 'finance' ? <Finance filters={filters} founder={!!stats.data?.founder} />
+        : tab === 'safety' ? (tool === 'reports' ? <SiteReports /> : tool === 'ids' ? <AdminIdChecks /> : tool === 'disputes' ? <AdminDisputes /> : <SafetyStats state={stats} />)
+        : tab === 'platform' ? <Platform />
+        : tab === 'reports' ? <ReportsExports filters={filters} founder={!!stats.data?.founder} label={stats.data?.period.label} />
+        : tab === 'settings' ? (tool === 'accounts' ? <AdminAccounts /> : <DashboardSettings />)
+        : <>
 
       <div className="admin-tools">
         <form className="search-pill" role="search" onSubmit={(e) => e.preventDefault()}>
@@ -228,50 +281,28 @@ export default function Admin() {
   )
 }
 
-// The first screen: what needs an admin today, then how VOIDAJ is growing.
+// Under the overview's numbers: what needs an admin today, and the people.
 function AdminOverview({ users, real, overview, go }) {
-  const now = Date.now()
   const w = overview?.waiting || {}
-  const c = overview?.content || {}
   const tasks = [
     { id: 'ids', icon: 'badge-check', n: w.ids, one: 'ID check to look at', many: 'ID checks to look at' },
-    { id: 'ads', icon: 'tag', n: w.ads, one: 'advert waiting for approval', many: 'adverts waiting for approval' },
+    { id: 'ads', tool: 'approvals', icon: 'tag', n: w.ads, one: 'advert waiting for approval', many: 'adverts waiting for approval' },
     { id: 'disputes', icon: 'flag', n: w.disputes, one: 'job dispute or payment check', many: 'job disputes and payment checks' },
+    { id: 'safety', tool: 'reports', icon: 'flag', n: w.reports, one: 'report on a job or person', many: 'reports on jobs and people' },
   ]
   const open = tasks.filter((t) => t.n > 0)
-  // Sign-ups for each of the last 14 days, oldest first.
-  const days = Array.from({ length: 14 }, (_, i) => {
-    const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - (13 - i))
-    const end = start.getTime() + DAY
-    return { label: start.toLocaleDateString('en-GB', { weekday: 'narrow' }), date: start.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), n: real.filter((u) => u.joinedAt >= start.getTime() && u.joinedAt < end).length }
-  })
-  const top = Math.max(1, ...days.map((d) => d.n))
-  const since = (d) => real.filter((u) => u.joinedAt && now - u.joinedAt < d * DAY).length
-  const activeWeek = real.filter((u) => u.lastActiveAt && now - u.lastActiveAt < 7 * DAY).length
-  const onlineNow = real.filter((u) => u.lastActiveAt && now - u.lastActiveAt < 5 * 60 * 1000).length
   const newest = [...real].sort((a, b) => (b.joinedAt || 0) - (a.joinedAt || 0)).slice(0, 6)
   const busiest = [...real].sort((a, b) => (b.posts + b.communities) - (a.posts + a.communities)).filter((u) => u.posts + u.communities > 0).slice(0, 5)
-  const dots = users === null ? '…' : null
 
   return (
-    <div className="adm-overview">
-      <section className="adm-kpis">
-        <div className="adm-kpi adm-lead">
-          <span>Members</span><b>{dots ?? real.length.toLocaleString()}</b>
-          <em>+{dots ?? since(7)} this week · {dots ?? onlineNow} online now</em>
-        </div>
-        <div className="adm-kpi"><span>Joined today</span><b>{dots ?? since(1)}</b><em>{dots ?? since(30)} this month</em></div>
-        <div className="adm-kpi"><span>Active this week</span><b>{dots ?? activeWeek}</b><em>{real.length ? `${Math.round((activeWeek / real.length) * 100)}% of members` : '—'}</em></div>
-        <div className="adm-kpi"><span>ID verified</span><b>{dots ?? real.filter((u) => u.idVerified).length}</b><em>{real.length ? `${Math.round((real.filter((u) => u.onboarded).length / real.length) * 100)}% finished sign-up` : '—'}</em></div>
-      </section>
-
+    <div className="adm-overview fd-overview-more">
       <section className="card adm-panel adm-todo">
         <h2><Icon name="bell" size={16} /> Needs you</h2>
         {!overview ? <p className="meta-dim">Checking…</p> : open.length ? (
           <ul>
             {open.map((t) => (
               <li key={t.id}>
-                <button type="button" onClick={() => go(t.id)}>
+                <button type="button" onClick={() => go(t.id, t.tool)}>
                   <span className="adm-todo-icon"><Icon name={t.icon} size={16} /></span>
                   <span><b>{t.n}</b> {t.n === 1 ? t.one : t.many}</span>
                   <Icon name="chevron-right" size={16} />
@@ -280,34 +311,6 @@ function AdminOverview({ users, real, overview, go }) {
             ))}
           </ul>
         ) : <p className="adm-clear"><Icon name="check" size={16} /> All clear. Nothing is waiting for an admin.</p>}
-      </section>
-
-      <section className="card adm-panel adm-chart">
-        <h2><Icon name="trending-up" size={16} /> Sign-ups, last 14 days <span className="meta-dim">{days.reduce((a, d) => a + d.n, 0)} in all</span></h2>
-        <div className="adm-bars" role="img" aria-label={`Sign-ups per day: ${days.map((d) => `${d.date} ${d.n}`).join(', ')}`}>
-          {days.map((d, i) => (
-            <span key={i} className="adm-bar" title={`${d.date}: ${d.n}`}>
-              <i style={{ height: `${Math.max(4, (d.n / top) * 100)}%` }} className={d.n ? '' : 'zero'} />
-              {d.n > 0 && <small>{d.n}</small>}
-              <em>{d.label}</em>
-            </span>
-          ))}
-        </div>
-      </section>
-
-      <section className="card adm-panel adm-content">
-        <h2><Icon name="grid" size={16} /> On VOIDAJ</h2>
-        <div className="adm-content-grid">
-          {[
-            ['Posts', c.posts, c.postsWeek != null ? `${c.postsWeek} this week` : ''],
-            ['Events', c.events],
-            ['Communities', c.communities],
-            ['Businesses', c.businesses],
-            ['Open jobs', c.jobs],
-          ].map(([label, n, sub]) => (
-            <div key={label}><b>{n ?? '…'}</b><span>{label}</span>{sub && <em>{sub}</em>}</div>
-          ))}
-        </div>
       </section>
 
       <section className="card adm-panel adm-people">

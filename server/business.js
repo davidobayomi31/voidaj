@@ -168,10 +168,12 @@ function cleanListing(b) {
 
 // ── Routes ───────────────────────────────────────────────────────────
 export function businessRoutes(app) {
-  const owned = async (req, res) => {
+  // `adminToo` lets an admin do it as well: taking a business down (Nuel,
+  // Dec 3: "I've tried so many times to take it down").
+  const owned = async (req, res, { adminToo = false } = {}) => {
     const row = await q.get('SELECT * FROM businesses WHERE id = ?', req.params.id)
     if (!row) { err(res, 404, 'Business not found.'); return null }
-    if (row.owner_id !== req.userId) { err(res, 403, 'Only the business owner can do that.'); return null }
+    if (row.owner_id !== req.userId && !(adminToo && req.userRow?.is_admin)) { err(res, 403, 'Only the business owner can do that.'); return null }
     return row
   }
 
@@ -243,7 +245,7 @@ export function businessRoutes(app) {
   })
 
   app.delete('/api/businesses/:id', requireAuth, async (req, res) => {
-    const row = await owned(req, res); if (!row) return
+    const row = await owned(req, res, { adminToo: true }); if (!row) return
     for (const t of ['business_listings', 'business_follows', 'business_reviews', 'business_promotions']) await q.run(`DELETE FROM ${t} WHERE business_id = ?`, row.id)
     await q.run('DELETE FROM businesses WHERE id = ?', row.id)
     res.json({ ok: true })

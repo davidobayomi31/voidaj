@@ -381,10 +381,18 @@ export default function Home() {
   const [madeEvents, setMadeEvents] = useState([])
   const { all: communities } = useCommunities()
 
+  // Tapping Home while on Home goes to the top and loads the newest posts,
+  // like Instagram and TikTok (Nuel, Dec 3). App.jsx sends the signal.
+  const [fresh, setFresh] = useState(0)
   useEffect(() => {
-    setFeed(null)
-    api.feed(tab === 'following' ? 'following' : 'foryou').then(setFeed).catch(() => setFeed([]))
-  }, [tab, user?.id])
+    const on = () => setFresh((n) => n + 1)
+    window.addEventListener('voidaj:home-refresh', on)
+    return () => window.removeEventListener('voidaj:home-refresh', on)
+  }, [])
+  useEffect(() => {
+    if (!fresh) setFeed(null)
+    api.feed(tab === 'following' ? 'following' : 'foryou').then(setFeed).catch(() => { if (!fresh) setFeed([]) })
+  }, [tab, user?.id, fresh])
   useEffect(() => { api.listPosts().then(setPosts).catch(() => setPosts([])) }, [user])
   useEffect(() => { api.listJobs().then(setJobs).catch(() => setJobs([])) }, [user])
   useEffect(() => {
@@ -424,19 +432,25 @@ export default function Home() {
     : feed)
 
   // Events, people and jobs sit between posts rather than above them.
-  const weave = (list) => list.flatMap((p, n) => {
-    const out = [<FeedPost key={p.id} post={p} onLoomed={(np) => np.audience !== 'community' && setFeed((f) => [np, ...(f || [])])} />]
-    if (n === 1 && events.length) out.push(
-      <div key="events" className="feed-inline"><Row title={`Happening in ${city}`} to="/events">{events.map((e) => <EventTile key={e.id} event={e} />)}</Row></div>)
-    if (n === 3 && people.length) out.push(
-      <div key="people" className="feed-inline"><Row title="People to follow" to="/explore?type=people">{people.map((u) => <PersonTile key={u.id} person={u} />)}</Row></div>)
-    if (n === 5 && jobs.length) out.push(
+  // The rows that sit after post n. With only a few posts, the rows
+  // further down would never show, so any not reached go after the last
+  // post (events in the feed, Nuel, Dec 3).
+  const rowsAfter = (n) => [
+    n === 1 && events.length > 0 && <div key="events" className="feed-inline"><Row title={`Happening in ${city}`} to="/events">{events.map((e) => <EventTile key={e.id} event={e} />)}</Row></div>,
+    n === 3 && people.length > 0 && <div key="people" className="feed-inline"><Row title="People to follow" to="/explore?type=people">{people.map((u) => <PersonTile key={u.id} person={u} />)}</Row></div>,
+    n === 5 && jobs.length > 0 && (
       <section key="jobs" className="home-row feed-inline">
         <div className="row-head"><h2>Jobs near you</h2><Link to="/jobs">See all <Icon name="arrow" size={13} /></Link></div>
         <div className="card-grid two">{jobs.slice(0, 2).map((j) => <JobCard key={j.id} job={j} />)}</div>
-      </section>)
-    return out
-  })
+      </section>),
+  ].filter(Boolean)
+  const weave = (list) => [
+    ...list.flatMap((p, n) => [
+      <FeedPost key={p.id} post={p} onLoomed={(np) => np.audience !== 'community' && setFeed((f) => [np, ...(f || [])])} />,
+      ...rowsAfter(n),
+    ]),
+    ...[1, 3, 5].filter((n) => n >= list.length).flatMap(rowsAfter),
+  ]
 
   return (
     <div className="page home2 home3">

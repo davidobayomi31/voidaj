@@ -33,6 +33,7 @@ import { hashPassword, checkPassword, issueSession, clearSession, attachUser, re
 import { companionReply } from './companion.js'
 import * as social from './social.js'
 import { businessRoutes, businessContext, countEnquiry } from './business.js'
+import { founderRoutes, trackingMiddleware, audit } from './founder.js'
 import { storeImage, loadImage, cleanCover } from './storage.js'
 import { requestLogger, errorHandler, healthHandler } from './monitoring.js'
 import { VERIFICATION_IS_REAL } from './verification.js'
@@ -78,6 +79,8 @@ app.use(async (_req, _res, next) => {
   try { await ready(); next() } catch (e) { next(e) }
 })
 app.use(attachUser)
+// Counts meaningful actions for the Founder Dashboard (server/founder.js).
+app.use(trackingMiddleware(q))
 
 // Keeping VOIDAJ from being copied (Nuel, Dec 1: "we don't want someone or
 // people stealing our product"). Signed-out visitors can still open public
@@ -699,7 +702,7 @@ app.delete('/api/admin/users/:id', requireAuth, requireAdmin, async (req, res) =
   await q.run('UPDATE comments SET hidden = 1 WHERE author_id = ?', row.id)
   const done = await eraseAccount(row.id)
   if (done.owes) return err(res, 400, 'This account has a paid job that isn’t finished. Settle it under Disputes first.')
-  console.log(JSON.stringify({ at: 'admin.user.removed', by: req.userId, user: row.id }))
+  await audit(q, req, 'member.removed', `${row.name} (${row.id})`)
   res.json({ ok: true })
 })
 
@@ -714,7 +717,7 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req, res) => {
     n("SELECT COUNT(*) AS n FROM ads WHERE status = 'pending'"),
     n("SELECT COUNT(*) AS n FROM job_disputes WHERE status = 'open'"),
     n('SELECT COUNT(*) AS n FROM risk_flags WHERE cleared_at IS NULL'),
-    n("SELECT COUNT(*) AS n FROM reports WHERE status = 'open'"),
+    n("SELECT COUNT(*) AS n FROM reports WHERE status = 'open' AND community_id = 'site'"),
     n('SELECT COUNT(*) AS n FROM posts WHERE COALESCE(hidden, 0) = 0'),
     n('SELECT COUNT(*) AS n FROM posts WHERE COALESCE(hidden, 0) = 0 AND created_at > ?', week),
     n('SELECT COUNT(*) AS n FROM events'),
@@ -727,6 +730,57 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req, res) => {
     content: { posts, postsWeek, events, communities, businesses, jobs },
   })
 })
+
+// Reports on jobs and people, for the VOIDAJ team (Admin → Safety →
+// Reports). Grouped by what was reported, newest first, open ones on top.
+app.get('/api/admin/reports', requireAuth, requireAdmin, async (_req, res) => {
+  const rows = await q.all("SELECT * FROM reports WHERE community_id = 'site' ORDER BY (status = 'open') DESC, created_at DESC LIMIT 300")
+  const groups = new Map()
+  for (const r of rows) {
+    const k = `${r.target_type}:${r.target_id}`
+    if (!groups.has(k)) groups.set(k, [])
+    groups.get(k).push(r)
+  }
+  const out = []
+  for (const [, list] of groups) {
+    const r = list[0]
+    let target = null
+    if (r.target_type === 'job') {
+      const j = await q.get('SELECT id, title, status, poster_id, description FROM jobs WHERE id = ?', r.target_id)
+      if (j) target = { id: j.id, title: j.title, status: j.status, about: (j.description || '').slice(0, 200), owner: publicUser(await getUserById(j.poster_id)) }
+    } else {
+      const u = await getUserById(r.target_id)
+      if (u) target = { ...publicUser(u), deleted: !!u.deleted_at, joinedAt: u.created_at }
+    }
+    out.push({
+      key: `${r.target_type}:${r.target_id}`, targetType: r.target_type, targetId: r.target_id, target,
+      open: list.some((x) => x.status === 'open'), count: list.length,
+      reports: await Promise.all(list.map(async (x) => ({ id: x.id, reason: x.reason, status: x.status, action: x.action, createdAt: Number(x.created_at), reporter: publicUser(await getUserById(x.reporter_id)) }))),
+    })
+  }
+  res.json({ groups: out })
+})
+
+// Deal with a report: 'resolve' (handled), 'dismiss' (nothing wrong), or
+// 'remove_job' (take the listing down, which also resolves it). Every open
+// report on the same thing is closed together.
+app.post('/api/admin/reports/:id', requireAuth, requireAdmin, async (req, res) => {
+  const action = req.body?.action
+  if (!['resolve', 'dismiss', 'remove_job'].includes(action)) return err(res, 400, 'Pick resolve, dismiss or remove the job.')
+  const r = await q.get("SELECT * FROM reports WHERE id = ? AND community_id = 'site'", req.params.id)
+  if (!r) return err(res, 404, 'Report not found.')
+  if (action === 'remove_job') {
+    if (r.target_type !== 'job') return err(res, 400, 'That report isn’t about a job.')
+    await q.run("UPDATE jobs SET status = 'removed', status_at = ? WHERE id = ?", now(), r.target_id)
+  }
+  await q.run("UPDATE reports SET status = ?, action = ?, resolved_at = ?, resolver_id = ? WHERE community_id = 'site' AND target_type = ? AND target_id = ? AND status = 'open'",
+    action === 'dismiss' ? 'dismissed' : 'resolved', action, now(), req.userId, r.target_type, r.target_id)
+  await audit(q, req, `report.${action}`, `${r.target_type} ${r.target_id}`)
+  res.json({ ok: true })
+})
+
+// The Founder Dashboard's numbers, money, exports and access (Dec 3).
+founderRoutes(app, { q, requireAuth, requireAdmin, err, publicUser })
 
 // Growth and usage numbers for the Admin → Analytics tab.
 app.get('/api/admin/analytics', requireAuth, requireAdmin, async (_req, res) => {
@@ -745,6 +799,7 @@ app.get('/api/admin/users.csv', requireAuth, requireAdmin, async (_req, res) => 
     return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t
   }
   const head = ['Name', 'Username', 'Email', 'Phone', 'City', 'Area', 'Joined', 'Last active', 'ID verified', 'Finished sign-up', 'Communities', 'Posts', 'Jobs posted', 'Sample account']
+  await audit(q, req, 'export.members', 'members CSV')
   const lines = (await adminUsers()).map((u) => [u.name, u.handle, u.email, [u.phone], u.city, u.area, day(u.joinedAt), day(u.lastActiveAt),
     u.idVerified ? 'yes' : 'no', u.onboarded ? 'yes' : 'no', u.communities, u.posts, u.jobsPosted, u.sample ? 'yes' : 'no'].map((v) => (Array.isArray(v) ? cell(v[0], true) : cell(v))).join(','))
   res.setHeader('Content-Type', 'text/csv; charset=utf-8')
@@ -1302,8 +1357,26 @@ app.get('/api/rsvps', async (req, res) => {
     mine: mine.filter((r) => ['going', 'waitlist', 'requested'].includes(r.status || 'going')).map((r) => r.event_id),
     status: Object.fromEntries(mine.map((r) => [r.event_id, r.status || 'going'])),
     visible: Object.fromEntries(mine.map((r) => [r.event_id, !!r.visible])),
+    // People you follow who are going, for "Friends are going" on Events
+    // (Nuel, Dec 3). Only those who chose to show they're going.
+    friends: await friendsGoing(req.userId),
   })
 })
+
+async function friendsGoing(userId) {
+  if (!userId) return {}
+  const rows = await q.all(`SELECT r.event_id, r.user_id FROM event_rsvps r JOIN follows f ON f.followee_id = r.user_id
+    WHERE f.follower_id = ? AND COALESCE(r.status, 'going') = 'going' AND COALESCE(r.visible, 0) = 1 ORDER BY r.created_at DESC LIMIT 200`, userId)
+  const out = {}
+  const people = new Map()
+  for (const r of rows) {
+    if ((out[r.event_id] ||= []).length >= 3) continue
+    if (!people.has(r.user_id)) people.set(r.user_id, publicUser(await getUserById(r.user_id)))
+    const u = people.get(r.user_id)
+    if (u) out[r.event_id].push(u)
+  }
+  return out
+}
 
 // One event's people, for its details page (Nuel, Oct 29: "when I tap on
 // this I would like it to show details about it and the organizers").
@@ -1680,9 +1753,27 @@ async function communityOfTarget(type, id) {
   return null
 }
 
+// Jobs and people aren't in a community, so reports on them go to the
+// VOIDAJ team (community_id 'site'), in Admin → Safety → Reports (Dec 3:
+// "is there anything in place to flag ... scam job opportunities ... and
+// identify impersonator accounts?").
 app.post('/api/reports', requireAuth, async (req, res) => {
   const { targetType, targetId, reason } = req.body || {}
-  if (!['post', 'comment'].includes(targetType)) return err(res, 400, 'Bad target.')
+  if (!['post', 'comment', 'job', 'user'].includes(targetType)) return err(res, 400, 'Bad target.')
+  if (targetType === 'job' || targetType === 'user') {
+    const row = targetType === 'job'
+      ? await q.get('SELECT poster_id AS owner FROM jobs WHERE id = ?', String(targetId || ''))
+      : await q.get('SELECT id AS owner FROM users WHERE id = ? AND deleted_at IS NULL', String(targetId || ''))
+    if (!row) return err(res, 404, 'Target not found.')
+    if (row.owner === req.userId) return err(res, 400, targetType === 'job' ? 'You can’t report your own listing.' : 'You can’t report yourself.')
+    // One open report per person per thing.
+    const again = await q.get("SELECT 1 FROM reports WHERE reporter_id = ? AND target_type = ? AND target_id = ? AND status = 'open'", req.userId, targetType, targetId)
+    if (!again) {
+      await q.run(`INSERT INTO reports (id, reporter_id, target_type, target_id, community_id, reason, created_at)
+        VALUES (?, ?, ?, ?, 'site', ?, ?)`, uid('r'), req.userId, targetType, targetId, String(reason || 'Reported').trim().slice(0, 200), now())
+    }
+    return res.json({ ok: true })
+  }
   const communityId = await communityOfTarget(targetType, targetId)
   if (!communityId) return err(res, 404, 'Target not found.')
   await q.run(`INSERT INTO reports (id, reporter_id, target_type, target_id, community_id, reason, created_at)

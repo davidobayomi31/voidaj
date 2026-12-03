@@ -1072,6 +1072,43 @@ CREATE TABLE IF NOT EXISTS risk_flags (
   cleared_by TEXT
 );
 CREATE INDEX IF NOT EXISTS risk_flags_open ON risk_flags (cleared_at, created_at);
+-- The Founder Dashboard (Nuel, Dec 3; server/founder.js). Founders are set
+-- by FOUNDER_EMAILS or given access by another founder.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_founder INTEGER DEFAULT 0;
+-- Money in and out, entered by a founder. Amounts in kobo (or cents).
+CREATE TABLE IF NOT EXISTS finance_entries (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  category TEXT NOT NULL,
+  amount BIGINT NOT NULL,
+  currency TEXT DEFAULT 'NGN',
+  occurred_on TEXT NOT NULL,
+  settled INTEGER DEFAULT 1,
+  note TEXT DEFAULT '',
+  created_by TEXT,
+  created_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS finance_entries_day ON finance_entries (occurred_on);
+-- Sensitive admin actions: money changes, exports, access changes.
+CREATE TABLE IF NOT EXISTS admin_audit (
+  id TEXT PRIMARY KEY,
+  user_id TEXT,
+  action TEXT NOT NULL,
+  detail TEXT DEFAULT '',
+  at BIGINT
+);
+CREATE INDEX IF NOT EXISTS admin_audit_at ON admin_audit (at);
+-- One row per meaningful action, for the dashboard. No content, ever.
+CREATE TABLE IF NOT EXISTS analytics_events (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  user_id TEXT,
+  category TEXT,
+  city TEXT,
+  country TEXT,
+  at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS analytics_events_name_at ON analytics_events (name, at);
 `
 
 // ── Roles ────────────────────────────────────────────────────────────
@@ -1599,7 +1636,7 @@ export function serializeEvent(row) {
     audience: row.audience || 'community', city: row.city || '',
     category: row.category || null, format: row.format || 'in-person', capacity: row.capacity ?? null,
     country: row.country || 'NG', timezone: row.timezone || 'Africa/Lagos', inviteOnly: !!row.invite_only,
-    updatedAt: row.updated_at || null,
+    updatedAt: row.updated_at || null, createdAt: row.created_at == null ? null : Number(row.created_at),
     lat: row.lat ?? null, lon: row.lon ?? null,
     expiresAt: row.expires_at == null ? null : Number(row.expires_at), ended: row.expires_at != null && Number(row.expires_at) <= Date.now(),
   }

@@ -84,13 +84,22 @@ export const FALLBACK_ADS = [
   { id: 'fallback-6', businessName: 'Green Roots Nursery', tagline: 'Seedlings and soil for your balcony farm', ctaLabel: 'Visit us', accent: '#1B7F3B' },
 ]
 
-// Where an ad goes when it can be opened. Until there are real paying
-// advertisers (features.js: ADS_CLICKABLE) ads aren't links at all.
-const adTarget = (ad) => (ad.link || (ad.id.startsWith('fallback') ? '/events' : `/business/${ad.id}`))
+// Where an ad goes when tapped (Nuel, Dec 3: "Even the advert also" didn't
+// open). A real ad opens the advertiser's link, or its page on VOIDAJ. The
+// built-in example ads lead nowhere real, so tapping one offers the
+// "Advertise your business" form instead (`onExample`).
+const adTarget = (ad) => ad.link || `/business/${ad.id}`
+const isExample = (ad) => String(ad.id).startsWith('fallback')
+const shownAds = new Set()
 
-// One ad, as a card: cover, logo, name, line, and the button. Wrapped in a
-// link only when ads are clickable.
-function AdCard({ ad, active }) {
+// One ad, as a card: cover, logo, name, line, and the button.
+// `still`: the preview in the Advertise form, never a link.
+function AdCard({ ad, active, onExample, still }) {
+  // Each real advert counts as shown once per visit (Founder Dashboard).
+  useEffect(() => {
+    if (still || isExample(ad) || shownAds.has(ad.id)) return
+    shownAds.add(ad.id); api.track('ad_impression', ad.id)
+  }, [ad.id, still]) // eslint-disable-line react-hooks/exhaustive-deps
   const cover = coverOf(ad)
   const body = (
     <>
@@ -105,13 +114,16 @@ function AdCard({ ad, active }) {
       </span>
     </>
   )
-  const cls = `ad2${active ? ' enlarged' : ''}${ADS_CLICKABLE ? ' clickable' : ''}`
+  const clickable = ADS_CLICKABLE && !still && (!isExample(ad) || onExample)
+  const cls = `ad2${active ? ' enlarged' : ''}${clickable ? ' clickable' : ''}`
   const style = { '--accent': ad.accent }
-  if (!ADS_CLICKABLE) return <div className={cls} style={style} aria-label={`Advert: ${ad.businessName}`}>{body}</div>
+  if (!clickable) return <div className={cls} style={style} aria-label={`Advert: ${ad.businessName}`}>{body}</div>
+  if (isExample(ad)) return <button type="button" className={cls} style={style} onClick={onExample} aria-label={`Example advert: ${ad.businessName}. Advertise your business`}>{body}</button>
   const to = adTarget(ad)
+  const tapped = () => api.track('ad_click', ad.id)
   return /^https?:/.test(to)
-    ? <a className={cls} style={style} href={to} target="_blank" rel="noopener noreferrer sponsored">{body}</a>
-    : <Link className={cls} style={style} to={to}>{body}</Link>
+    ? <a className={cls} style={style} href={to} target="_blank" rel="noopener noreferrer sponsored" onClick={tapped}>{body}</a>
+    : <Link className={cls} style={style} to={to} onClick={tapped}>{body}</Link>
 }
 
 // A logo or cover picked from the device, kept as a small JPEG data URL.
@@ -190,7 +202,7 @@ function AdvertiseForm({ onClose }) {
             <input className="job-input" value={form.link} onChange={set('link')} placeholder="Website or page to send people to (optional)" maxLength={200} />
             <div className="adform-preview">
               <span className="meta-dim">How it will look</span>
-              <AdCard ad={preview} />
+              <AdCard ad={preview} still />
             </div>
             {error && <p className="auth-error">{error}</p>}
             <div className="composer-foot">
@@ -264,7 +276,7 @@ export function AdsRail() {
         <button className="ads-close" onClick={() => setAdsClosed(true)} aria-label="Close adverts" title="Close"><Icon name="x" size={16} /></button>
       </div>
       <div className="ads-stack">
-        {windowOf(ads, active, RAIL_SHOWN).map((ad, i) => <AdCard key={ad.id} ad={ad} active={i === 0} />)}
+        {windowOf(ads, active, RAIL_SHOWN).map((ad, i) => <AdCard key={ad.id} ad={ad} active={i === 0} onExample={() => (user ? setShowForm(true) : navigate('/auth'))} />)}
       </div>
       <div className="ads-rail-foot">
         <span className="meta-dim">Your business here</span>
@@ -300,7 +312,7 @@ export function HomeAds({ max = 4 }) {
         <span className="ads-standout-sub">Local businesses near you</span>
       </div>
       <div className="partners-list">
-        {windowOf(all, i, max).map((ad, n) => <AdCard key={ad.id} ad={ad} active={n === 0} />)}
+        {windowOf(all, i, max).map((ad, n) => <AdCard key={ad.id} ad={ad} active={n === 0} onExample={() => (user ? setShowForm(true) : navigate('/auth'))} />)}
       </div>
       <button type="button" className="btn small ads-standout-cta" onClick={() => (user ? setShowForm(true) : navigate('/auth'))}>
         <Icon name="plus" size={13} /> Advertise your business

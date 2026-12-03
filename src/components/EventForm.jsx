@@ -48,6 +48,22 @@ function to12(v) {
   return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
 }
 
+// A box with a short label above it (and an optional hint under the label).
+function Field({ label, hint, children }) {
+  return (
+    <div className="ef-field">
+      <span className="ef-label">{label}{hint && <em> {hint}</em>}</span>
+      {children}
+    </div>
+  )
+}
+
+// Search links for an address in both map apps.
+export function mapsLinks(where) {
+  const q = encodeURIComponent(where)
+  return { google: `https://www.google.com/maps/search/?api=1&query=${q}`, apple: `https://maps.apple.com/?q=${q}` }
+}
+
 export function EventForm({ community, onCreated, onCancel, heading, editing }) {
   const { profile } = useApp()
   const [form, setForm] = useState(() => editing
@@ -114,25 +130,58 @@ export function EventForm({ community, onCreated, onCancel, heading, editing }) 
           )}
         </>
       )}
-      <input className="composer-title" value={form.title} onChange={set('title')} placeholder="What’s happening?" maxLength={100} autoFocus aria-label="Event title" />
+      {/* Nuel, Dec 3: "there is no statement on what the box is for", so
+          every box now has a small label above it, not just a placeholder. */}
+      <Field label="Event name">
+        <input className="composer-title" value={form.title} onChange={set('title')} placeholder="e.g. Cake dinner night" maxLength={100} autoFocus aria-label="Event title" />
+      </Field>
       <div className="job-form-row two">
-        <input className="job-input" type="date" min={today} value={form.date} onChange={set('date')} aria-label="Date" required />
+        <Field label="Date">
+          <input className="job-input" type="date" min={today} value={form.date} onChange={set('date')} aria-label="Date" required />
+        </Field>
         {/* A real time picker (Nuel, Nov 28: "Is there an easier way to input it"); stored as "6:00 PM" like before. */}
-        <input className="job-input" type="time" step="900" value={to24(form.time)} onChange={(e) => setForm((f) => ({ ...f, time: to12(e.target.value) }))} aria-label="Time" />
+        <Field label="Start time">
+          <input className="job-input" type="time" step="900" value={to24(form.time)} onChange={(e) => setForm((f) => ({ ...f, time: to12(e.target.value) }))} aria-label="Time" />
+        </Field>
       </div>
       <div className="job-form-row two">
-        <CategorySelect value={form.category} onChange={(category) => setForm((f) => ({ ...f, category }))} />
-        <input className="job-input" type="number" min="1" inputMode="numeric" value={form.capacity} onChange={set('capacity')} placeholder="Capacity (optional)" aria-label="Capacity" />
+        <Field label="What type of event?" hint="Tap to choose. Pick Other to type your own.">
+          <CategorySelect value={form.category} onChange={(category) => setForm((f) => ({ ...f, category }))} />
+        </Field>
+        <Field label="How many people can come?" hint="Leave empty for no limit.">
+          <input className="job-input" type="number" min="1" inputMode="numeric" value={form.capacity} onChange={set('capacity')} placeholder="e.g. 50" aria-label="Capacity" />
+        </Field>
       </div>
-      <div className="fc-audience" role="radiogroup" aria-label="How do people attend?">
-        {EVENT_FORMATS.map((f) => (
-          <button key={f.id} type="button" role="radio" aria-checked={form.format === f.id} className={form.format === f.id ? 'on' : ''} onClick={() => setForm((x) => ({ ...x, format: f.id }))}>
-            <Icon name={f.icon} size={14} /> {f.label}
-          </button>
-        ))}
-      </div>
-      <input className="job-input" value={form.venue} onChange={set('venue')} placeholder={form.format === 'online' ? 'Link or platform (e.g. Zoom, Google Meet)' : 'Where? (venue or area)'} maxLength={100} aria-label="Venue" />
-      <textarea className="composer-body" value={form.description} onChange={set('description')} placeholder="Tell people what to expect (optional)" rows={3} maxLength={600} />
+      <Field label="How do people attend?">
+        <div className="fc-audience" role="radiogroup" aria-label="How do people attend?">
+          {EVENT_FORMATS.map((f) => (
+            <button key={f.id} type="button" role="radio" aria-checked={form.format === f.id} className={form.format === f.id ? 'on' : ''} onClick={() => setForm((x) => ({ ...x, format: f.id }))}>
+              <Icon name={f.icon} size={14} /> {f.label}
+            </button>
+          ))}
+        </div>
+      </Field>
+      {/* Nuel, Dec 3: the venue should be an address people can open in
+          Google Maps or Apple Maps, so ask for the address and show both. */}
+      {form.format === 'online' ? (
+        <Field label="Where online?">
+          <input className="job-input" value={form.venue} onChange={set('venue')} placeholder="Link or platform (e.g. Zoom, Google Meet)" maxLength={200} aria-label="Venue" />
+        </Field>
+      ) : (
+        <Field label={form.format === 'hybrid' ? 'Venue address (and the online link in the description)' : 'Venue address'}
+          hint={form.venue.trim() ? null : 'The full address, so people can open it in Google Maps or Apple Maps.'}>
+          <input className="job-input" value={form.venue} onChange={set('venue')} placeholder="e.g. 12 Admiralty Way, Lekki Phase 1" maxLength={200} aria-label="Venue address" autoComplete="street-address" />
+          {form.venue.trim() && (
+            <span className="ef-maps">
+              Check it: <a href={mapsLinks([form.venue, city === 'your city' ? '' : city].filter(Boolean).join(', ')).google} target="_blank" rel="noopener noreferrer">Google Maps</a>
+              {' · '}<a href={mapsLinks([form.venue, city === 'your city' ? '' : city].filter(Boolean).join(', ')).apple} target="_blank" rel="noopener noreferrer">Apple Maps</a>
+            </span>
+          )}
+        </Field>
+      )}
+      <Field label="About the event" hint="Optional">
+        <textarea className="composer-body" value={form.description} onChange={set('description')} placeholder="Tell people what to expect: the plan, what to bring, dress code…" rows={3} maxLength={600} aria-label="About the event" />
+      </Field>
       <CoverPicker kind="event" label="Event photo (optional)" value={form.cover} onChange={(cover) => setForm((f) => ({ ...f, cover }))} onBusy={setUploading} />
       {!editing && (
         <label className="field">

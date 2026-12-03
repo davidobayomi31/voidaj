@@ -94,7 +94,13 @@ function StoryViewer({ groups, start, onClose, onAdd }) {
   const navigate = useNavigate()
   const [g, setG] = useState(start)
   const [i, setI] = useState(0)
-  const [paused, setPaused] = useState(false)
+  // Held down (pressing the status) and busy (typing a reply, or looking at
+  // who's seen it) are kept apart: lifting your finger used to un-pause the
+  // status while you were still typing, so it moved on and lost your reply
+  // (Dec 3: "be able to send a reply to stories").
+  const [holding, setHolding] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const paused = holding || busy
   const [elapsed, setElapsed] = useState(0)
   const group = groups[g]
   const status = group?.statuses[i]
@@ -140,7 +146,7 @@ function StoryViewer({ groups, start, onClose, onAdd }) {
   return (
     <div className="story-viewer" role="dialog" aria-label={`${group.user.name}’s status`}>
       <div className="story-stage" style={status.image ? undefined : { background: status.bg || BACKGROUNDS[0] }}
-        onPointerDown={() => setPaused(true)} onPointerUp={() => setPaused(false)} onPointerLeave={() => setPaused(false)}>
+        onPointerDown={() => setHolding(true)} onPointerUp={() => setHolding(false)} onPointerLeave={() => setHolding(false)}>
         {status.image && <img className="story-photo" src={status.image} alt="" />}
         {status.text && <p className={`story-text ${status.image ? 'caption' : ''}`}>{status.text}</p>}
 
@@ -163,8 +169,8 @@ function StoryViewer({ groups, start, onClose, onAdd }) {
         <button className="story-tap left" onClick={prev} aria-label="Previous" />
         <button className="story-tap right" onClick={next} aria-label="Next" />
         {user && (group.mine
-          ? <SeenBy key={status.id} statusId={status.id} onOpen={setPaused} />
-          : <StoryRespond key={status.id} status={status} owner={group.user} onFocus={setPaused} />)}
+          ? <SeenBy key={status.id} statusId={status.id} onOpen={setBusy} />
+          : <StoryRespond key={status.id} status={status} owner={group.user} onFocus={setBusy} />)}
       </div>
     </div>
   )
@@ -201,7 +207,7 @@ function StoryRespond({ status, owner, onFocus }) {
         ))}
       </div>
       <form className="story-reply" onSubmit={reply}>
-        <input value={text} onChange={(e) => setText(e.target.value.slice(0, 500))} placeholder={sent || `Reply to ${owner.name.split(' ')[0]}…`}
+        <input value={text} onChange={(e) => setText(e.target.value.slice(0, 500))} placeholder={sent || 'Send a reply'}
           onFocus={() => onFocus(true)} onBlur={() => !text && onFocus(false)} aria-label="Reply to this status" autoComplete="off" data-1p-ignore />
         <button className="story-send" disabled={!text.trim() || busy} aria-label="Send reply"><Icon name="send" size={17} /></button>
       </form>

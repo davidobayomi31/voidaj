@@ -45,6 +45,8 @@ import Suggestions from './pages/Suggestions.jsx'
 import IdCard from './pages/IdCard.jsx'
 import Privacy from './pages/Privacy.jsx'
 import Terms from './pages/Terms.jsx'
+import About from './pages/About.jsx'
+import { COMPANY, COMPANY_COUNTRY } from './company.js'
 import LoadingScreen from './components/LoadingScreen.jsx'
 import * as api from './api.js'
 import { FEATURES } from './features.js'
@@ -333,9 +335,13 @@ function Header() {
             <Icon name="map" size={19} />
           </button>
         )}
-        <NavLink to="/explore" className="icon-btn subtle bar-icon topbar-search-icon" aria-label="Search">
-          <Icon name="search" size={19} />
-        </NavLink>
+        {/* Nuel, Dec 2: Home already has its own search bar right below, so
+            no second search icon up here on that page. */}
+        {location.pathname !== '/home' && (
+          <NavLink to="/explore" className="icon-btn subtle bar-icon topbar-search-icon" aria-label="Search">
+            <Icon name="search" size={19} />
+          </NavLink>
+        )}
         {user ? (
           <>
             <NavLink to="/notifications" className="icon-btn subtle bar-icon" aria-label={attention ? `Notifications, ${attention} new` : 'Notifications'}>
@@ -373,12 +379,12 @@ function SideNav() {
   if (hidden) return null
   return (
     <nav className="sidenav" aria-label="Primary">
-      <Link to="/home" className="brand sidenav-brand" aria-label="VOIDAJ home">
+      <Link to="/home" className="brand sidenav-brand" aria-label="VOIDAJ home" onClick={() => retap(location.pathname, '/home')}>
         <VoidajLockup size={16} />
       </Link>
       <div className="sidenav-links">
         {PRIMARY.filter((n) => user || VISITOR.includes(n.to)).map((n) => (
-          <NavLink key={n.to} to={n.to} title={n.label} className={`nav-${n.tone}`}>
+          <NavLink key={n.to} to={n.to} title={n.label} className={`nav-${n.tone}`} onClick={() => retap(location.pathname, n.to)}>
             <span className="sidenav-icon">
               <span className="snav-ico"><Icon name={n.icon} size={17} /></span>
               {n.unread && unread > 0 && <b className="bar-badge">{unread > 9 ? '9+' : unread}</b>}
@@ -411,6 +417,14 @@ function SideNav() {
   )
 }
 
+// Tapping the tab you're already on goes back to the top, and on Home also
+// loads the newest posts, like Instagram and TikTok (Nuel, Dec 3).
+function retap(pathname, to) {
+  if (pathname !== to) return
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+  if (to === '/home') window.dispatchEvent(new Event('voidaj:home-refresh'))
+}
+
 function MobileNav() {
   const { user } = useApp()
   const location = useLocation()
@@ -426,7 +440,7 @@ function MobileNav() {
           <span className="mobile-nav-plus"><Icon name="plus" size={24} /></span><span>{n.short}</span>
         </NavLink>
       ) : (
-        <NavLink key={n.to} to={n.to}>
+        <NavLink key={n.to} to={n.to} onClick={() => retap(location.pathname, n.to)}>
           <span className="mobile-nav-icon"><Icon name={n.icon} size={21} />{n.unread && unread > 0 && <b className="bar-badge">{unread > 9 ? '9+' : unread}</b>}</span>
           <span>{n.short}</span>
         </NavLink>
@@ -447,16 +461,24 @@ function AdsForMembers() {
 function Footer() {
   const location = useLocation()
   if (IMMERSIVE.includes(location.pathname)) return null
+  // Not under a chat: on phones it showed below the message box (Nuel's
+  // "Bug found" video, Dec 3).
+  if (location.pathname.startsWith('/chats')) return null
   return (
+    // Nuel's new footer (Dec 3), now that the company is registered.
     <footer className="footer">
       <span className="footer-mark"><VoidajLockup size={16} /></span>
       <div className="footer-text">
         <div className="footer-brand"><em>Connect. Discover. Grow.</em></div>
-        <div className="footer-line">People · Communities · Opportunities — the intelligent community network.</div>
-        <div className="footer-links">
-          <Link to="/privacy">Privacy</Link>
+        <nav className="footer-links" aria-label="About VOIDAJ">
+          <Link to="/about">About</Link>
           <Link to="/terms">Terms</Link>
-        </div>
+          <Link to="/privacy">Privacy</Link>
+          <Link to="/terms#charter">Community Guidelines</Link>
+          <Link to="/about#help">Help</Link>
+        </nav>
+        <div className="footer-line">VOIDAJ is operated by {COMPANY.toUpperCase()}, a company registered in {COMPANY_COUNTRY}.</div>
+        <div className="footer-line footer-copy">© {new Date().getFullYear()} {COMPANY.toUpperCase()}. All rights reserved.</div>
       </div>
     </footer>
   )
@@ -532,6 +554,7 @@ export default function App() {
                   these before they will allow sign-in with them. */}
               <Route path="/privacy" element={<Privacy />} />
               <Route path="/terms" element={<Terms />} />
+              <Route path="/about" element={<About />} />
               {/* Unknown or retired paths (e.g. the old /discover) land on Home. */}
               <Route path="*" element={<Navigate to="/home" replace />} />
             </Routes>
