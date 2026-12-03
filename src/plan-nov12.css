@@ -1176,3 +1176,9 @@ body.sheet-open { overflow: hidden; }
 @keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
 @keyframes sheet-fade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .me-sheet, .me-sheet-backdrop { animation: none; } }
+
+/* Suspend / Ban / Remove in Admin → Members (Dec 3). */
+.adm-acts { display: inline-flex; gap: 10px; white-space: nowrap; }
+.adm-card-acts { display: inline-flex; gap: 4px; }
+.adm-suspended { display: inline-block; margin-top: 3px; padding: 1px 8px; border-radius: 99px; font-size: 11px; font-weight: 700; background: rgba(245, 158, 11, .16); color: #B45309; }
+:root[data-mode="dark"] .adm-suspended { color: #FCD34D; }

@@ -217,6 +217,13 @@ export default function EventDetail() {
       </section>
 
       <button className="link-btn evd-report" onClick={report} disabled={reported}><Icon name="flag" size={13} /> {reported ? 'Reported — thank you' : 'Report this event'}</button>
+      {/* Admins can take any event down (Nuel, Dec 3). */}
+      {user?.isAdmin && made && !demo && (
+        <button className="link-btn evd-report danger" onClick={async () => {
+          if (!window.confirm(`Take “${event.title}” down? It disappears from every list and its page. This goes in the audit log.`)) return
+          try { await api.adminRemoveEvent(event.id); navigate('/events', { replace: true }) } catch (e) { alert(e.message) }
+        }}><Icon name="shield" size={13} /> Take down (admin)</button>
+      )}
     </div>
   )
 }

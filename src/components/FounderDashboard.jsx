@@ -646,4 +646,44 @@ export function SiteReports() {
   )
 }
 
+// ── Suspended accounts and bans (Dec 3) ──
+export function Bans() {
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const load = () => api.adminBans().then(setData).catch((e) => setError(e.message))
+  useEffect(() => { load() }, [])
+  if (error) return <p className="auth-error">{error}</p>
+  if (!data) return <p className="meta-dim">Loading…</p>
+  const day = (t) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  const act = async (fn, msg) => { if (!window.confirm(msg)) return; try { await fn(); load() } catch (e) { window.alert(e.message) } }
+  return (
+    <div className="fd-grid">
+      <Panel title={`Suspended · ${data.suspended.length}`} icon="clock" wide note="Suspended people can’t sign in, and their profile, posts, takes and open jobs are hidden. Lifting it brings all of that back.">
+        {data.suspended.length ? (
+          <ul className="fd-rows">{data.suspended.map((u) => (
+            <li key={u.id}><b>{u.name}</b><span className="meta-dim">{u.handle} · {u.email} · since {day(u.at)}{u.reason ? ` · ${u.reason}` : ''}</span>
+              <button type="button" className="btn ghost small" onClick={() => act(() => api.adminUnsuspend(u.id), `Lift ${u.name}’s suspension?`)}>Unsuspend</button></li>
+          ))}</ul>
+        ) : <p className="meta-dim">No one is suspended.</p>}
+      </Panel>
+      <Panel title={`Banned emails · ${data.emails.length}`} icon="x" note="A banned email can’t be used to sign up or sign in with Google or Apple.">
+        {data.emails.length ? (
+          <ul className="fd-rows">{data.emails.map((b) => (
+            <li key={b.email}><b>{b.email}</b><span className="meta-dim">{b.name}{b.reason ? ` · ${b.reason}` : ''} · {day(b.at)}</span>
+              <button type="button" className="btn ghost small" onClick={() => act(() => api.adminLiftEmailBan(b.email), `Lift the ban on ${b.email}? It can be used to sign up again.`)}>Lift ban</button></li>
+          ))}</ul>
+        ) : <p className="meta-dim">No banned emails.</p>}
+      </Panel>
+      <Panel title={`Banned usernames · ${data.handles.length}`} icon="at-sign" note="Nobody can take a banned username.">
+        {data.handles.length ? (
+          <ul className="fd-rows">{data.handles.map((h) => (
+            <li key={h.handle}><b>@{h.handle}</b><span className="meta-dim">{h.note} · {day(h.at)}</span>
+              <button type="button" className="btn ghost small" onClick={() => act(() => api.adminLiftHandleBan(h.handle), `Free @${h.handle} so anyone can take it?`)}>Lift ban</button></li>
+          ))}</ul>
+        ) : <p className="meta-dim">No banned usernames.</p>}
+      </Panel>
+    </div>
+  )
+}
+
 export const trackingLabel = (n) => LABELS[n] || n

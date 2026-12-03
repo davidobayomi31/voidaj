@@ -1121,6 +1121,19 @@ CREATE TABLE IF NOT EXISTS analytics_events (
   at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS analytics_events_name_at ON analytics_events (name, at);
+-- Suspend and ban (Nuel, Dec 3; server/admin-safety.js). A ban also puts
+-- the username in reserved_handles with category 'banned'.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_at BIGINT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_reason TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_by TEXT;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS removed_at BIGINT;
+CREATE TABLE IF NOT EXISTS banned_emails (
+  email TEXT PRIMARY KEY,
+  user_name TEXT DEFAULT '',
+  reason TEXT DEFAULT '',
+  created_by TEXT,
+  created_at BIGINT
+);
 `
 
 // ── Roles ────────────────────────────────────────────────────────────

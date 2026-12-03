@@ -50,7 +50,8 @@ export async function attachUser(req, res, next) {
     try {
       const { uid, v = 0 } = jwt.verify(token, SECRET)
       const row = await getUserById(uid)
-      if (row && !row.deleted_at && (row.token_version || 0) === v) {
+      // A suspended account is signed out (server/admin-safety.js).
+      if (row && !row.deleted_at && !row.suspended_at && (row.token_version || 0) === v) {
         if (awayTooLong(row)) clearSession(res)
         else { req.userRow = row; req.userId = uid }
       }
