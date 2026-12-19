@@ -24,6 +24,8 @@ describe('R2 / S3 pre-signed links', () => {
     expect(up.uploadUrl).toMatch(/^https:\/\/acct123\.r2\.cloudflarestorage\.com\/media\/posts\/[0-9a-f-]{36}\.jpg\?X-Amz-Algorithm=AWS4-HMAC-SHA256&/)
     expect(up.src).toMatch(/^https:\/\/media\.example\.test\/posts\/[0-9a-f-]{36}\.jpg$/)
     expect(isStoredLink(up.src)).toBe(true)
+    // The file's type is part of the signature, so R2 can't be handed a web page.
+    expect(up.uploadUrl).toContain('X-Amz-SignedHeaders=content-type%3Bhost')
     expect(isStoredLink('https://evil.example/posts/x.jpg')).toBe(false)
   })
 })

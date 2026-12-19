@@ -91,3 +91,21 @@ decision or money first · **Answer** = a question, no code · **Can't read** = 
 - Event ticketing: waits for Paystack live.
 - The two forwarded voice notes (Dec 10): David has to listen.
 - Making Nuel a founder in production: set `FOUNDER_EMAILS` in Vercel (or run the one-line SQL in `PAYSTACK-SETUP.md`); until then only the developer flag sees the Money tab.
+
+## 8. Missed in the first read (found Dec 19, re-reading Dec 5–18)
+
+| When | What Nuel said / showed | Status |
+|---|---|---|
+| Dec 5, 1:48 PM | "Show amount of views on things" | **Built (Dec 19)**: an eye and a number under every post. Each member counts once, when half the post has been on their screen briefly or when they open it. Your own views don't count |
+| Dec 5, 8:00 PM | Chats page screenshot: "Search bar / Slide arrows should not overlap / Back should get a new design" | **Built (Dec 19)**: on phones the arrows sat on the first circle and the "+" sat on "Add status" (a phone tap-area rule stopped them floating). Fixed; phones swipe the row, so the arrows show only with a mouse. Back is now a round chevron with the page name, not an outlined pill |
+| Dec 5, 10:34 / 10:47 AM | "Give a tour around profiles" / "Would you like to go to your profile or explore" | **Built (Dec 19)**: the tour has a "Your profile" step and ends with "Where to first?": My profile / Explore |
+| Dec 5, 11:07 AM | "In business add the option for someone to sponsor" | **Skipped** (David, Dec 19): unclear, ask Nuel |
+| Dec 5, 9:42 AM | "Notifications still not showing you got new" | **Built (Dec 19)**: the bell only counted unread messages. It now also counts new follows, connections, sparks, looms and takes since you last opened Notifications (on every device) |
+| Dec 5, 1:08 PM | "Bug": top of a profile cut off on his laptop | **Checked (Dec 19)**: looks right at 1366×768; couldn't reproduce |
+| Dec 5, 12:26 PM | Sign-in page photos: "use our own photos... so it relates to what it says" | **Skipped** (David, Dec 19): waiting for Nuel's photos |
+| Dec 18, 7:46 AM | Reel "Before you add an upload button: Uploads can take over your app" | **Built (Dec 19)**: every upload's first bytes must match its type (a web page called "photo.jpg" is refused); only JPG, PNG, WebP, GIF, MP4/MOV/WebM and voice-note types; SVG and HTML refused; size limits per kind; files served with `nosniff` and a sandbox so they can never run as a page; R2 upload links now lock the file type. Photos are re-encoded in the browser (strips location data); videos aren't re-encoded |
+| Dec 16 | Facebook page | **Skipped** (David, Dec 19): still no link |
+
+No message from Dec 5 to 18 asks for real photos on badges. The closest are Dec 6, 3:44 AM
+(Create menu: "image representing what it's about but still with the colour concept", built)
+and Dec 5, 12:26 PM (sign-in page photos, above).

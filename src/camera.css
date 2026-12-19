@@ -310,3 +310,43 @@ h1 > .blue-check { margin-left: 6px; vertical-align: -1px; }
 .yr-stats b { display: block; font-size: 22px; }
 .yr-stats span { font-size: 11.5px; color: var(--muted, #8a8f98); }
 .yr-actions { display: flex; justify-content: center; gap: 10px; margin: 16px 0 24px; }
+
+/* Adverts slip away while the page is scrolled and return at the top. */
+.ads-rail { transition: opacity .25s ease, transform .25s ease; }
+body.ads-scrolled .ads-rail { opacity: 0; transform: translateX(24px); pointer-events: none; }
+
+/* Year page, wide screens (David, Dec 19): words and numbers on the left,
+   a bigger globe on the right, so the page isn't a column with empty sides. */
+.yr-layout { display: flex; flex-direction: column; gap: 12px; }
+/* Phone: heading, tabs, globe, then numbers and places. */
+.yr-side { display: contents; }
+.yr-head { order: 1; } .yr-tabs { order: 2; } .yr-empty { order: 3; } .yr-globe-col { order: 4; }
+.yr-stats { order: 5; } .yr-card, .yr-places { order: 6; } .yr-side .yr-actions { order: 7; }
+.yr-stats.n3 { grid-template-columns: repeat(3, 1fr); }
+.yr-stats.n2 { grid-template-columns: repeat(2, 1fr); }
+.yr-head p .yr-count { display: inline; margin: 0 0 0 6px; }
+.yr-places { max-width: 480px; width: 100%; margin: 0 auto; text-align: left; }
+.yr-places h2 { margin: 0 0 6px; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted, #8a8f98); }
+.yr-places ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.yr-places button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 1px solid transparent; border-radius: 12px; background: none; color: inherit; text-align: left; cursor: pointer; }
+.yr-places button:hover { background: var(--hover, rgba(127,127,127,.1)); }
+.yr-places button > span:nth-child(2) { flex: 1; min-width: 0; }
+.yr-places b { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.yr-places em { display: block; font-style: normal; font-size: 12px; color: var(--muted, #8a8f98); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.yr-places button.seen .yr-item-face { box-shadow: 0 0 0 2px #6f9bff; }
+.yr-side .yr-actions { margin: 4px 0 24px; }
+@media (min-width: 980px) {
+  .yr-page { max-width: 1180px; text-align: left; }
+  .yr-side { display: flex; flex-direction: column; gap: 14px; }
+  .yr-layout { display: grid; grid-template-columns: minmax(300px, 380px) 1fr; align-items: center; gap: 32px; min-height: calc(100dvh - 140px); }
+  .yr-head { padding-top: 0; }
+  .yr-head h1 { font-size: clamp(28px, 2.6vw, 38px); line-height: 1.1; }
+  .yr-tabs { margin: 0; display: flex; align-self: stretch; }
+  .yr-tabs button { flex: 1; }
+  .yr-stats, .yr-card, .yr-places, .yr-empty { margin: 0; max-width: none; }
+  .yr-stats { grid-template-columns: repeat(2, 1fr); }
+  .yr-stats div { text-align: left; padding: 12px 14px; }
+  .yr-stats b { font-size: 26px; }
+  .yr-side .yr-actions { justify-content: flex-start; margin: 0; }
+  .yr-globe-col .yr-globe { width: min(100%, 680px); margin: 0 auto; }
+}

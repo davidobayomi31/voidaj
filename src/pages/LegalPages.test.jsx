@@ -25,9 +25,12 @@ describe('Terms', () => {
     for (const line of CHARTER) expect(screen.getByText(line)).toBeTruthy()
   })
 
-  it('says what the Verified badge does and does not mean', () => {
+  it('explains both badges: ID checked (a real person) and the blue Verified check', () => {
     show(<Terms />)
     expect(screen.getByText(/not a background check/i)).toBeTruthy()
+    expect(screen.getAllByText(/ID checked/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/blue “Verified” check/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/not a scam check/i).length).toBeGreaterThan(0)
   })
 
   it('gives a contact address', () => {

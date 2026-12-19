@@ -5,7 +5,7 @@
 // profile menu replays it.
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useApp } from '../state.jsx'
 import { Icon } from './Icons.jsx'
 
@@ -21,7 +21,11 @@ const STEPS = [
   { at: ['.mobile-nav .mobile-nav-add', '.sidenav .sidenav-add'], title: 'Add Hub', text: 'Post something, start an event or a community, offer a job, or list your business.', icon: 'plus' },
   { at: ['.mobile-nav a[href="/chats"]', '.sidenav a[href="/chats"]'], title: 'Chat', text: 'Your messages and everyone’s statuses.', icon: 'message-circle' },
   { at: ['.mobile-nav .profile-menu .me-chip', '.sidenav .profile-menu .me-chip'], title: 'You', text: 'Your profile, badges, settings and notifications.', icon: 'user' },
-  { at: ['.topbar a[href="/notifications"]', '.topbar-search'], title: 'Search and notifications', text: 'Search and your notifications are always up here at the top. That’s it, enjoy!', icon: 'bell' },
+  // Profiles (Nuel, Dec 5: "give a tour around profiles").
+  { title: 'Your profile', text: 'Your photo, cover and bio are what people see first. Your posts, badges, communities and jobs done are all on it, and people can follow you, connect, or message you from there.', icon: 'user' },
+  { at: ['.topbar a[href="/notifications"]', '.topbar-search'], title: 'Search and notifications', text: 'Search and your notifications are always up here at the top.', icon: 'bell' },
+  // Ends with a choice (Nuel, Dec 5: "Would you like to go to your profile or explore").
+  { title: 'Where to first?', text: 'Set up your profile so people know who you are, or have a look around.', icon: 'compass', choice: true },
 ]
 
 const visible = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight }
@@ -32,6 +36,7 @@ const markSeen = () => { try { localStorage.setItem(DONE_KEY, '1') } catch { /* 
 export function Tour() {
   const { user, profile, loading } = useApp()
   const { pathname } = useLocation()
+  const navigate = useNavigate()
   const [step, setStep] = useState(-1)
   const [box, setBox] = useState(null)
 
@@ -90,11 +95,19 @@ export function Tour() {
           <span className="tour-count">{step + 1}/{STEPS.length}</span>
         </div>
         <p>{s.text}</p>
+        {s.choice ? (
+          <div className="tour-actions tour-choice">
+            <button type="button" className="btn ghost small" onClick={() => setStep(step - 1)}>Back</button>
+            <button type="button" className="btn ghost small" onClick={() => { finish(); navigate('/explore') }}>Explore</button>
+            <button type="button" className="btn primary small" autoFocus onClick={() => { finish(); navigate(profile?.handle ? `/u/${profile.handle}` : `/profile/${user?.id}`) }}>My profile</button>
+          </div>
+        ) : (
         <div className="tour-actions">
           {!last && <button type="button" className="link-btn" onClick={finish}>Skip</button>}
           {step > 0 && <button type="button" className="btn ghost small" onClick={() => setStep(step - 1)}>Back</button>}
           <button type="button" className="btn primary small" onClick={next} autoFocus>{last ? 'Done' : step === 0 ? 'Show me' : 'Next'}</button>
         </div>
+        )}
       </div>
     </div>,
     document.body,

@@ -111,6 +111,8 @@ export const listEvents = (params = {}) => {
 }
 export const listRsvps = () => req('/rsvps')
 export const socialNotifications = () => req('/notifications')
+export const notificationCount = () => req('/notifications/count').then((d) => d.count || 0)
+export const notificationsSeen = () => req('/notifications/seen', { method: 'POST' })
 // Recently viewed / sparked posts (Dec 3).
 export const myPosts = (kind = 'viewed') => req(`/me/posts?kind=${kind}`).then((d) => d.posts)
 // body: { status: 'going' | 'interested', visible, visibleOnly } — all optional.
@@ -217,6 +219,7 @@ export const companion = (message) => req('/companion', { method: 'POST', body: 
 
 // The engagement system: Spark (react), Loom (spread), #tags and @handles.
 export const spark = (postId, kind) => req(`/posts/${postId}/spark`, { method: 'POST', body: { kind } }).then((d) => d.post)
+export const postsSeen = (ids) => req('/posts/seen', { method: 'POST', body: { ids } })
 export const loom = (postId, body) => req(`/posts/${postId}/loom`, { method: 'POST', body }).then((d) => d.post)
 export const tagPosts = (tag) => req(`/tags/${encodeURIComponent(tag)}`)
 export const userByHandle = (handle) => req(`/handles/${encodeURIComponent(handle.replace(/^@/, ''))}`).then((d) => d.user)

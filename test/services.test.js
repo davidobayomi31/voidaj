@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest'
 import { app, request, signUp } from './helpers.js'
 
-const img = (kb = 12) => `data:image/jpeg;base64,${Buffer.alloc(kb * 1024, 9).toString('base64')}`
+// Starts like a real JPEG: uploads are checked by their first bytes.
+const img = (kb = 12) => `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(kb * 1024, 9)]).toString('base64')}`
 const offer = (agent, extra = {}) => agent.post('/api/services').send({
   title: 'Home cleaning', category: 'cleaning', description: 'Deep cleans, I bring the supplies.',
   pricing: 'paid', price: '15,000', arrangement: 'local', area: 'Yaba', availability: 'Mon–Sat, 9:00 AM – 6:00 PM',

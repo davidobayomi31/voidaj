@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { app, request, signUp } from './helpers.js'
 import q from '../server/db.js'
 
-const img = (kb = 20) => `data:image/jpeg;base64,${Buffer.alloc(kb * 1024, 7).toString('base64')}`
+// Starts like a real JPEG: uploads are checked by their first bytes.
+const img = (kb = 20) => `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(kb * 1024, 7)]).toString('base64')}`
 const send = (agent, extra = {}) => agent.post('/api/verification')
   .send({ docType: 'nin', legalName: 'Ada Lovelace', document: img(), selfie: img(), consent: true, ...extra })
 

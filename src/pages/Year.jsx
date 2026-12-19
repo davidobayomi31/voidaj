@@ -233,59 +233,78 @@ export default function Year() {
     } catch { /* closed the share sheet */ }
   }
 
+  const totalMembers = (everyone || []).reduce((n, c) => n + (Number(c.members) || 0), 0)
+  // Stats sit beside the globe on a wide screen, under it on a phone.
+  const stats = mode === 'me' && !empty && mine
+    ? [[myPlaces.length, myPlaces.length === 1 ? 'city' : 'cities'], [t.events || 0, 'events'], [t.communities || 0, 'communities'], [t.people || 0, 'new connections']]
+    : [[places.length, places.length === 1 ? 'city' : 'cities'], ...(totalMembers ? [[totalMembers, 'members']] : []), [explored.size, 'explored']]
+
   return (
     <div className="page yr-page">
-      <header className="yr-head">
-        <span className="yr-kicker">{mode === 'me' && !empty ? `Your ${year} on VOIDAJ` : 'VOIDAJ around the world'}</span>
-        <h1>{mode === 'me' && !empty ? `Where did VOIDAJ take you this year?` : 'Where is VOIDAJ?'}</h1>
-        <p>Drag and tap to explore.</p>
-        <span className="yr-count">{explored.size}/{places.length}</span>
-      </header>
+      <div className="yr-layout">
+        <aside className="yr-side">
+          <header className="yr-head">
+            <span className="yr-kicker">{mode === 'me' && !empty ? `Your ${year} on VOIDAJ` : 'VOIDAJ around the world'}</span>
+            <h1>{mode === 'me' && !empty ? 'Where did VOIDAJ take you this year?' : 'Where is VOIDAJ?'}</h1>
+            <p>Drag the globe, or tap a place. <span className="yr-count">{explored.size}/{places.length} explored</span></p>
+          </header>
 
-      {user && (
-        <div className="seg yr-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={mode === 'me'} className={mode === 'me' ? 'on' : ''} onClick={() => setMode('me')}>Your year</button>
-          <button type="button" role="tab" aria-selected={mode === 'all'} className={mode === 'all' ? 'on' : ''} onClick={() => setMode('all')}>Everyone</button>
-        </div>
-      )}
-
-      <Globe places={places} focus={focus} onPick={pick} explored={explored} />
-
-      {empty && <p className="yr-empty">Nothing on your globe for {year} yet. Join an event, a community or connect with someone, and their city lands here. Meanwhile, here’s where VOIDAJ is.</p>}
-
-      {focus ? (
-        <section className="yr-card" aria-live="polite">
-          <div className="yr-card-head">
-            {focus.photo && <img src={focus.photo} alt="" />}
-            <div>
-              <h2>{focus.name}{focus.home ? <span className="yr-home">Home</span> : null}</h2>
-              <p className="meta-dim">{summary(focus)}</p>
+          {user && (
+            <div className="seg yr-tabs" role="tablist">
+              <button type="button" role="tab" aria-selected={mode === 'me'} className={mode === 'me' ? 'on' : ''} onClick={() => setMode('me')}>Your year</button>
+              <button type="button" role="tab" aria-selected={mode === 'all'} className={mode === 'all' ? 'on' : ''} onClick={() => setMode('all')}>Everyone</button>
             </div>
-            <button type="button" className="yr-close" onClick={() => setFocus(null)} aria-label="Close"><Icon name="x" size={16} /></button>
-          </div>
-          {focus.items.length > 0 && (
-            <ul className="yr-items">{focus.items.slice(0, 8).map((i) => (
-              <li key={`${i.kind}-${i.id}`}><Link to={i.link}>
-                <span className="yr-item-face" style={{ background: i.color || '#1f2a44' }}>{i.photo ? <img src={i.photo} alt="" loading="lazy" /> : i.title.slice(0, 1)}</span>
-                <span><b>{i.title}</b><em>{KIND[i.kind]}</em></span>
-              </Link></li>
-            ))}</ul>
           )}
-          {!focus.items.length && <Link className="btn ghost small" to={`/explore?q=${encodeURIComponent(focus.name)}`}>Explore {focus.name}</Link>}
-        </section>
-      ) : mode === 'me' && !empty && mine ? (
-        <section className="yr-stats">
-          <div><b>{myPlaces.length}</b><span>{myPlaces.length === 1 ? 'city' : 'cities'}</span></div>
-          <div><b>{t.events || 0}</b><span>events</span></div>
-          <div><b>{t.communities || 0}</b><span>communities</span></div>
-          <div><b>{t.people || 0}</b><span>new connections</span></div>
-        </section>
-      ) : null}
 
-      <div className="yr-actions">
-        {user ? <button type="button" className="btn primary" onClick={share}><Icon name="share" size={15} /> {copied ? 'Link copied' : 'Share'}</button>
-          : <Link className="btn primary" to="/auth">Join VOIDAJ</Link>}
-        <Link className="btn ghost" to="/events">Find events</Link>
+          {empty && <p className="yr-empty">Nothing on your globe for {year} yet. Join an event, a community or connect with someone, and their city lands here. Meanwhile, here’s where VOIDAJ is.</p>}
+
+          <section className={`yr-stats n${stats.length}`}>
+            {stats.map(([n, label]) => <div key={label}><b>{n}</b><span>{label}</span></div>)}
+          </section>
+
+          {focus ? (
+            <section className="yr-card" aria-live="polite">
+              <div className="yr-card-head">
+                {focus.photo && <img src={focus.photo} alt="" />}
+                <div>
+                  <h2>{focus.name}{focus.home ? <span className="yr-home">Home</span> : null}</h2>
+                  <p className="meta-dim">{summary(focus)}</p>
+                </div>
+                <button type="button" className="yr-close" onClick={() => setFocus(null)} aria-label="Back to all places"><Icon name="x" size={16} /></button>
+              </div>
+              {focus.items.length > 0 && (
+                <ul className="yr-items">{focus.items.slice(0, 8).map((i) => (
+                  <li key={`${i.kind}-${i.id}`}><Link to={i.link}>
+                    <span className="yr-item-face" style={{ background: i.color || '#1f2a44' }}>{i.photo ? <img src={i.photo} alt="" loading="lazy" /> : i.title.slice(0, 1)}</span>
+                    <span><b>{i.title}</b><em>{KIND[i.kind]}</em></span>
+                  </Link></li>
+                ))}</ul>
+              )}
+              {!focus.items.length && <Link className="btn ghost small" to={`/explore?q=${encodeURIComponent(focus.name)}`}>Explore {focus.name}</Link>}
+            </section>
+          ) : places.length > 0 && (
+            <section className="yr-places" aria-label="Places">
+              <h2>{mode === 'me' && !empty ? 'Your places' : 'Cities on VOIDAJ'}</h2>
+              <ul>{places.slice(0, 8).map((p) => (
+                <li key={p.key}><button type="button" className={explored.has(p.key) ? 'seen' : ''} onClick={() => pick(p)}>
+                  <span className="yr-item-face" style={{ background: '#1d3f8f' }}>{p.photo ? <img src={p.photo} alt="" loading="lazy" /> : <Icon name="map-pin" size={15} />}</span>
+                  <span><b>{p.name}{p.home ? <span className="yr-home">Home</span> : null}</b><em>{summary(p)}</em></span>
+                  <Icon name="chevron-right" size={16} />
+                </button></li>
+              ))}</ul>
+            </section>
+          )}
+
+          <div className="yr-actions">
+            {user ? <button type="button" className="btn primary" onClick={share}><Icon name="share" size={15} /> {copied ? 'Link copied' : 'Share'}</button>
+              : <Link className="btn primary" to="/auth">Join VOIDAJ</Link>}
+            <Link className="btn ghost" to="/events">Find events</Link>
+          </div>
+        </aside>
+
+        <div className="yr-globe-col">
+          <Globe places={places} focus={focus} onPick={pick} explored={explored} />
+        </div>
       </div>
     </div>
   )
