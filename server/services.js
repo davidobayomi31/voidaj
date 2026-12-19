@@ -12,6 +12,7 @@
 //
 // Photos go to Supabase Storage when it's set up, or into Postgres when it
 // isn't, and are served from /api/service-photos/:id either way.
+import { notBySample } from './samples.js'
 import crypto from 'crypto'
 import q, { publicUser, getUserById, timeAgo } from './db.js'
 import { requireAuth } from './auth.js'
@@ -111,7 +112,7 @@ function readFields(b, { partial }) {
 
 export function serviceRoutes(app) {
   app.get('/api/services', async (req, res) => {
-    const where = ["kind = 'service'", "status = 'open'"]
+    const where = ["kind = 'service'", "status = 'open'", notBySample('poster_id')]
     const args = []
     if (req.query.category) { where.push('category = ?'); args.push(String(req.query.category).slice(0, 40)) }
     const term = String(req.query.q || '').trim().toLowerCase().slice(0, 60)

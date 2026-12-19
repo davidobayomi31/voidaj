@@ -106,7 +106,8 @@ const MOBILE = [
 // like this but not every one got it or how do people go back?"). It goes
 // to the page you came from, or to the place a page belongs to when you
 // arrived on it directly. Home is where you start, so it has none, and
-// Settings sections keep their own "‹ Settings".
+// Settings sections keep their own "‹ Settings". Chats has its own back arrow in
+// the thread (Nuel, Dec 19: "Two backs"), so it gets no second one.
 const PARENTS = [
   [/^\/event\/[^/]+\/manage/, (p) => p.replace(/\/manage$/, ''), 'Event'],
   [/^\/event\//, '/events', 'Events'],
@@ -119,7 +120,7 @@ function BackBar() {
   const location = useLocation()
   const navigate = useNavigate()
   const path = location.pathname
-  if (IMMERSIVE.includes(path) || path === '/home' || path === '/' || /^\/settings\/.+/.test(path)) return null
+  if (IMMERSIVE.includes(path) || path === '/home' || path === '/' || path === '/chats' || /^\/settings\/.+/.test(path)) return null
   const [, parent, label] = PARENTS.find(([re]) => re.test(path)) || [null, '/home', 'Back']
   const canGoBack = (window.history.state?.idx ?? 0) > 0
   const back = () => (canGoBack ? navigate(-1) : navigate((typeof parent === 'function' ? parent(path) : parent) || '/home'))
@@ -273,17 +274,16 @@ function ProfileMenu({ inSide = false, inBar = false }) {
     return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); document.body.classList.remove('sheet-open') }
   }, [open, inBar])
 
-  // Your own things, as tiles on a phone and a list on a computer.
+  // Your own things, as tiles on a phone and a list on a computer. Stash,
+  // Activity, Badges and VOIDAJ ID are on your profile already, so they are
+  // not here too (Nuel, Dec 19: "Cuz they are here already", "Try to avoid
+  // double placements").
   const mine = [
     { to: '/profile/me', icon: 'user', label: 'My Profile', short: 'Profile' },
-    { to: '/id', icon: 'badge-check', label: 'VOIDAJ ID', short: 'VOIDAJ ID' },
     { to: '/communities?tab=mine', icon: 'community', label: 'My Communities', short: 'Communities' },
     { to: '/jobs?view=mine', icon: 'briefcase', label: 'My Jobs', short: 'Jobs' },
     { to: '/businesses?view=mine', icon: 'store', label: 'My Businesses', short: 'Businesses' },
     { to: '/services?view=mine', icon: 'hand-coins', label: 'My Services', short: 'Services' },
-    { to: '/saved', icon: 'bookmark', label: 'My Stash', short: 'Stash' },
-    { to: '/activity', icon: 'clock', label: 'My Activity', short: 'Activity' },
-    { to: '/badges', icon: 'award', label: 'My Badges', short: 'Badges' },
     { to: '/notifications', icon: 'bell', label: 'Notifications', short: 'Alerts', badge: attention },
   ]
   const extra = [

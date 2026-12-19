@@ -3,7 +3,7 @@
 import { useParams, Link, Navigate, useSearchParams, useNavigate } from 'react-router-dom'
 import { askConfirm } from '../components/ConfirmHost.jsx'
 import { ModerationPanel } from './Moderation.jsx'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { USERS, EVENTS, CHARTER } from '../data/seed.js'
 import { useSeo, isSampleId } from '../seo.js'
 import { useCommunities, findCommunity, setCommunityCover, refreshCommunities } from '../communities.js'
@@ -28,6 +28,17 @@ export default function Community() {
   useEffect(() => setTabState(tabFromUrl()), [params]) // eslint-disable-line
   // Keep the open tab in the URL so Manage (and the rest) can be linked to.
   const setTab = (t) => setParams(t === 'discussions' ? {} : { tab: t }, { replace: true })
+  // The open tab slides into view in the sideways tab row, so it is never
+  // cut off at the edge (Nuel's video, Dec 19). Sideways only: scrolling
+  // the row up or down is what made the tabs vanish.
+  const tabsRef = useRef(null)
+  useEffect(() => {
+    const row = tabsRef.current
+    const on = row?.querySelector('[aria-selected="true"]')
+    if (!row || !on) return
+    const left = row.scrollLeft + on.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - on.offsetWidth) / 2
+    row.scrollTo({ left: Math.max(0, left), behavior: 'smooth' })
+  }, [tab])
   const [posts, setPosts] = useState([])
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
@@ -126,7 +137,7 @@ export default function Community() {
 
       <div className={`community-body ${tab === 'manage' ? 'managing' : ''}`}>
         <div className="community-main">
-          <div className="tabs" role="tablist">
+          <div className="tabs" role="tablist" ref={tabsRef}>
             {['discussions', 'chat', 'events', 'live', 'members', ...(isMod ? ['manage'] : [])].map((t) => (
               <button
                 key={t} role="tab" aria-selected={tab === t}

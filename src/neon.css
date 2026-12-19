@@ -360,7 +360,7 @@ body { background: var(--bg); color: var(--text); }
 .home3 .home-top { order: 0; }
 
 .stories { margin: 0 -16px; }
-.stories-track { display: flex; gap: 14px; overflow-x: auto; padding: 4px 16px 6px; scrollbar-width: none; scroll-snap-type: x proximity; }
+.stories-track { display: flex; gap: 14px; overflow-x: auto; overflow-y: hidden; padding: 4px 16px 6px; scrollbar-width: none; scroll-snap-type: x proximity; }
 .stories-track::-webkit-scrollbar { display: none; }
 .story { flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 70px; padding: 0; border: 0; background: none; color: var(--text); cursor: pointer; scroll-snap-align: start; }
 .story-ring {
@@ -453,8 +453,6 @@ body { background: var(--bg); color: var(--text); }
 .fp-text { color: var(--text); display: flex; flex-direction: column; gap: 4px; }
 .fp-text strong { font-size: 16.5px; }
 .fp-text p { margin: 0; font-size: 15px; line-height: 1.5; white-space: pre-line; }
-.feed-post .media-view { margin: 0 -14px; }
-.feed-post .media-photo img { max-height: 520px; width: 100%; object-fit: cover; }
 .fp-actions { display: flex; align-items: center; gap: 4px; padding-top: 4px; border-top: 1px solid var(--border-soft); }
 .fp-act { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: var(--text-dim); font-weight: 600; font-size: 13.5px; cursor: pointer; }
 .fp-act:hover { background: var(--surface-2); color: var(--text); }
@@ -559,7 +557,7 @@ a.pf2-idcard:hover { box-shadow: var(--glow-strong); }
 .idm-qr { flex-shrink: 0; width: 76px; height: 76px; padding: 6px; border-radius: 12px; background: #fff; }
 .idm-qr svg { width: 100%; height: 100%; display: block; }
 
-.pf2-tabs { position: sticky; top: var(--topbar-h, 0px); z-index: 4; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; padding: 6px; border-radius: 16px; background: var(--glass); border: 1px solid var(--border-soft); backdrop-filter: blur(12px); }
+.pf2-tabs { position: sticky; top: var(--topbar-h, 0px); z-index: 4; display: flex; gap: 2px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 6px; border-radius: 16px; background: var(--glass); border: 1px solid var(--border-soft); backdrop-filter: blur(12px); }
 .pf2-tabs button { flex: 1 0 auto; height: 36px; padding: 0 14px; border: 0; border-radius: 11px; background: none; color: var(--text-dim); font-weight: 700; font-size: 13.5px; cursor: pointer; }
 .pf2-tabs button.on { background: var(--grad-btn); color: #fff; box-shadow: 0 6px 14px -8px rgba(99, 102, 241, 0.9); }
 .pf-facts-head { display: flex; align-items: center; justify-content: space-between; }
@@ -635,7 +633,7 @@ a.pf2-idcard:hover { box-shadow: var(--glow-strong); }
 /* ══ My City ═════════════════════════════════════════════════════════ */
 .city2 { display: flex; flex-direction: column; gap: 16px; }
 .city2-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
-.chip-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.chip-row { display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding-bottom: 2px; }
 .chip-row button { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-weight: 700; font-size: 13.5px; cursor: pointer; }
 .chip-row button.on { background: var(--grad-btn); border-color: transparent; color: #fff; box-shadow: 0 6px 16px -8px rgba(99, 102, 241, 0.9); }
 .chip-row .soon-badge { height: 17px; padding: 0 6px; font-size: 9.5px; }
@@ -696,7 +694,7 @@ a.pf2-idcard:hover { box-shadow: var(--glow-strong); }
 
 /* ══ Explore ═════════════════════════════════════════════════════════ */
 .explore2 { display: flex; flex-direction: column; gap: 14px; }
-.explore2 .filter-row { display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.explore2 .filter-row { display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .explore2 .filter-row button { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-weight: 700; font-size: 13px; }
 .explore2 .filter-row button.on { background: var(--grad-btn); color: #fff; border-color: transparent; }
 .row-head h2 { display: inline-flex; align-items: center; gap: 6px; }
@@ -777,7 +775,7 @@ a.pf2-idcard:hover { box-shadow: var(--glow-strong); }
 .job-sheet { max-height: 88dvh; overflow-y: auto; }
 
 /* ══ Chat ════════════════════════════════════════════════════════════ */
-.dm-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 0 16px 10px; }
+.dm-chips { display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 0 16px 10px; }
 /* Computers: the chips wrap onto a second line instead of running under
    the open chat (Nuel, Oct 29: "something wrong here?"). Phones keep one
    swipeable row that fades at the edge so it's clear there's more. */
@@ -943,7 +941,7 @@ a.ad-card, a.phone-ad { color: var(--text); text-decoration: none; }
    rails into a grid, so the cards must fill their cells rather than keep
    their phone width (Oct 28: "empty and all spaced out"). */
 @media (min-width: 900px) {
-  .rail.xp-rail { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: 16px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 6px; }
+  .rail.xp-rail { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: 16px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; padding-bottom: 6px; }
   .rail.xp-rail > :nth-child(n + 9) { display: flex; }
   .rail.xp-rail { scroll-snap-type: none; scroll-padding-inline: 0; }
   .rail.xp-rail > .xp-card { width: auto; }

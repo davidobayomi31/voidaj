@@ -6,6 +6,7 @@
 // communities, city (unless their location is hidden) and, for jobs, the
 // kinds of work you said you do. Each suggestion carries a plain reason, so
 // it never feels like a black box ("You both like music and photography").
+import { realUser, realCommunity, notBySample } from './samples.js'
 import q, { publicUser, serializeCommunity, serializeEvent, serializeJob, parseJson } from './db.js'
 import { requireAuth } from './auth.js'
 import * as guard from './guard.js'
@@ -22,7 +23,7 @@ export async function matchPeople(me, { limit = 24 } = {}) {
   const [blocked, following, rows, memberships] = await Promise.all([
     guard.blockedIds(me.id),
     q.all('SELECT followee_id FROM follows WHERE follower_id = ?', me.id),
-    q.all('SELECT * FROM users WHERE deleted_at IS NULL AND id <> ? ORDER BY last_seen_at DESC NULLS LAST LIMIT 600', me.id),
+    q.all(`SELECT * FROM users u WHERE deleted_at IS NULL AND id <> ? AND ${realUser('u')} ORDER BY last_seen_at DESC NULLS LAST LIMIT 600`, me.id),
     q.all('SELECT user_id, community_id FROM memberships'),
   ])
   const skip = new Set([...blocked, ...following.map((r) => r.followee_id)])
@@ -64,9 +65,9 @@ export function suggestionRoutes(app) {
     const [people, joined, comms, evs, jobs] = await Promise.all([
       matchPeople(me, { limit: 6 }),
       q.all('SELECT community_id FROM memberships WHERE user_id = ?', me.id),
-      q.all('SELECT * FROM communities WHERE expires_at IS NULL OR expires_at > ?', now),
+      q.all(`SELECT * FROM communities c WHERE (c.expires_at IS NULL OR c.expires_at > ?) AND ${realCommunity('c')}`, now),
       q.all('SELECT * FROM events WHERE (expires_at IS NULL OR expires_at > ?) ORDER BY date LIMIT 200', now),
-      q.all("SELECT * FROM jobs WHERE status = 'open' AND poster_id <> ? ORDER BY created_at DESC LIMIT 200", me.id),
+      q.all(`SELECT * FROM jobs WHERE status = 'open' AND poster_id <> ? AND ${notBySample('poster_id')} ORDER BY created_at DESC LIMIT 200`, me.id),
     ])
     const inCommunity = new Set(joined.map((r) => r.community_id))
     const today = new Date().toISOString().slice(0, 10)

@@ -50,6 +50,10 @@ export default defineConfig({
             // Hundreds of sign-ups come from one address; test/security.test.js
             // switches the limits back on for itself.
             RATE_LIMITS: 'off',
+            // Many tests are written against the sample people and communities,
+            // which the live site hides (server/samples.js). test/samples.test.js
+            // switches them off for itself.
+            SHOW_SAMPLES: 'on',
             RESEND_API_KEY: '',
             // A real Paystack key in .env would switch payments on everywhere;
             // test/payments.test.js sets its own fake one.
@@ -67,6 +71,8 @@ export default defineConfig({
           environment: 'jsdom',
           include: ['src/**/*.test.{js,jsx}'],
           setupFiles: ['src/test/setup.js'],
+          // The app's built-in sample lists (src/data/seed.js) stay on in tests.
+          env: { VITE_SHOW_SAMPLES: 'on' },
         },
       },
     ],

@@ -3,7 +3,7 @@
 // demo communities, events, posts and people), so Google stops listing those
 // as if they were real (Nuel, Nov 26: "Why are these in google search").
 import { useEffect } from 'react'
-import { USERS, COMMUNITIES, EVENTS, POSTS, OPPORTUNITIES } from './data/seed.js'
+import { SAMPLE_USERS as USERS, SAMPLE_COMMUNITIES as COMMUNITIES, SAMPLE_EVENTS as EVENTS, SAMPLE_POSTS as POSTS, SAMPLE_OPPORTUNITIES as OPPORTUNITIES } from './data/seed.js'
 
 const SITE = 'VOIDAJ'
 const DEFAULT_TITLE = 'VOIDAJ — People, Communities & Opportunities'

@@ -165,7 +165,6 @@
   -webkit-backdrop-filter: none; backdrop-filter: none; padding: 14px 8px 6px; transition: background 0.15s;
 }
 .feed-post:hover { background: var(--rd-hover); }
-.feed-post .media-view { margin: 0; border-radius: 16px; overflow: hidden; }
 .fp-actions { border-top: 0; gap: 8px; padding-top: 2px; }
 .fp-act { height: 34px; padding: 0 14px; border-radius: 999px; background: var(--gl-fill); border: 1px solid var(--gl-rim); box-shadow: var(--gl-spec); color: var(--text); font-weight: 600; font-size: 13px; }
 .fp-act:hover { background: var(--rd-hover); }

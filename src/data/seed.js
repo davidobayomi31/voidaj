@@ -34,7 +34,7 @@ export const TAGS = {
 }
 
 // ── People ───────────────────────────────────────────────────────────
-export const USERS = [
+export const SAMPLE_USERS = [
   {
     id: 'u-adaeze', name: 'Adaeze Okafor', handle: '@adaeze',
     title: 'Founder, Kola Foods', city: 'Lagos', area: 'Lekki',
@@ -185,7 +185,7 @@ export const DEFAULT_PROFILE = {
 }
 
 // ── Communities ──────────────────────────────────────────────────────
-export const COMMUNITIES = [
+export const SAMPLE_COMMUNITIES = [
   {
     id: 'lagos-entrepreneurs', cover: '/images/communities/lagos-entrepreneurs.jpg', name: 'Lagos Entrepreneurs', scope: 'local', city: 'Lagos',
     tagline: 'Builders of the city’s next businesses',
@@ -281,9 +281,8 @@ export const COMMUNITIES = [
 // ── Events (dates relative to demo today: 2026-07-17) ────────────────
 // The demo city calendar. It stays on every page (Events, Home, My City,
 // Explore, communities), even after its dates pass, until David says to
-// remove it: then set SHOW_DEMO_EVENTS to false.
-export const SHOW_DEMO_EVENTS = true
-const DEMO_EVENTS = [
+// remove it. Hidden with the rest of the sample content (SHOW_SAMPLES below).
+export const SAMPLE_EVENTS = [
   {
     id: 'ev-pitch-night', cover: '/images/events/ev-pitch-night.jpg', communityId: 'lagos-entrepreneurs',
     title: 'First-Cheque Pitch Night', date: '2026-07-21', time: '6:00 PM',
@@ -341,10 +340,9 @@ const DEMO_EVENTS = [
     tags: ['farming', 'agriculture', 'sustainability', 'startups'], attending: 63, host: 'u-chidi',
   },
 ]
-export const EVENTS = SHOW_DEMO_EVENTS ? DEMO_EVENTS : []
 
 // ── Discussion posts per community ───────────────────────────────────
-export const POSTS = [
+export const SAMPLE_POSTS = [
   {
     id: 'p1', communityId: 'lagos-entrepreneurs', authorId: 'u-adaeze', ago: '2h',
     title: 'How I got Kola Foods into 12 supermarkets (long post, real numbers)',
@@ -438,7 +436,7 @@ export const POSTS = [
 ]
 
 // ── Opportunities ────────────────────────────────────────────────────
-export const OPPORTUNITIES = [
+export const SAMPLE_OPPORTUNITIES = [
   {
     id: 'op1', type: 'Job', title: 'Junior Frontend Developer (Hybrid, Yaba)',
     org: 'PayQick', tags: ['coding', 'web-development', 'tech'],
@@ -547,3 +545,22 @@ export const CITY_LINES = {
 
 export const PURPOSE =
   'Voidaj exists to connect people, empower communities, and unlock opportunities by creating a trusted digital environment where individuals can discover their place, share their value, and build meaningful connections that improve lives.'
+
+// ── Sample content on or off ─────────────────────────────────────────
+// The people, communities, events, posts and opportunities above are sample
+// content. They are hidden on the live site (David, Dec 19: "stop showing
+// demo data instead of delete"), so the lists the app uses are empty unless
+// VITE_SHOW_SAMPLES=on (or SHOW_SAMPLES=on for the server and its tests).
+// The server's copy of this switch is server/samples.js. The SAMPLE_ lists
+// themselves are still exported, for seeding a fresh database and for
+// marking sample pages "noindex" (seo.js).
+export const SHOW_SAMPLES = (() => {
+  try { if (import.meta.env?.VITE_SHOW_SAMPLES === 'on') return true } catch { /* not built by Vite */ }
+  return typeof process !== 'undefined' && process.env?.SHOW_SAMPLES === 'on'
+})()
+export const SHOW_DEMO_EVENTS = SHOW_SAMPLES
+export const USERS = SHOW_SAMPLES ? SAMPLE_USERS : []
+export const COMMUNITIES = SHOW_SAMPLES ? SAMPLE_COMMUNITIES : []
+export const EVENTS = SHOW_SAMPLES ? SAMPLE_EVENTS : []
+export const POSTS = SHOW_SAMPLES ? SAMPLE_POSTS : []
+export const OPPORTUNITIES = SHOW_SAMPLES ? SAMPLE_OPPORTUNITIES : []

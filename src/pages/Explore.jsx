@@ -28,6 +28,17 @@ const KINDS = [
   { id: 'places', label: 'Places', icon: 'map-pin' },
 ]
 
+// The shortcut under "Explore" follows the tab you are on (Nuel, Dec 19: on
+// Events it should say "Explore events", and so on). Tabs without a page of
+// their own (People, Posts, Places) have none.
+const SHORTCUTS = {
+  all: { to: '/businesses', label: 'Explore businesses', icon: 'store' },
+  businesses: { to: '/businesses', label: 'Explore businesses', icon: 'store' },
+  events: { to: '/events', label: 'Explore events', icon: 'calendar' },
+  jobs: { to: '/jobs', label: 'Explore jobs & services', icon: 'wrench' },
+  communities: { to: '/communities', label: 'Explore communities', icon: 'community' },
+}
+
 const firstPhoto = (p) => p.media?.find((m) => m.kind === 'image')?.src
 
 // A photo card with a title and a line under it — the mockup's tiles.
@@ -254,7 +265,11 @@ export default function Explore() {
       <header className="page-head">
         <h1>Explore</h1>
         <p className="meta-dim">People, places, events, jobs and more.</p>
-        <Link to="/businesses" className="btn ghost small xp-biz-link xp-biz-phone"><Icon name="store" size={14} /> Explore businesses</Link>
+        {SHORTCUTS[kind] && (
+          <Link to={SHORTCUTS[kind].to} className="btn ghost small xp-biz-link xp-biz-phone">
+            <Icon name={SHORTCUTS[kind].icon} size={14} /> {SHORTCUTS[kind].label}
+          </Link>
+        )}
       </header>
 
       <div className="explore-search">

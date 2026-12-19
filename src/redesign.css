@@ -95,7 +95,7 @@
 
 /* Rows you swipe through on phones. */
 .rail {
-  display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory;
+  display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory;
   margin: 0 -16px; padding: 2px 16px 6px; scrollbar-width: none;
 }
 .rail::-webkit-scrollbar { display: none; }
@@ -167,7 +167,7 @@
   display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px; border-radius: var(--radius-pill);
   background: var(--green-soft); color: var(--green); font-size: 13px; font-weight: 700; white-space: nowrap;
 }
-.chip-row { display: flex; gap: 8px; overflow-x: auto; margin: 16px -16px 0; padding: 0 16px 4px; scrollbar-width: none; }
+.chip-row { display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden; margin: 16px -16px 0; padding: 0 16px 4px; scrollbar-width: none; }
 .chip-row::-webkit-scrollbar { display: none; }
 .chip-row button {
   display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
@@ -275,7 +275,7 @@
 .admin-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin: 22px 0 12px; }
 .admin-tools .search-pill { flex: 1; min-width: 240px; max-width: 460px; height: 42px; }
 .admin-check { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; }
-.admin-table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; }
+.admin-table-wrap { overflow-x: auto; overflow-y: hidden; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; }
 .admin-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .admin-table th { position: sticky; top: 0; background: var(--surface-2); text-align: left; white-space: nowrap; }
 .admin-table th button { display: inline-flex; align-items: center; gap: 4px; padding: 10px 12px; border: 0; background: none; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-dim); }
@@ -355,7 +355,7 @@
 .pf-badge.tone-ink { background: var(--surface-2); color: var(--ink); }
 
 .pf .profile-voice-tabs { margin-top: 16px; }
-.pf-tabs { display: flex; gap: 4px; margin-top: 18px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+.pf-tabs { display: flex; gap: 4px; margin-top: 18px; border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .pf-tabs::-webkit-scrollbar { display: none; }
 .pf-tabs button {
   flex-shrink: 0; padding: 12px 16px; border: 0; background: none; font-size: 14.5px; font-weight: 700; color: var(--text-dim);

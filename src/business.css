@@ -48,7 +48,7 @@
 .lst-price.big { font-size: 22px; }
 .lst-area { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-dim); }
 .promoted-row { margin: 0; }
-.lst-strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(180px, 210px); gap: 12px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.lst-strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(180px, 210px); gap: 12px; overflow-x: auto; overflow-y: hidden; padding-bottom: 4px; scrollbar-width: none; }
 .lst-strip::-webkit-scrollbar { display: none; }
 
 /* Explore Businesses */

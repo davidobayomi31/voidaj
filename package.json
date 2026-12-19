@@ -18,7 +18,9 @@
     "test:api": "vitest run --project api",
     "smoke:prod": "node scripts/smoke-prod.mjs",
     "test:web": "vitest run --project web",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "test:feed": "node scripts/feed-check.mjs",
+    "prerelease": "npm test && npm run test:feed && npm run build"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.115.0",
@@ -45,6 +47,7 @@
     "@vitest/coverage-v8": "^3.2.7",
     "concurrently": "^10.0.3",
     "jsdom": "^25.0.1",
+    "puppeteer-core": "^26.3.0",
     "supertest": "^7.3.2",
     "vite": "^5.4.0",
     "vitest": "^3.2.7"
