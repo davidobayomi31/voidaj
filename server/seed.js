@@ -5,7 +5,8 @@
 import crypto from 'crypto'
 import bcrypt from 'bcryptjs'
 import q, { transaction } from './db.js'
-import { COMMUNITIES, USERS, POSTS } from '../src/data/seed.js'
+import { samplesShown } from './samples.js'
+import { SAMPLE_COMMUNITIES as COMMUNITIES, SAMPLE_USERS as USERS, SAMPLE_POSTS as POSTS } from '../src/data/seed.js'
 
 const uid = (p) => `${p}-${crypto.randomUUID().slice(0, 8)}`
 const now = Date.now()
@@ -371,7 +372,8 @@ const DEMO_STATUSES = [
   ['u-halima', '/images/communities/balogun-market-hub.jpg', '', ''],
 ]
 export async function keepDemoStatuses() {
-  if (!SHOW_DEMO_STATUSES) return
+  // Off while sample content is hidden (server/samples.js).
+  if (!SHOW_DEMO_STATUSES || !samplesShown()) return
   const t = Date.now()
   const live = new Set((await q.all('SELECT DISTINCT user_id FROM statuses WHERE expires_at > ?', t)).map((r) => r.user_id))
   for (const [i, [user, image, text, bg]] of DEMO_STATUSES.entries()) {

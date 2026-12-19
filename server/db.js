@@ -10,6 +10,7 @@ import crypto from 'crypto'
 import { featuresFor } from './countries.js'
 import { SUPABASE_ROOT_CA } from './supabase-ca.js'
 import { VERIFICATION_IS_REAL } from './verification.js'
+import { samplesShown, realUser } from './samples.js'
 
 // pg hands back BIGINT and NUMERIC as strings, to protect values too large
 // for a JS number. Here they are only millisecond timestamps, counts and a
@@ -1650,12 +1651,16 @@ export async function threadForPost(postId, viewerId) {
 }
 
 export async function serializeCommunity(row, viewerId) {
-  const [membership, agg, liveRow, mine, requested] = await Promise.all([
+  const [membership, agg, liveRow, realMembers, mine, requested] = await Promise.all([
     viewerId
       ? q.get('SELECT role FROM memberships WHERE user_id = ? AND community_id = ?', viewerId, row.id)
       : Promise.resolve(null),
     q.get('SELECT COUNT(*) AS n, COALESCE(AVG(stars),0) AS avg FROM ratings WHERE community_id = ?', row.id),
     q.get('SELECT COUNT(*) AS n FROM live_streams WHERE community_id = ? AND ended_at IS NULL', row.id),
+    // With sample content hidden, the member count is real members only:
+    // the stored count includes the sample accounts and made-up numbers.
+    samplesShown() ? Promise.resolve(null)
+      : q.get(`SELECT COUNT(*) AS n FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.community_id = ? AND ${realUser('u')} AND u.deleted_at IS NULL`, row.id),
     viewerId
       ? q.get('SELECT stars, review FROM ratings WHERE user_id = ? AND community_id = ?', viewerId, row.id)
       : Promise.resolve(null),
@@ -1667,7 +1672,7 @@ export async function serializeCommunity(row, viewerId) {
     expiresAt: row.expires_at == null ? null : Number(row.expires_at), ended: row.expires_at != null && Number(row.expires_at) <= Date.now(),
     id: row.id, name: row.name, tagline: row.tagline, description: row.description,
     scope: row.scope, city: row.city, accent: row.accent, icon: row.icon, cover: row.cover || '',
-    tags: json(row.tags), rules: json(row.rules), modRules: json(row.mod_rules), memberCount: row.member_count, userMade: !!row.created_by,
+    tags: json(row.tags), rules: json(row.rules), modRules: json(row.mod_rules), memberCount: realMembers ? Number(realMembers.n) : row.member_count, userMade: !!row.created_by,
     category: row.category || null, country: row.country || 'NG',
     createdBy: row.created_by ?? null,
     trending: !!row.trending,

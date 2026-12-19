@@ -12,6 +12,7 @@ import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
 import { compressPhoto } from './Media.jsx'
 import { ADS_CLICKABLE } from '../features.js'
+import { SHOW_SAMPLES } from '../data/seed.js'
 
 const ACCENTS = ['#C0342A', '#1F5FA8', '#1B7F3B', '#6B3FA0', '#B45309', '#0F6E6E']
 
@@ -220,11 +221,14 @@ function AdvertiseForm({ onClose }) {
   )
 }
 
-// Real ads first; the examples only fill the panel when there are none.
+// Real ads only. The example ads are sample content, hidden with the rest
+// (src/data/seed.js SHOW_SAMPLES); with none, the panel just invites
+// businesses to advertise.
+const EXAMPLES = SHOW_SAMPLES ? FALLBACK_ADS : []
 const useRailAds = () => {
   const [ads, setAds] = useState([])
   useEffect(() => {
-    api.listAds().then((a) => setAds(a.length ? a : FALLBACK_ADS)).catch(() => setAds(FALLBACK_ADS))
+    api.listAds().then((a) => setAds(a.length ? a : EXAMPLES)).catch(() => setAds(EXAMPLES))
   }, [])
   return ads
 }
@@ -268,7 +272,13 @@ export function AdsRail() {
   // what's being read; they come back at the top of the page (David, Dec 19).
   useEffect(() => {
     if (hidden || closed) return
-    const onScroll = () => document.body.classList.toggle('ads-scrolled', window.scrollY > 60)
+    // Hide past 60px, bring back under 20px, so widening the page into the
+    // freed space can't make it flicker at the edge.
+    const onScroll = () => {
+      const on = document.body.classList.contains('ads-scrolled')
+      if (!on && window.scrollY > 60) document.body.classList.add('ads-scrolled')
+      else if (on && window.scrollY < 20) document.body.classList.remove('ads-scrolled')
+    }
     onScroll()
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => { window.removeEventListener('scroll', onScroll); document.body.classList.remove('ads-scrolled') }
@@ -311,26 +321,43 @@ export function HomeAds({ max = 4 }) {
   const all = useRailAds()
   const [i, setI] = useState(0)
   const [showForm, setShowForm] = useState(false)
+  const [open, setOpen] = useState(null)
   useEffect(() => {
     if (all.length <= max) return
     const t = setInterval(() => setI((n) => (n + 1) % all.length), 5000)
     return () => clearInterval(t)
   }, [all.length, max])
+  const advertise = () => { setOpen(null); if (user) setShowForm(true); else navigate('/auth') }
   return (
-    // Nuel, Nov 28: "We need to make this stand out a bit, either by colour
-    // or a different design." A warm panel of its own, set apart from the
-    // blue of the rest of Home.
-    <div className="partners-panel ads-standout" aria-label="Adverts">
+    // Nuel, Nov 28: "We need to make this stand out a bit." Dec 19: "I'm
+    // having design issues with this", so on phones each advert is a slim
+    // bar edge to edge (name and line); tapping one opens the whole ad.
+    <div className="partners-panel ads-standout ads-bars" aria-label="Adverts">
       <div className="ads-standout-head">
         <span className="ads-standout-tag"><Icon name="tag" size={12} /> Adverts</span>
-        <span className="ads-standout-sub">Local businesses near you</span>
+        <button type="button" className="ads-bars-add" onClick={advertise}><Icon name="plus" size={12} /> Advertise</button>
       </div>
-      <div className="partners-list">
-        {windowOf(all, i, max).map((ad, n) => <AdCard key={ad.id} ad={ad} active={n === 0} onExample={() => (user ? setShowForm(true) : navigate('/auth'))} />)}
+      {all.length === 0 && <button type="button" className="ad-bar ad-bar-empty" onClick={advertise}><Icon name="store" size={18} /><span className="ad-bar-text"><strong>Your business here</strong><span>Reach people near you. Tap to advertise.</span></span><Icon name="chevron-right" size={16} /></button>}
+      <div className="ads-bars-list">
+        {windowOf(all, i, max).map((ad) => (
+          <button key={ad.id} type="button" className="ad-bar" style={{ '--accent': ad.accent }} onClick={() => setOpen(ad)} aria-label={`Advert: ${ad.businessName}. Tap to see the full advert`}>
+            <AdMark ad={ad} size={34} />
+            <span className="ad-bar-text">
+              <strong>{ad.businessName}</strong>
+              <span>{ad.tagline}</span>
+            </span>
+            <Icon name="chevron-right" size={16} />
+          </button>
+        ))}
       </div>
-      <button type="button" className="btn small ads-standout-cta" onClick={() => (user ? setShowForm(true) : navigate('/auth'))}>
-        <Icon name="plus" size={13} /> Advertise your business
-      </button>
+      {open && (
+        <div className="modal-backdrop" onClick={() => setOpen(null)}>
+          <div className="ad-full" onClick={(e) => e.stopPropagation()}>
+            <button type="button" className="ads-close ad-full-x" onClick={() => setOpen(null)} aria-label="Close advert"><Icon name="x" size={16} /></button>
+            <AdCard ad={open} active onExample={advertise} />
+          </div>
+        </div>
+      )}
       {showForm && <AdvertiseForm onClose={() => setShowForm(false)} />}
     </div>
   )
@@ -342,10 +369,10 @@ export function HomeAds({ max = 4 }) {
 // labelled.
 let adsCache = null
 export function useAds() {
-  const [ads, setAds] = useState(adsCache || FALLBACK_ADS)
+  const [ads, setAds] = useState(adsCache || EXAMPLES)
   useEffect(() => {
     if (adsCache) return
-    api.listAds().then((a) => { adsCache = a.length ? a : FALLBACK_ADS; setAds(adsCache) }).catch(() => {})
+    api.listAds().then((a) => { adsCache = a.length ? a : EXAMPLES; setAds(adsCache) }).catch(() => {})
   }, [])
   return ads
 }

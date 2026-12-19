@@ -7,6 +7,7 @@
 // app always works out of the box.
 import Anthropic from '@anthropic-ai/sdk'
 import q, { selfUser, publicUser, serializeCommunity, serializePost, getUserById } from './db.js'
+import { samplesShown, realCommunity, notBySample } from './samples.js'
 import { extractTags, tagLabel } from '../src/ai.js'
 
 const MODEL = process.env.COMPANION_MODEL || 'claude-sonnet-5'
@@ -31,14 +32,14 @@ Respond with ONLY a JSON object, no prose around it, in this exact shape:
 Any array may be empty. If nothing fits, return empty arrays and a helpful message inviting them to tell you more.`
 
 async function buildCatalog(viewerId) {
-  const communities = (await q.all('SELECT * FROM communities')).map((c) => ({
+  const communities = (await q.all(`SELECT * FROM communities c WHERE ${realCommunity('c')}`)).map((c) => ({
     id: c.id, name: c.name, scope: c.scope, city: c.city, tagline: c.tagline,
     tags: JSON.parse(c.tags),
   }))
-  const people = (await q.all('SELECT * FROM users WHERE is_seed = 1'))
+  const people = (await (samplesShown() ? q.all('SELECT * FROM users WHERE is_seed = 1') : []))
     .filter((u) => u.id !== viewerId)
     .map((u) => ({ id: u.id, name: u.name, title: u.title, area: u.area, interests: JSON.parse(u.interests) }))
-  const posts = (await q.all('SELECT * FROM posts WHERE hidden = 0 ORDER BY created_at DESC LIMIT 20'))
+  const posts = (await q.all(`SELECT * FROM posts WHERE hidden = 0 AND ${notBySample('author_id')} ORDER BY created_at DESC LIMIT 20`))
     .map((p) => ({ id: p.id, communityId: p.community_id, title: p.title, snippet: p.body.slice(0, 120) }))
   return { communities, people, posts }
 }
@@ -90,18 +91,18 @@ async function ruleFallback(message, self, viewerId) {
 
   const becauseOf = (shared) => `Matches your interest in ${shared.map(tagLabel).join(', ')}`
 
-  const commRows = (await q.all('SELECT * FROM communities'))
+  const commRows = (await q.all(`SELECT * FROM communities c WHERE ${realCommunity('c')}`))
     .filter((c) => !self.communities.includes(c.id))
   const communities = await Promise.all(rank(commRows, (c) => JSON.parse(c.tags))
     .map(async ({ r, shared }) => ({ item: await serializeCommunity(r, viewerId), because: becauseOf(shared) })))
 
-  const peopleRows = (await q.all('SELECT * FROM users WHERE is_seed = 1'))
+  const peopleRows = (await (samplesShown() ? q.all('SELECT * FROM users WHERE is_seed = 1') : []))
     .filter((u) => u.id !== viewerId && !self.connections.includes(u.id))
   const people = rank(peopleRows, (u) => JSON.parse(u.interests))
     .map(({ r, shared }) => ({ item: publicUser(r), because: becauseOf(shared) }))
 
   const commTags = Object.fromEntries(commRows.map((c) => [c.id, JSON.parse(c.tags)]))
-  const postRows = await q.all('SELECT * FROM posts WHERE hidden = 0')
+  const postRows = await q.all(`SELECT * FROM posts WHERE hidden = 0 AND ${notBySample('author_id')}`)
   const posts = await Promise.all(rank(postRows, (p) => commTags[p.community_id] || [])
     .map(async ({ r, shared }) => ({ item: await serializePost(r, viewerId), because: becauseOf(shared) })))
 

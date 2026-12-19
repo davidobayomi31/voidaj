@@ -12,6 +12,7 @@
 //
 // Payments aren't live, so promotions run free while VOIDAJ is in beta,
 // and the app says so. Verification is a flag set by an admin for now.
+import { notBySample } from './samples.js'
 import crypto from 'crypto'
 import q, { publicUser, getUserById } from './db.js'
 import { requireAuth } from './auth.js'
@@ -188,7 +189,8 @@ export function businessRoutes(app) {
     if (CATEGORY_IDS.includes(category)) { where.push('category = ?'); args.push(category) }
     if (city) { where.push('LOWER(city) = LOWER(?)'); args.push(clip(city, 40)) }
     if (needle) { where.push("(LOWER(name) LIKE ? OR LOWER(description) LIKE ?)"); args.push(`%${needle}%`, `%${needle}%`) }
-    const rows = await q.all(`SELECT * FROM businesses ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC LIMIT 60`, ...args)
+    where.push(notBySample('owner_id'))
+    const rows = await q.all(`SELECT * FROM businesses WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT 60`, ...args)
     const list = await Promise.all(rows.map((r) => serializeBusiness(r, req.userId)))
     list.sort((a, b) => Number(b.promoted) - Number(a.promoted))
     res.json({ businesses: list })
@@ -203,7 +205,7 @@ export function businessRoutes(app) {
   app.get('/api/businesses/promoted', async (req, res) => {
     const rows = await q.all(`SELECT l.*, b.name AS biz_name, b.logo AS biz_logo, b.city AS biz_city, b.verified AS biz_verified, b.category AS biz_category, b.category_other AS biz_category_other
       FROM business_promotions p JOIN business_listings l ON l.id = p.listing_id JOIN businesses b ON b.id = p.business_id
-      WHERE p.ends_at > ? ${req.query.city ? 'AND (p.audience = \'nigeria\' OR LOWER(b.city) = LOWER(?))' : ''}
+      WHERE p.ends_at > ? AND ${notBySample('b.owner_id')} ${req.query.city ? 'AND (p.audience = \'nigeria\' OR LOWER(b.city) = LOWER(?))' : ''}
       ORDER BY p.starts_at DESC LIMIT 8`, now(), ...(req.query.city ? [clip(req.query.city, 40)] : []))
     const seen = new Set()
     res.json({

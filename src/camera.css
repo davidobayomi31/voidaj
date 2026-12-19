@@ -158,27 +158,6 @@
 .media-chip-time { position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 6px; background: rgba(0,0,0,.6); color: #fff; font-family: var(--font-mono); font-size: 11px; }
 .media-tray:not(.large) .media-chip-order { display: none; }
 
-/* ── Carousel arrows on computers (Nuel, Dec 10) ── */
-.media-carousel { position: relative; }
-.media-arrow {
-  position: absolute; top: 50%; transform: translateY(-50%); z-index: 2;
-  width: 36px; height: 36px; border-radius: 50%; border: 0; cursor: pointer;
-  display: none; place-items: center;
-  background: rgba(255, 255, 255, .92); color: #111; box-shadow: 0 2px 10px rgba(0,0,0,.25);
-}
-.media-arrow.prev { left: 10px; }
-.media-arrow.next { right: 10px; }
-.media-arrow:disabled { opacity: 0; pointer-events: none; }
-@media (hover: hover) and (pointer: fine) {
-  .media-carousel .media-arrow { display: grid; opacity: 0; transition: opacity .15s; }
-  .media-carousel:hover .media-arrow:not(:disabled) { opacity: 1; }
-}
-.media-zoom .media-arrow { display: grid; position: fixed; }
-.media-dots { display: flex; justify-content: center; gap: 5px; padding-top: 8px; }
-.media-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--border, #ccc); transition: background .2s, width .2s; }
-.media-dots i.on { background: var(--brand, #3878F6); width: 16px; border-radius: 3px; }
-.media-strip.many .media-photo { flex-basis: 100%; }
-.media-video { aspect-ratio: auto; height: auto; }
 
 /* ── Upload progress (src/components/UploadProgress.jsx) ── */
 .upload-progress {
@@ -349,4 +328,12 @@ body.ads-scrolled .ads-rail { opacity: 0; transform: translateX(24px); pointer-e
   .yr-stats b { font-size: 26px; }
   .yr-side .yr-actions { justify-content: flex-start; margin: 0; }
   .yr-globe-col .yr-globe { width: min(100%, 680px); margin: 0 auto; }
+}
+
+/* The adverts slip away on scroll, so the page takes their space (David,
+   Dec 19: "everything should shift to the right or get wider"). */
+@media (min-width: 1081px) {
+  .app-shell { transition: padding-right .25s ease; }
+  body.has-ads-rail.ads-scrolled .app-shell { padding-right: 0 !important; }
+  body.has-ads-rail.ads-scrolled .main { padding-right: 0 !important; }
 }

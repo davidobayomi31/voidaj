@@ -30,6 +30,7 @@ import { adRoutes } from './ads.js'
 import { buildAnalytics } from './analytics.js'
 import { textAllowed } from './content-filter.js'
 import { seedIfEmpty, seedExtras, keepDemoStatuses } from './seed.js'
+import { samplesShown, realUser, notBySample, realCommunity } from './samples.js'
 import { hashPassword, checkPassword, issueSession, clearSession, attachUser, requireAuth } from './auth.js'
 import { companionReply } from './companion.js'
 import * as social from './social.js'
@@ -791,6 +792,7 @@ app.delete('/api/admin/users/:id', requireAuth, requireAdmin, async (req, res) =
 // The Admin dashboard's first screen (Nuel, Dec 1: "a new admin dashboard
 // display", desktop and mobile): what's waiting for an admin, and how much
 // there is on VOIDAJ. One request so the overview loads at once.
+const SEEDLESS = (col) => `${col} NOT IN (SELECT id FROM users WHERE COALESCE(is_seed, 0) = 1)`
 app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req, res) => {
   const n = async (sql, ...args) => Number((await q.get(sql, ...args))?.n || 0)
   const week = Date.now() - 7 * 24 * 3600 * 1000
@@ -800,12 +802,15 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req, res) => {
     n("SELECT COUNT(*) AS n FROM job_disputes WHERE status = 'open'"),
     n('SELECT COUNT(*) AS n FROM risk_flags WHERE cleared_at IS NULL'),
     n("SELECT COUNT(*) AS n FROM reports WHERE status = 'open' AND community_id = 'site'"),
-    n('SELECT COUNT(*) AS n FROM posts WHERE COALESCE(hidden, 0) = 0'),
-    n('SELECT COUNT(*) AS n FROM posts WHERE COALESCE(hidden, 0) = 0 AND created_at > ?', week),
-    n('SELECT COUNT(*) AS n FROM events'),
-    n('SELECT COUNT(*) AS n FROM communities'),
-    n('SELECT COUNT(*) AS n FROM businesses'),
-    n("SELECT COUNT(*) AS n FROM jobs WHERE status = 'open'"),
+    // Real content only: sample accounts' posts, events, businesses and jobs,
+    // and the built-in communities, are left out (always, whatever
+    // SHOW_SAMPLES says), like the user counts on the dashboards.
+    n(`SELECT COUNT(*) AS n FROM posts WHERE COALESCE(hidden, 0) = 0 AND ${SEEDLESS('author_id')}`),
+    n(`SELECT COUNT(*) AS n FROM posts WHERE COALESCE(hidden, 0) = 0 AND created_at > ? AND ${SEEDLESS('author_id')}`, week),
+    n(`SELECT COUNT(*) AS n FROM events WHERE ${SEEDLESS('creator_id')}`),
+    n('SELECT COUNT(*) AS n FROM communities WHERE created_by IS NOT NULL'),
+    n(`SELECT COUNT(*) AS n FROM businesses WHERE ${SEEDLESS('owner_id')}`),
+    n(`SELECT COUNT(*) AS n FROM jobs WHERE status = 'open' AND ${SEEDLESS('poster_id')}`),
   ])
   res.json({
     waiting: { ids, ads, disputes: disputes + flags, reports },
@@ -939,12 +944,12 @@ app.post('/api/auth/verify-id', requireAuth, (_req, res) =>
 
 // ── Communities ──────────────────────────────────────────────────────
 app.get('/api/communities', async (req, res) => {
-  const rows = await q.all('SELECT * FROM communities WHERE expires_at IS NULL OR expires_at > ?', now())
+  const rows = await q.all(`SELECT * FROM communities c WHERE (c.expires_at IS NULL OR c.expires_at > ?) AND ${realCommunity('c')}`, now())
   res.json({ communities: await Promise.all(rows.map((c) => serializeCommunity(c, req.userId))) })
 })
 
 app.get('/api/communities/:id', async (req, res) => {
-  const row = await q.get('SELECT * FROM communities WHERE id = ?', req.params.id)
+  const row = await q.get(`SELECT * FROM communities c WHERE c.id = ? AND ${realCommunity('c')}`, req.params.id)
   if (!row) return err(res, 404, 'Community not found.')
   res.json({ community: await serializeCommunity(row, req.userId) })
 })
@@ -1397,7 +1402,7 @@ app.get('/api/users/:id', async (req, res) => {
 // ── Posts + comments ─────────────────────────────────────────────────
 app.get('/api/posts', async (req, res) => {
   const { community, pinned, limit, author } = req.query
-  let sql = 'SELECT * FROM posts WHERE hidden = 0'
+  let sql = `SELECT * FROM posts WHERE hidden = 0 AND ${notBySample('author_id')}`
   const args = []
   if (community) { sql += ' AND community_id = ?'; args.push(community) }
   if (author) { sql += ' AND author_id = ?'; args.push(author) }
@@ -1506,7 +1511,7 @@ app.get('/api/feed', async (req, res) => {
   let rows
   if (tab === 'following') {
     if (!me) return res.json({ posts: [] })
-    rows = await q.all(`SELECT p.* FROM posts p WHERE p.hidden = 0
+    rows = await q.all(`SELECT p.* FROM posts p WHERE p.hidden = 0 AND ${notBySample('p.author_id')}
       AND p.author_id IN (SELECT followee_id FROM follows WHERE follower_id = ?)
       ORDER BY p.created_at DESC LIMIT ?`, req.userId, limit)
   } else {
@@ -1525,7 +1530,8 @@ app.get('/api/feed', async (req, res) => {
     const args = [city, ...(me ? [req.userId] : [])]
     const real = await q.all(`SELECT p.* FROM posts p LEFT JOIN users u ON u.id = p.author_id
       WHERE ${visible} AND COALESCE(u.is_seed, 0) = 0 ORDER BY p.created_at DESC LIMIT ?`, ...args, limit)
-    const demo = await q.all(`SELECT p.* FROM posts p LEFT JOIN users u ON u.id = p.author_id
+    // Sample posts are hidden unless SHOW_SAMPLES=on (server/samples.js).
+    const demo = !samplesShown() ? [] : await q.all(`SELECT p.* FROM posts p LEFT JOIN users u ON u.id = p.author_id
       WHERE ${visible} AND COALESCE(u.is_seed, 0) = 1 ORDER BY p.created_at DESC`, ...args)
     rows = [...real, ...demo]
   }
@@ -1754,7 +1760,7 @@ app.get('/api/statuses', async (req, res) => {
   await keepDemoStatuses()
   const t = now()
   const hide = await blockedEitherWay(req.userId)
-  const rows = (await q.all('SELECT * FROM statuses WHERE expires_at > ? ORDER BY created_at ASC', t)).filter((r) => !hide.has(r.user_id))
+  const rows = (await q.all(`SELECT * FROM statuses WHERE expires_at > ? AND ${notBySample('user_id')} ORDER BY created_at ASC`, t)).filter((r) => !hide.has(r.user_id))
   const following = req.userId ? new Set((await q.all('SELECT followee_id FROM follows WHERE follower_id = ?', req.userId)).map((r) => r.followee_id)) : new Set()
   const viewed = req.userId ? new Set((await q.all('SELECT status_id FROM status_views WHERE user_id = ?', req.userId)).map((r) => r.status_id)) : new Set()
   const reacted = req.userId
@@ -1967,7 +1973,7 @@ app.get('/api/handles/:handle', async (req, res) => {
 // Handles that start with what's been typed, for the @ suggestions.
 app.get('/api/handles', async (req, res) => {
   const start = String(req.query.q || '').replace(/^@/, '').toLowerCase().replace(/[^a-z0-9_.]/g, '').slice(0, 30)
-  const rows = await q.all(`SELECT * FROM users WHERE deleted_at IS NULL AND (LOWER(handle) LIKE ? OR LOWER(name) LIKE ?)
+  const rows = await q.all(`SELECT * FROM users u WHERE deleted_at IS NULL AND ${realUser('u')} AND (LOWER(handle) LIKE ? OR LOWER(name) LIKE ?)
     ORDER BY COALESCE(is_seed, 0), name LIMIT 6`, `@${start}%`, `${start}%`)
   res.json({ users: rows.map(publicUser).filter(Boolean) })
 })
@@ -1978,10 +1984,10 @@ app.get('/api/people/search', async (req, res) => {
   const text = String(req.query.q || '').trim().replace(/^@/, '').toLowerCase().slice(0, 60)
   const like = `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
   const rows = text
-    ? await q.all(`SELECT * FROM users WHERE deleted_at IS NULL AND suspended_at IS NULL AND (LOWER(name) LIKE ? OR LOWER(handle) LIKE ? OR LOWER(COALESCE(title, '')) LIKE ? OR LOWER(COALESCE(area, '')) LIKE ? OR LOWER(COALESCE(city, '')) LIKE ? OR LOWER(COALESCE(bio, '')) LIKE ? OR LOWER(COALESCE(skills, '')) LIKE ? OR LOWER(COALESCE(interests, '')) LIKE ?)
+    ? await q.all(`SELECT * FROM users u WHERE deleted_at IS NULL AND suspended_at IS NULL AND ${realUser('u')} AND (LOWER(name) LIKE ? OR LOWER(handle) LIKE ? OR LOWER(COALESCE(title, '')) LIKE ? OR LOWER(COALESCE(area, '')) LIKE ? OR LOWER(COALESCE(city, '')) LIKE ? OR LOWER(COALESCE(bio, '')) LIKE ? OR LOWER(COALESCE(skills, '')) LIKE ? OR LOWER(COALESCE(interests, '')) LIKE ?)
         ORDER BY COALESCE(is_seed, 0), (LOWER(name) LIKE ? OR LOWER(handle) LIKE ?) DESC, name LIMIT 40`,
       like, like, like, like, like, like, like, like, `${text}%`, `@${text}%`)
-    : await q.all('SELECT * FROM users WHERE deleted_at IS NULL AND suspended_at IS NULL ORDER BY COALESCE(is_seed, 0), created_at DESC LIMIT 40')
+    : await q.all(`SELECT * FROM users u WHERE deleted_at IS NULL AND suspended_at IS NULL AND ${realUser('u')} ORDER BY COALESCE(is_seed, 0), created_at DESC LIMIT 40`)
   const hide = await blockedEitherWay(req.userId)
   res.json({ people: rows.filter((r) => !hide.has(r.id)).map(publicUser).filter(Boolean) })
 })
@@ -2274,12 +2280,12 @@ app.get('/api/jobs', async (req, res) => {
     if (!mySkills.length) rows = []
     else {
       const placeholders = mySkills.map(() => '?').join(',')
-      rows = await q.all(`SELECT * FROM jobs WHERE status = 'open' AND category IN (${placeholders}) ORDER BY created_at DESC`, ...mySkills)
+      rows = await q.all(`SELECT * FROM jobs WHERE status = 'open' AND ${notBySample('poster_id')} AND category IN (${placeholders}) ORDER BY created_at DESC`, ...mySkills)
     }
   } else if (category) {
-    rows = await q.all("SELECT * FROM jobs WHERE status = 'open' AND category = ? ORDER BY created_at DESC", category)
+    rows = await q.all(`SELECT * FROM jobs WHERE status = 'open' AND ${notBySample('poster_id')} AND category = ? ORDER BY created_at DESC`, category)
   } else {
-    rows = await q.all("SELECT * FROM jobs WHERE status = 'open' ORDER BY created_at DESC")
+    rows = await q.all(`SELECT * FROM jobs WHERE status = 'open' AND ${notBySample('poster_id')} ORDER BY created_at DESC`)
   }
   res.json({ jobs: await Promise.all(rows.map((j) => serializeJob(j, req.userId))) })
 })
