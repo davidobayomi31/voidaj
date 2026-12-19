@@ -1,11 +1,12 @@
 // Community page — independent identity (accent color, glyph, rules) over
 // a shared layout: discussions (real posts + votes), events, members.
-import { useParams, Link, Navigate, useSearchParams } from 'react-router-dom'
+import { useParams, Link, Navigate, useSearchParams, useNavigate } from 'react-router-dom'
+import { askConfirm } from '../components/ConfirmHost.jsx'
 import { ModerationPanel } from './Moderation.jsx'
 import { useEffect, useState } from 'react'
 import { USERS, EVENTS, CHARTER } from '../data/seed.js'
 import { useSeo, isSampleId } from '../seo.js'
-import { useCommunities, findCommunity, setCommunityCover } from '../communities.js'
+import { useCommunities, findCommunity, setCommunityCover, refreshCommunities } from '../communities.js'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon } from '../components/Icons.jsx'
@@ -93,7 +94,7 @@ export default function Community() {
                 <Icon name={community.scope === 'global' ? 'globe' : 'map-pin'} size={12} />
                 {community.scope === 'global' ? 'Global community' : community.city}
               </span>
-              <span className="meta-dim"><Icon name="users" size={13} /> {community.memberCount.toLocaleString()} members</span>
+              <span className="meta-dim"><Icon name="users" size={13} /> {community.memberCount.toLocaleString()} {community.memberCount === 1 ? 'member' : 'members'}</span>
               {meta && <RatingSummary rating={meta.rating} />}
               {live && <LiveBadge />}
               {isMod && <button className="mod-badge-link" onClick={() => setTab('manage')}><Icon name="shield" size={12} /> {myRole === 'owner' ? 'You own this' : myRole === 'admin' ? 'You’re an admin here' : 'You moderate this'}</button>}
@@ -104,10 +105,20 @@ export default function Community() {
             {joined ? (
               <>
                 <span className="joined-note"><Icon name="check" size={14} /> You’re a member</span>
-                {myRole !== 'owner' && <button className="btn ghost small" onClick={() => leaveCommunity(community.id)}>Leave</button>}
+                {myRole !== 'owner' && <button className="btn ghost small" onClick={async () => { if (await askConfirm({ title: `Leave ${community.name}?`, body: meta?.needsApproval ? 'New members need approval here, so you’d have to ask again to rejoin.' : 'You can rejoin any time.', confirm: 'Leave', danger: true })) leaveCommunity(community.id) }}>Leave</button>}
               </>
             ) : (
-              <button className="btn primary" onClick={() => (user ? joinCommunity(community.id) : (window.location.href = '/auth'))}>Join community</button>
+              meta?.requested ? (
+                <button className="btn ghost" title="Tap to cancel your request" onClick={async () => { if (await askConfirm({ title: 'Cancel your request?', body: `You can ask to join ${community.name} again later.`, confirm: 'Cancel request', cancel: 'Keep it' })) { await leaveCommunity(community.id).catch(() => {}); api.getCommunity(id).then(setMeta).catch(() => {}) } }}>
+                  <Icon name="clock" size={14} /> Requested
+                </button>
+              ) : (
+                <button className="btn primary" onClick={async () => {
+                  if (!user) { window.location.href = '/auth'; return }
+                  if (meta?.needsApproval) { const r = await api.joinCommunity(community.id).catch((e) => { alert(e.message); return null }); if (r?.community) setMeta(r.community); return }
+                  joinCommunity(community.id)
+                }}>{meta?.needsApproval ? 'Ask to join' : 'Join community'}</button>
+              )
             )}
           </div>
         </div>
@@ -140,7 +151,7 @@ export default function Community() {
                   {(title || body || media.length > 0) && (
                     <textarea className="composer-body" value={body} onChange={(e) => setBody(e.target.value)} placeholder="Add details (optional)…" rows={3} />
                   )}
-                  <MediaTray media={media} setMedia={setMedia} />
+                  <MediaTray media={media} setMedia={setMedia} large />
                   <div className="composer-foot">
                     <span className="composer-foot-left">
                       <MediaButtons media={media} setMedia={setMedia} />
@@ -182,7 +193,7 @@ export default function Community() {
           {tab === 'live' && <LiveTab community={community} isMember={joined} />}
 
           {tab === 'manage' && (isMod
-            ? <ModerationPanel communityId={community.id} />
+            ? <><OwnerTools community={community} role={myRole} meta={meta} setMeta={setMeta} /><ModerationPanel communityId={community.id} /></>
             : <p className="meta-dim empty-note">Only this community’s owner, admins and moderators can manage it.</p>)}
 
           {tab === 'members' && (
@@ -326,5 +337,71 @@ function ModRules({ community, isMod, onSaved }) {
         <p className="meta-dim">You moderate this community — add rules of your own here.</p>
       )}
     </div>
+  )
+}
+
+// Join requests, the "approve new members" switch and Delete community
+// (Nuel, Dec 5). Any staff member answers requests; the switch is for the
+// owner and admins; only the owner can delete.
+function OwnerTools({ community, role, meta, setMeta }) {
+  const { refreshMe } = useApp()
+  const navigate = useNavigate()
+  const [requests, setRequests] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const load = () => api.joinRequests(community.id).then(setRequests).catch(() => setRequests([]))
+  useEffect(() => { load() }, [community.id]) // eslint-disable-line
+  const canSwitch = role === 'owner' || role === 'admin'
+
+  const answer = async (u, accept) => {
+    if (!accept && !(await askConfirm({ title: `Decline ${u.name}?`, body: 'They won’t be told why, and can ask again later.', confirm: 'Decline', danger: true }))) return
+    await api.answerJoinRequest(community.id, u.id, accept).catch(() => {})
+    load()
+  }
+  const toggle = async () => {
+    const next = !meta?.needsApproval
+    if (!next && requests?.length && !(await askConfirm({ title: 'Let everyone join?', body: `The ${requests.length} ${requests.length === 1 ? 'person' : 'people'} waiting will be let in now.`, confirm: 'Let them in' }))) return
+    setBusy(true)
+    try { setMeta(await api.communitySettings(community.id, { needsApproval: next })); load() } catch (e) { alert(e.message) } finally { setBusy(false) }
+  }
+  const remove = async () => {
+    if (!(await askConfirm({ title: `Delete ${community.name}?`, body: 'Its posts, chat, events and members are removed for everyone. This can’t be undone.', confirm: 'Delete community', danger: true }))) return
+    try { await api.deleteCommunity(community.id); await refreshCommunities(); await refreshMe(); navigate('/communities?tab=mine', { replace: true }) } catch (e) { alert(e.message) }
+  }
+
+  return (
+    <section className="card owner-tools">
+      <div className="owner-tools-head">
+        <h3><Icon name="users" size={16} /> Join requests{requests?.length ? ` · ${requests.length}` : ''}</h3>
+        {canSwitch && (
+          <label className="check-row">
+            <input type="checkbox" checked={!!meta?.needsApproval} disabled={busy || !meta} onChange={toggle} />
+            <span>Approve new members</span>
+          </label>
+        )}
+      </div>
+      {!meta?.needsApproval && !requests?.length
+        ? <p className="meta-dim">Anyone can join right now.{canSwitch ? ' Tick “Approve new members” to check people first.' : ''}</p>
+        : requests === null ? <p className="meta-dim">Loading…</p>
+        : requests.length === 0 ? <p className="meta-dim">No one is waiting.</p>
+        : (
+          <ul className="request-list">
+            {requests.map(({ user: u }) => (
+              <li key={u.id}>
+                <Link to={`/profile/${u.id}`} className="people-row"><Avatar user={u} size={36} /><span><b>{u.name}</b><em>{u.handle || u.title}</em></span></Link>
+                <span className="request-actions">
+                  <button type="button" className="btn ghost small" onClick={() => answer(u, false)}>Decline</button>
+                  <button type="button" className="btn primary small" onClick={() => answer(u, true)}>Accept</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      {role === 'owner' && (
+        <div className="owner-danger">
+          <span><b>Delete community</b><em>Removes it for everyone. Can’t be undone.</em></span>
+          <button type="button" className="btn danger small" onClick={remove}><Icon name="trash" size={14} /> Delete</button>
+        </div>
+      )}
+    </section>
   )
 }

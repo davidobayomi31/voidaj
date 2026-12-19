@@ -54,4 +54,34 @@ describe('Dec 3', () => {
     expect(Array.isArray(r.body.badges[b.user.id])).toBe(true)
     expect(r.body.badges.nobody).toEqual([])
   })
+
+  it('keeps your recently viewed and sparked posts, newest first', async () => {
+    const author = await signUp('Writer')
+    const me = await signUp('Reader')
+    const a = (await author.agent.post('/api/posts').send({ audience: 'public', body: 'first post' })).body.post
+    const b = (await author.agent.post('/api/posts').send({ audience: 'public', body: 'second post' })).body.post
+    await me.agent.get(`/api/posts/${a.id}`)
+    await new Promise((r) => setTimeout(r, 5))
+    await me.agent.get(`/api/posts/${b.id}`)
+    const viewed = (await me.agent.get('/api/me/posts?kind=viewed')).body.posts
+    expect(viewed.map((p) => p.id).slice(0, 2)).toEqual([b.id, a.id])
+    await me.agent.post(`/api/posts/${a.id}/spark`).send({ kind: 'spark' })
+    const sparked = (await me.agent.get('/api/me/posts?kind=sparked')).body.posts
+    expect(sparked.map((p) => p.id)).toEqual([a.id])
+    expect((await author.agent.get('/api/me/posts?kind=viewed')).body.posts.length).toBe(0)
+  })
+
+  it('tells you about new takes on posts you took on', async () => {
+    const author = await signUp('OP')
+    const me = await signUp('Taker')
+    const other = await signUp('Other taker')
+    const post = (await author.agent.post('/api/posts').send({ audience: 'public', body: 'what do you think?' })).body.post
+    await other.agent.post(`/api/posts/${post.id}/comments`).send({ body: 'before you' })
+    await me.agent.post(`/api/posts/${post.id}/comments`).send({ body: 'my take' })
+    await new Promise((r) => setTimeout(r, 5))
+    await other.agent.post(`/api/posts/${post.id}/comments`).send({ body: 'replying after you' })
+    const n = (await me.agent.get('/api/notifications')).body
+    expect(n.threads.map((t) => t.text)).toEqual(['replying after you'])
+    expect(n.threads[0].postId).toBe(post.id)
+  })
 })

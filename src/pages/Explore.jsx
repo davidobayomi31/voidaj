@@ -13,15 +13,19 @@ import { CommunityCard, PersonCard, EventCard, SectionHead } from '../components
 import { FeedPost } from '../components/Feed.jsx'
 import { CITIES } from '../components/NigeriaMap.jsx'
 import { JobCard } from './Jobs.jsx'
+import { BusinessCard } from '../components/BusinessBits.jsx'
+import PageTip from '../components/PageTip.jsx'
 
 const KINDS = [
   { id: 'all', label: 'All' },
+  // Nuel's categories (Dec 8): People, Businesses, Events, Jobs & Services, Communities.
   { id: 'people', label: 'People', icon: 'users' },
-  { id: 'places', label: 'Places', icon: 'map-pin' },
+  { id: 'businesses', label: 'Businesses', icon: 'store' },
   { id: 'events', label: 'Events', icon: 'calendar' },
-  { id: 'jobs', label: 'Jobs', icon: 'wrench' },
+  { id: 'jobs', label: 'Jobs & Services', icon: 'wrench' },
   { id: 'communities', label: 'Communities', icon: 'community' },
   { id: 'posts', label: 'Posts', icon: 'chat' },
+  { id: 'places', label: 'Places', icon: 'map-pin' },
 ]
 
 const firstPhoto = (p) => p.media?.find((m) => m.kind === 'image')?.src
@@ -44,7 +48,11 @@ function PhotoCard({ to, img, title, sub, onClick, tone = 'grad', icon = 'sparkl
 // Hot this week: the posts people engaged with most in the last 7 days,
 // ranked (Nuel, Nov 29: "a more distinctive view ... news sections and like
 // hot this week"). Takes and looms count for more than a spark.
-const heat = (p) => (p.score || 0) + 2 * (p.commentCount || 0) + 3 * (p.loomCount || 0)
+// How hot a post is: Sparks, plus takes and looms counting a little more
+// (David, Dec 3: it used an old vote score and left Sparks out, so every
+// post showed 0). Ties go to the newer post.
+const sparksOf = (p) => p.sparks?.total ?? 0
+const heat = (p) => sparksOf(p) + Math.max(0, p.score || 0) + 2 * (p.commentCount || 0) + 3 * (p.loomCount || 0)
 const headline = (p) => {
   const t = (p.title || p.body || '').replace(/\s+/g, ' ').trim()
   return t.length <= 90 ? t : `${t.slice(0, 90).replace(/\s+\S*$/, '')}…`
@@ -54,7 +62,7 @@ const WEEK = 7 * 24 * 60 * 60 * 1000
 function HotThisWeek({ posts }) {
   const recent = posts.filter((p) => !p.loomOf && Date.now() - (p.createdAt || 0) < WEEK)
   const thisWeek = recent.length >= 3
-  const ranked = [...(thisWeek ? recent : posts.filter((p) => !p.loomOf))].sort((a, b) => heat(b) - heat(a)).slice(0, 5)
+  const ranked = [...(thisWeek ? recent : posts.filter((p) => !p.loomOf))].sort((a, b) => heat(b) - heat(a) || (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 5)
   if (!ranked.length) return null
   return (
     <section className="section xp-hot">
@@ -66,7 +74,7 @@ function HotThisWeek({ posts }) {
               <b className="xp-rank">{i + 1}</b>
               <span className="xp-hot-text">
                 <strong>{headline(p)}</strong>
-                <em>{p.author?.name}{p.community ? ` · ${p.community.name}` : ''} · <Icon name="heart" size={11} /> {p.score} · {p.commentCount} {p.commentCount === 1 ? 'take' : 'takes'}</em>
+                <em>{p.author?.name}{p.community ? ` · ${p.community.name}` : ''} · <Icon name="zap" size={11} /> {sparksOf(p)} · {p.commentCount} {p.commentCount === 1 ? 'take' : 'takes'}{p.loomCount ? ` · ${p.loomCount} ${p.loomCount === 1 ? 'loom' : 'looms'}` : ''}</em>
               </span>
               {firstPhoto(p) && <img src={firstPhoto(p)} alt="" loading="lazy" />}
             </Link>
@@ -102,7 +110,7 @@ function CityNews({ posts, city }) {
 function Discover({ posts, events, jobs, communities }) {
   const { setPlace, profile } = useApp()
   const navigate = useNavigate()
-  const photoPosts = posts.filter(firstPhoto).sort((a, b) => b.score - a.score)
+  const photoPosts = posts.filter(firstPhoto).sort((a, b) => heat(b) - heat(a))
   const interests = profile.interests ?? []
   // Popular Posts shows the most-liked photo posts; Trending gets the
   // rest, so the same picture never shows twice on the page. Anything
@@ -154,7 +162,7 @@ function Discover({ posts, events, jobs, communities }) {
           {popular.map((p) => (
             <Link key={p.id} to={`/post/${p.id}`} className="xp-grid-item" aria-label={(p.title || p.body).slice(0, 60)}>
               <img src={firstPhoto(p)} alt="" loading="lazy" />
-              <span><Icon name="heart" size={12} /> {p.score}</span>
+              <span><Icon name="zap" size={12} /> {sparksOf(p)}</span>
             </Link>
           ))}
         </div>
@@ -189,11 +197,13 @@ export default function Explore() {
   const { all: communities } = useCommunities()
   const [posts, setPosts] = useState([])
   const [jobs, setJobs] = useState([])
+  const [businesses, setBusinesses] = useState([])
   const [madeEvents, setMadeEvents] = useState([])
 
   useEffect(() => {
     api.listPosts().then(setPosts).catch(() => {})
     api.listJobs().then(setJobs).catch(() => {})
+    api.listBusinesses().then((b) => setBusinesses(b || [])).catch(() => {})
     api.listEvents().then(setMadeEvents).catch(() => {})
   }, [user])
 
@@ -220,7 +230,8 @@ export default function Explore() {
     jobs: jobs.filter((j) => matches(q, j.title, j.description, j.area, j.city, j.category)),
     posts: posts.filter((p) => matches(q, p.title, p.body, p.author?.name)),
     places: CITIES.filter((c) => matches(q, c.name)),
-  }), [q, people, communities, madeEvents, jobs, posts, today])
+    businesses: businesses.filter((b) => matches(q, b.name, b.category, b.tagline, b.description, b.city, b.area)),
+  }), [q, people, communities, madeEvents, jobs, posts, today, businesses])
 
   const render = {
     people: (u) => <PersonCard key={u.id} user={u} />,
@@ -229,8 +240,9 @@ export default function Explore() {
     jobs: (j) => <JobCard key={j.id} job={j} />,
     posts: (p) => <FeedPost key={p.id} post={p} />,
     places: (c) => <PlaceCard key={c.id} city={c} />,
+    businesses: (b) => <BusinessCard key={b.id} business={b} />,
   }
-  const layout = { people: 'card-grid two', communities: 'card-grid two', events: 'card-grid two', jobs: 'stack', posts: 'feed-list', places: 'card-grid three' }
+  const layout = { people: 'card-grid two', communities: 'card-grid two', events: 'card-grid two', jobs: 'stack', posts: 'feed-list', places: 'card-grid three', businesses: 'card-grid two' }
   const shown = kind === 'all' ? KINDS.slice(1) : KINDS.filter((k) => k.id === kind)
   const total = shown.reduce((n, k) => n + results[k.id].length, 0)
 
@@ -238,6 +250,7 @@ export default function Explore() {
 
   return (
     <div className="page explore-page explore2">
+      <PageTip id="explore" title="Explore everything">Search people, businesses, events, jobs and communities. Use the tabs to narrow it down.</PageTip>
       <header className="page-head">
         <h1>Explore</h1>
         <p className="meta-dim">People, places, events, jobs and more.</p>

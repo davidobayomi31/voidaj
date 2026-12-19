@@ -29,6 +29,13 @@ const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null)
 // give founder access to another admin under Dashboard Settings.
 const FOUNDER_EMAILS = () => (process.env.FOUNDER_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)
 export const isFounder = (row) => !!row && !!row.is_admin && (!!row.is_founder || FOUNDER_EMAILS().includes(String(row.email || '').toLowerCase()))
+// The developer can see the money too (David, Dec 18): the cards, the
+// Revenue & Finance tab and its CSV. Adding, changing or deleting records
+// stays with founders. DEV_EMAILS names them, or a founder ticks it under
+// Dashboard Settings.
+const DEV_EMAILS = () => (process.env.DEV_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)
+export const isDev = (row) => !!row && !!row.is_admin && (!!Number(row.is_dev) || DEV_EMAILS().includes(String(row.email || '').toLowerCase()))
+export const seesMoney = (row) => isFounder(row) || isDev(row)
 
 // ── Money ──
 // Amounts are whole kobo (or cents) so sums never drift.
@@ -430,14 +437,16 @@ const sendCsv = (res, name, rows) => {
 }
 
 export function founderRoutes(app, { q, requireAuth, requireAdmin, err, publicUser }) {
-  const requireFounder = (req, res, next) => (isFounder(req.userRow) ? next() : err(res, 403, 'Only founders can see the financial records.'))
+  const requireFounder = (req, res, next) => (isFounder(req.userRow) ? next() : err(res, 403, 'Only founders can change the financial records.'))
+  const requireMoneyView = (req, res, next) => (seesMoney(req.userRow) ? next() : err(res, 403, 'Only founders and the developer can see the financial records.'))
   const amountOut = (e) => ({ id: e.id, kind: e.kind, category: e.category, amount: num(e.amount) / 100, currency: e.currency, date: e.occurred_on, settled: !!num(e.settled), note: e.note || '', createdAt: num(e.created_at) })
 
   app.get('/api/admin/founder', requireAuth, requireAdmin, async (req, res) => {
     const stats = await buildFounderStats(q, req.query)
     const founder = isFounder(req.userRow)
+    const moneyView = seesMoney(req.userRow)
     let money = null
-    if (founder) {
+    if (moneyView) {
       const p = periodOf(req.query)
       const day = (t) => new Date(t).toISOString().slice(0, 10)
       // Dates are whole days, so the period's last day is included.
@@ -452,13 +461,13 @@ export function founderRoutes(app, { q, requireAuth, requireAdmin, err, publicUs
         operatingResult: compare(k(now.operatingResult), k(before.operatingResult)),
       }
     }
-    res.json({ ...stats, founder, money })
+    res.json({ ...stats, founder, seesMoney: moneyView, money })
   })
 
   app.get('/api/admin/platform', requireAuth, requireAdmin, async (_req, res) => res.json(await buildPlatformStats(q)))
 
   // ── Money: founders only ──
-  app.get('/api/admin/finance', requireAuth, requireAdmin, requireFounder, async (req, res) => {
+  app.get('/api/admin/finance', requireAuth, requireAdmin, requireMoneyView, async (req, res) => {
     const rows = (await q.all('SELECT * FROM finance_entries ORDER BY occurred_on DESC, created_at DESC LIMIT 1000')).map(amountOut)
     const p = periodOf(req.query)
     const day = (t) => new Date(t).toISOString().slice(0, 10)
@@ -506,7 +515,7 @@ export function founderRoutes(app, { q, requireAuth, requireAdmin, err, publicUs
     res.json({ ok: true })
   })
 
-  app.get('/api/admin/finance.csv', requireAuth, requireAdmin, requireFounder, async (req, res) => {
+  app.get('/api/admin/finance.csv', requireAuth, requireAdmin, requireMoneyView, async (req, res) => {
     const rows = (await q.all('SELECT * FROM finance_entries ORDER BY occurred_on, created_at')).map(amountOut)
     await audit(q, req, 'export.finance', `${rows.length} entries`)
     sendCsv(res, 'voidaj-finance', [['Date', 'Type', 'Category', 'Amount', 'Currency', 'Settled', 'Note'],
@@ -546,7 +555,8 @@ export function founderRoutes(app, { q, requireAuth, requireAdmin, err, publicUs
     const names = new Map(admins.map((a) => [a.id, a.name]))
     res.json({
       founder: isFounder(req.userRow),
-      admins: admins.map((a) => ({ ...publicUser(a), founder: isFounder(a), byEmail: FOUNDER_EMAILS().includes(String(a.email || '').toLowerCase()) })),
+      admins: admins.map((a) => ({ ...publicUser(a), founder: isFounder(a), byEmail: FOUNDER_EMAILS().includes(String(a.email || '').toLowerCase()),
+        dev: isDev(a), devByEmail: DEV_EMAILS().includes(String(a.email || '').toLowerCase()) })),
       audit: log.map((l) => ({ id: l.id, who: names.get(l.user_id) || l.user_id, action: l.action, detail: l.detail, at: num(l.at) })),
     })
   })
@@ -559,5 +569,15 @@ export function founderRoutes(app, { q, requireAuth, requireAdmin, err, publicUs
     await q.run('UPDATE users SET is_founder = ? WHERE id = ?', on ? 1 : 0, row.id)
     await audit(q, req, on ? 'access.grant_founder' : 'access.remove_founder', row.name)
     res.json({ ok: true, founder: on || FOUNDER_EMAILS().includes(String(row.email || '').toLowerCase()) })
+  })
+
+  // Developer access: sees the money, can't change it.
+  app.post('/api/admin/access/:id/dev', requireAuth, requireAdmin, requireFounder, async (req, res) => {
+    const row = await q.get('SELECT * FROM users WHERE id = ? AND is_admin = 1', req.params.id)
+    if (!row) return err(res, 404, 'That person isn’t an admin.')
+    const on = !!req.body?.dev
+    await q.run('UPDATE users SET is_dev = ? WHERE id = ?', on ? 1 : 0, row.id)
+    await audit(q, req, on ? 'access.grant_dev' : 'access.remove_dev', row.name)
+    res.json({ ok: true, dev: on || DEV_EMAILS().includes(String(row.email || '').toLowerCase()) })
   })
 }

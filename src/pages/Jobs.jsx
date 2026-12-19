@@ -22,6 +22,7 @@ import { CURRENCIES, currencyOf, currencySymbol, withCurrency, inReach } from '.
 import { VERIFICATION_IS_REAL, verifiedLabel, showVerifiedTick } from '../verification.js'
 import { IdVerify } from '../components/IdVerify.jsx'
 import { JobHistory } from '../components/JobHistory.jsx'
+import PageTip from '../components/PageTip.jsx'
 
 const catInfo = (id) => JOB_CATEGORIES.find((c) => c.id === id) || { label: id, icon: 'briefcase' }
 
@@ -152,7 +153,7 @@ function PostJobForm({ onCreated, onClose, startCategory, startKind }) {
   const { profile } = useApp()
   const payCfg = usePaymentsConfig()
   // Prices are in the poster's own currency unless they pick another.
-  const blank = { kind: 'job', opportunity: 'paid', arrangement: 'local', exchange: '', title: '', category: JOB_CATEGORIES[0].id, area: '', budget: '', currency: currencyOf(profile.country), description: '', verifiedOnly: false, timing: 'Flexible', openToOffers: true }
+  const blank = { kind: 'job', opportunity: 'paid', arrangement: 'local', exchange: '', title: '', category: JOB_CATEGORIES[0].id, area: '', budget: '', currency: currencyOf(profile.country), description: '', verifiedOnly: false, timing: 'Flexible', openToOffers: true, workersNeeded: 1 }
   const [form, setForm] = useState({ ...blank, kind: startKind === 'service' ? 'service' : 'job', category: JOB_CATEGORIES.some((c) => c.id === startCategory) ? startCategory : JOB_CATEGORIES[0].id })
   const [busy, setBusy] = useState(false)
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }))
@@ -208,6 +209,13 @@ function PostJobForm({ onCreated, onClose, startCategory, startKind }) {
         <div className="job-timing" role="radiogroup" aria-label="When do you need it?">
           {TIMINGS.map((t) => <button key={t} type="button" role="radio" aria-checked={form.timing === t} className={form.timing === t ? 'on' : ''} onClick={() => pick('timing', t)}>{t}</button>)}
         </div>
+      )}
+      {!service && (
+        <label className="job-checkbox job-workers">
+          <Icon name="users" size={13} /> People needed
+          <input type="number" min={1} max={20} value={form.workersNeeded} onChange={(e) => pick('workersNeeded', Math.min(20, Math.max(1, Number(e.target.value) || 1)))} aria-label="How many people the job needs" />
+          <span className="meta-dim">{form.workersNeeded > 1 ? `You can hire ${form.workersNeeded} people; each is agreed and paid separately.` : 'One person'}</span>
+        </label>
       )}
       <textarea className="composer-body" value={form.description} onChange={set('description')} placeholder={service ? 'Your experience, availability and anything people should know…' : 'Add details…'} rows={3} />
       {paid && (
@@ -281,6 +289,7 @@ export function JobCard({ job }) {
         <span className="job-row-tags">
           {job.kind === 'service' && <span className="cat-tag">Service</span>}
           {job.kind !== 'service' && <span className={`job-when ${job.timing === 'Today' ? 'today' : ''}`}>{job.timing || 'Flexible'}</span>}
+          {job.workersNeeded > 1 && <span className="job-offers"><Icon name="users" size={11} /> {job.workersNeeded} people needed</span>}
           {job.verified && <span className="verified-tag"><Icon name="badge-check" size={11} /> Verified</span>}
           {job.offerCount > 0 && <span className="job-offers">{job.offerCount} offer{job.offerCount > 1 ? 's' : ''}</span>}
           {job.iInterested && <span className="job-mine"><Icon name="check" size={11} /> {job.myOffer ? `You offered ${withCurrency(job.myOffer, job.currency)}` : 'You offered'}</span>}
@@ -345,6 +354,7 @@ function JobSheet({ job, onInterest, onOffer, onClose, onChange }) {
           {job.area && <li><Icon name="map-pin" size={14} /> {job.area}{job.city ? `, ${job.city}` : ''}</li>}
           {job.arrangement !== 'local' && <li><Icon name={job.arrangement === 'hybrid' ? 'globe' : 'monitor'} size={14} /> {job.arrangement === 'hybrid' ? 'Hybrid — partly in person, partly remote' : 'Can be done remotely'}</li>}
           {job.kind !== 'service' && <li><Icon name="clock" size={14} /> Needed: {job.timing || 'Flexible'}</li>}
+          {job.workersNeeded > 1 && <li><Icon name="users" size={14} /> {job.workersNeeded} people needed: the poster can hire more than one</li>}
           <li><Icon name="tag" size={14} /> {job.opportunity === 'paid' ? `${withCurrency(job.budget, job.currency) || (job.kind === 'service' ? 'Ask for a price' : 'No set price — make an offer')}${job.budget && job.openToOffers ? ' · open to offers' : ''}` : job.opportunity === 'exchange' ? `Skill exchange — in return: ${job.exchange}` : `${oppInfo(job.opportunity).label} — unpaid`}</li>
           <li><Icon name="users" size={14} /> {job.interested} interested</li>
           <li><Icon name="clock" size={14} /> Posted {job.ago} ago</li>
@@ -554,6 +564,7 @@ export default function Jobs() {
 
   return (
     <div className="page jobs-page">
+      <PageTip id="jobs" title="Quick Jobs">Find nearby work or post a job. Tap a job to see the details, ask a question or apply.</PageTip>
       <header className="page-head jobs-head">
         <h1>Quick Jobs</h1>
         <p className="meta-dim">Find work, hire help, offer your skills, volunteer or swap skills — locally and online.</p>
@@ -695,9 +706,13 @@ export default function Jobs() {
             <SectionHead icon="briefcase" title={listTitle} sub={`${rest.length} open`} />
             <div className="stack stagger" key={`${filter}-${category}-${kind}`}>
               {rest.length === 0 && (
-                <p className="meta-dim empty-note">
-                  {filter === 'saved' ? 'Tap the bookmark on a job to save it here.' : term ? 'Nothing matches that search.' : kind === 'service' ? 'No services here yet — offer yours.' : 'No open jobs here yet — be the first to post one.'}
-                </p>
+                <div className="card feed-empty">
+                  <IconTile name="briefcase" tone="orange" size={48} />
+                  <span className="meta-dim">{filter === 'saved' ? 'Tap the bookmark on a job to save it here.' : term ? 'Nothing matches that search.' : kind === 'service' ? 'No services here yet. Be the first to offer yours.' : 'No open jobs here yet. Be the first to post one.'}</span>
+                  {filter !== 'saved' && !term && (kind === 'service'
+                    ? <Link to="/services?new=1" className="btn primary small">Offer a service</Link>
+                    : <button type="button" className="btn primary small" onClick={() => setPosting(true)}>Post a job</button>)}
+                </div>
               )}
               {rest.map((j) => <JobCard key={j.id} job={j} />)}
             </div>

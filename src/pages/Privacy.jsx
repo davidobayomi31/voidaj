@@ -7,15 +7,21 @@
 import { Link } from 'react-router-dom'
 import { MIN_AGE } from '../age.js'
 import { CONTACT_EMAIL } from '../contact.js'
+import { COMPANY } from '../company.js'
 import { LegalPage, Section } from '../components/LegalPage.jsx'
 
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy policy" updated="21 November 2026">
+    <LegalPage title="Privacy policy" updated="3 December 2026">
       <p>
         This explains what VOIDAJ collects, who can see it, who else it reaches, and
         what you can do about it. It describes how the service actually behaves today,
         including the parts that are less tidy than we'd like.
+      </p>
+      <p>
+        “VOIDAJ”, “we”, “us” and “our” mean {COMPANY}, a company registered in Nigeria,
+        which operates VOIDAJ and is responsible for your information. “You” and “your”
+        mean the person using VOIDAJ.
       </p>
 
       <Section title="What we collect">
@@ -24,7 +30,7 @@ export default function Privacy() {
           <li><strong>Your email address</strong> — to sign you in and send confirmation codes.</li>
           <li><strong>Your name</strong> and the <strong>@handle</strong> you pick. Both are public.</li>
           <li>
-            <strong>Your date of birth</strong> — used only to check you are {MIN_AGE} or older.
+            <strong>That you’re {MIN_AGE} or older</strong> — you tick a box at sign-up; we keep only that you confirmed it and when. Accounts made before December 2026 may have a date of birth on file instead.
             Nothing else reads it and it is never shown to anyone.
           </li>
           <li><strong>Your city</strong>, and optionally your area, country and phone number.</li>
@@ -42,7 +48,10 @@ export default function Privacy() {
           and your name as it appears on it. A person on the VOIDAJ team compares them by
           eye. Nothing is sent to any other company. <strong>The moment the check is
           decided, both photos and the typed name are deleted</strong>; we keep only the
-          kind of ID, the date, and whether it passed (or why not). We never ask for your
+          kind of ID, the date, a reference number, and whether it passed (or why not).
+          While it waits, the photos are stored encrypted and only VOIDAJ administrators
+          can view them. If nobody reviews it within 14 days, the photos are deleted
+          and you can send them again. We never ask for your
           ID number. Verification is optional, and you can ask us to remove the badge.
         </p>
         <p>
@@ -142,7 +151,7 @@ export default function Privacy() {
           <li><strong>is_token</strong> — keeps you signed in for 30 days. Not readable by scripts.</li>
           <li><strong>vj_oauth_state</strong> — a ten-minute security check during Google or Apple sign-in, deleted as soon as you come back.</li>
         </ul>
-        <p>Your browser also stores small preferences locally: your light or dark theme, whether you closed the adverts panel, and — briefly, while you sign up — the date of birth and invite code you entered, which are cleared once your account exists.</p>
+        <p>Your browser also stores small preferences locally: the theme you picked (light, dark or system), whether you closed the adverts panel, and — briefly, while you sign up — that you ticked the age box and the invite code you entered, which are cleared once your account exists.</p>
       </Section>
 
       <Section title="What you can do">
@@ -170,7 +179,7 @@ export default function Privacy() {
       </Section>
 
       <Section title={`Under ${MIN_AGE}s`}>
-        <p>VOIDAJ is not for people under {MIN_AGE}. We ask for a date of birth at sign-up and refuse accounts below that age. If you believe someone under {MIN_AGE} has an account, tell us and we will close it.</p>
+        <p>VOIDAJ is not for people under {MIN_AGE}. Everyone confirms they’re {MIN_AGE} or older when they sign up. If you believe someone under {MIN_AGE} has an account, tell us and we will close it.</p>
       </Section>
 
       <Section title="Changes to this policy">

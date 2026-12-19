@@ -6,7 +6,7 @@ import { Icon } from '../components/Icons.jsx'
 import { VoidajMark, VJ_PATH } from '../components/VoidajMark.jsx'
 import { AuthShowcase } from '../components/AuthShowcase.jsx'
 import * as api from '../api.js'
-import { MIN_AGE, ageOn, latestBirthDate, savedRef, saveRef, saveBirthDate, clearSignUpCarryOver } from '../age.js'
+import { MIN_AGE, savedRef, saveRef, saveBirthDate, clearSignUpCarryOver } from '../age.js'
 import { COUNTRIES, guessCountry, flagOf } from '../countries.js'
 
 // Brand marks for the two sign-in buttons (each company's own logo, as
@@ -36,7 +36,7 @@ function SocialSignIn({ locked, onGo }) {
       {[['google', 'Google', <GoogleG key="g" />], ['apple', 'Apple', <AppleLogo key="a" />]].map(([id, label, logo]) => (
         on?.[id]
           ? (locked
-            ? <button key={id} type="button" className={`btn auth-social-btn ${id}`} disabled title="Enter your date of birth first">{logo} Continue with {label}</button>
+            ? <button key={id} type="button" className={`btn auth-social-btn ${id}`} disabled title={`Tick “I’m ${MIN_AGE} or older” first`}>{logo} Continue with {label}</button>
             : <a key={id} href={`/api/auth/${id}/start`} onClick={onGo} className={`btn auth-social-btn ${id}`}>{logo} Continue with {label}</a>)
           : <button key={id} type="button" className={`btn auth-social-btn ${id}`} disabled title={on ? `Sign in with ${label} isn’t set up yet` : undefined}>
               {logo} Continue with {label}{on && <em>Not set up yet</em>}
@@ -47,18 +47,16 @@ function SocialSignIn({ locked, onGo }) {
 }
 
 export default function Auth() {
-  const { login, register } = useApp()
+  const { login, register, refreshMe } = useApp()
   const navigate = useNavigate()
   // ?mode=login opens on sign-in (the "Log in" link on the welcome card).
   const [params] = useSearchParams()
   const [mode, setMode] = useState(params.get('mode') === 'login' ? 'login' : 'register')
   // `website` is a trap: it's hidden from people, so only bots fill it in.
-  const [form, setForm] = useState({ name: '', email: '', password: '', birthDate: '', country: guessCountry(), website: '' })
+  const [form, setForm] = useState({ name: '', email: '', password: '', over16: false, country: guessCountry(), website: '' })
   // An invite link (/auth?ref=…) is remembered until the account is made.
   useEffect(() => { if (params.get('ref')) saveRef(params.get('ref')) }, [params])
-  const age = ageOn(form.birthDate)
-  const tooYoung = age !== null && age < MIN_AGE
-  const ageOk = age !== null && age >= MIN_AGE && age <= 120
+  const ageOk = form.over16 === true
   const locked = mode === 'register' && !ageOk
   // A failed Google / Apple sign-in comes back as ?error=…
   const [error, setError] = useState(params.get('error') || '')
@@ -111,6 +109,30 @@ export default function Auth() {
 
   const switchTo = (m) => { setMode(m); setError(''); setStep('choose') }
 
+  // Forgot password (Nuel, Dec 3): an emailed code, then a new password.
+  const [resetSent, setResetSent] = useState(false)
+  const [newPassword, setNewPassword] = useState('')
+  const sendReset = async (e) => {
+    e?.preventDefault()
+    setError(''); setBusy(true)
+    try {
+      const r = await api.forgotPassword(form.email)
+      setResetSent(true); setCode('')
+      setCodeNote(r.devCode ? `Email isn’t set up here, so your code is ${r.devCode}.` : `If ${form.email} has a VOIDAJ account, a 6-digit code is on its way. Check spam too.`)
+    } catch (err) { setError(err.message) }
+    setBusy(false)
+  }
+  const doReset = async (e) => {
+    e.preventDefault()
+    setError(''); setBusy(true)
+    try {
+      await api.resetPassword(form.email, code, newPassword)
+      const u = await refreshMe()
+      navigate(u?.onboarded ? '/home' : '/welcome')
+    } catch (err) { setError(err.message) }
+    setBusy(false)
+  }
+
   return (
     <div className="auth-screen">
       {/* The VJ mark, huge and faint, drifting behind the card. */}
@@ -142,13 +164,45 @@ export default function Auth() {
         <div className="auth-tagline"><span>Connect.</span><span>Discover.</span><span>Grow.</span></div>
 
         {mode === 'register' && step === 'choose' && (
-          <label className="field auth-age">
-            <span><Icon name="calendar" size={14} /> First, your date of birth</span>
-            <input type="date" value={form.birthDate} onChange={set('birthDate')} max={latestBirthDate()} min="1900-01-01" aria-describedby="age-note" />
-            <em id="age-note" className={tooYoung ? 'auth-age-no' : ''}>{tooYoung ? `Sorry — you need to be at least ${MIN_AGE} to join VOIDAJ.` : `You need to be ${MIN_AGE} or older. Only you can see this.`}</em>
+          <label className="check-row auth-age auth-age-tick">
+            <input type="checkbox" checked={form.over16} onChange={(e) => setForm((f) => ({ ...f, over16: e.target.checked }))} />
+            <span>I confirm I’m {MIN_AGE} or older</span>
           </label>
         )}
-        {step === 'code' ? (
+        {step === 'forgot' ? (
+          <form onSubmit={resetSent ? doReset : sendReset} className="auth-form">
+            <button type="button" className="auth-back link-btn" onClick={() => { setError(''); setResetSent(false); setStep('email') }}>
+              <Icon name="back" size={14} /> Back to sign in
+            </button>
+            <h2 className="auth-sub">Reset your password</h2>
+            {!resetSent ? (
+              <>
+                <p className="auth-note">Enter the email you use for VOIDAJ and we’ll send you a code.</p>
+                <label className="field">
+                  <span><Icon name="mail" size={14} /> Email</span>
+                  <input type="email" value={form.email} onChange={set('email')} placeholder="you@example.com" autoComplete="email" autoFocus required />
+                </label>
+                {error && <div className="auth-error"><Icon name="shield" size={14} /> {error}</div>}
+                <button className="btn primary large full" disabled={busy || !form.email}>{busy ? 'One moment…' : 'Send me a code'}<Icon name="arrow" size={16} /></button>
+              </>
+            ) : (
+              <>
+                {codeNote && <p className="auth-note"><Icon name="mail" size={14} /> {codeNote}</p>}
+                <label className="field">
+                  <span><Icon name="lock" size={14} /> Code from the email</span>
+                  <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" autoFocus />
+                </label>
+                <label className="field">
+                  <span><Icon name="lock" size={14} /> New password</span>
+                  <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="At least 6 characters" autoComplete="new-password" />
+                </label>
+                {error && <div className="auth-error"><Icon name="shield" size={14} /> {error}</div>}
+                <button className="btn primary large full" disabled={busy || code.length !== 6 || newPassword.length < 6}>{busy ? 'One moment…' : 'Set new password and sign in'}<Icon name="arrow" size={16} /></button>
+                <button type="button" className="link-btn" onClick={sendReset} disabled={busy}>Send a new code</button>
+              </>
+            )}
+          </form>
+        ) : step === 'code' ? (
           <form onSubmit={submit} className="auth-form">
             <button type="button" className="auth-back link-btn" onClick={() => { setError(''); setStep('email') }}>
               <Icon name="back" size={14} /> Change email
@@ -165,9 +219,9 @@ export default function Auth() {
           </form>
         ) : step === 'choose' ? (
           <>
-            <SocialSignIn locked={locked} onGo={() => { if (mode === 'register') { saveBirthDate(form.birthDate); try { localStorage.setItem('voidaj_country', form.country) } catch { /* private mode */ } } }} />
+            <SocialSignIn locked={locked} onGo={() => { if (mode === 'register') { saveBirthDate('over16'); try { localStorage.setItem('voidaj_country', form.country) } catch { /* private mode */ } } }} />
             <div className="auth-or"><span>or</span></div>
-            <button type="button" className="btn auth-social-btn email" disabled={locked} title={locked ? 'Enter your date of birth first' : undefined}
+            <button type="button" className="btn auth-social-btn email" disabled={locked} title={locked ? `Tick “I’m ${MIN_AGE} or older” first` : undefined}
               onClick={() => { setError(''); setStep('email') }}>
               <Icon name="mail" size={17} /> Continue with email
             </button>
@@ -203,6 +257,9 @@ export default function Auth() {
               <span><Icon name="lock" size={14} /> Password</span>
               <input type="password" value={form.password} onChange={set('password')} placeholder="At least 6 characters" autoComplete={mode === 'register' ? 'new-password' : 'current-password'} />
             </label>
+            {mode === 'login' && (
+              <button type="button" className="link-btn auth-forgot" onClick={() => { setError(''); setResetSent(false); setStep('forgot') }}>Forgot password?</button>
+            )}
 
             {error && <div className="auth-error"><Icon name="shield" size={14} /> {error}</div>}
 

@@ -88,7 +88,11 @@ export const FALLBACK_ADS = [
 // open). A real ad opens the advertiser's link, or its page on VOIDAJ. The
 // built-in example ads lead nowhere real, so tapping one offers the
 // "Advertise your business" form instead (`onExample`).
-const adTarget = (ad) => ad.link || `/business/${ad.id}`
+// A link to a page on VOIDAJ itself (a post, an event) opens in place.
+const adTarget = (ad) => {
+  const own = /^https?:\/\/(www\.)?voidaj\.com(\/[^\s]*)?$/i.exec(ad.link || '')
+  return own ? (own[2] || '/') : (ad.link || `/business/${ad.id}`)
+}
 const isExample = (ad) => String(ad.id).startsWith('fallback')
 const shownAds = new Set()
 
@@ -357,3 +361,31 @@ export function SearchAd({ ad }) {
     </div>
   )
 }
+
+// An advert inside the feed, shaped like a post (Nuel, Dec 6–7: "more
+// distinctive", with an X sponsored post as the example): the advertiser,
+// a "Sponsored" label, their line, a big picture and the button.
+export function SponsoredPost({ ad }) {
+  useEffect(() => {
+    if (shownAds.has('feed:' + ad.id)) return
+    shownAds.add('feed:' + ad.id); api.track('ad_impression', ad.id)
+  }, [ad.id])
+  const cover = coverOf(ad)
+  const to = adTarget(ad)
+  const tapped = () => api.track('ad_click', ad.id)
+  const inner = (
+    <>
+      <header className="sp-head">
+        <AdMark ad={ad} size={40} />
+        <span className="sp-who"><strong>{ad.businessName}</strong><em>Sponsored</em></span>
+      </header>
+      {ad.tagline && <p className="sp-line">{ad.tagline}</p>}
+      <span className="sp-cover" style={cover ? { backgroundImage: `url(${cover})` } : undefined} />
+      <span className="sp-foot"><span className="sp-host">{/^https?:/.test(to) ? to.replace(/^https?:\/\/(www\.)?/, '').split('/')[0] : 'voidaj.com'}</span><span className="sp-cta">{ad.ctaLabel || 'Learn more'}</span></span>
+    </>
+  )
+  return /^https?:/.test(to)
+    ? <a className="card sponsored-post" style={{ '--accent': ad.accent }} href={to} target="_blank" rel="noopener noreferrer sponsored" onClick={tapped}>{inner}</a>
+    : <Link className="card sponsored-post" style={{ '--accent': ad.accent }} to={to} onClick={tapped}>{inner}</Link>
+}
+export const realAds = (ads) => ads.filter((a) => !isExample(a))

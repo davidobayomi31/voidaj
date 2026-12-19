@@ -3,9 +3,10 @@
 // Following / Nearby and a feed of posts with events, people to follow
 // and jobs woven in between.
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { seenSnapshot, watchSeen } from '../seenPosts.js'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { EVENTS, USERS, PURPOSE } from '../data/seed.js'
-import { placeLabel, findCity } from '../places.js'
+import { placeLabel, findCity, countryView } from '../places.js'
 import { heroPhotos, worldHeroPhotos } from '../heroPhotos.js'
 import { Avatar, FavoriteButton } from '../components/bits.jsx'
 import { useCommunities, findCommunity } from '../communities.js'
@@ -15,7 +16,7 @@ import { ActiveFriends } from '../components/ActiveFriends.jsx'
 import { FeedPost, FeedComposer } from '../components/Feed.jsx'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
-import { useAds, pickSearchAd, SearchAd, HomeAds } from '../components/AdsRail.jsx'
+import { useAds, pickSearchAd, SearchAd, HomeAds, SponsoredPost, realAds } from '../components/AdsRail.jsx'
 import { JobCard } from './Jobs.jsx'
 
 const day = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric' })
@@ -181,20 +182,45 @@ export function PersonTile({ person }) {
 // and while the tab is hidden.
 function HeroSlides({ photos, every = 6000 }) {
   const [i, setI] = useState(0)
+  // Photos join the page one at a time, just before their turn. Mounting
+  // them all (and preloading every one) made phones fetch ~4 MB at once, so
+  // the first photo, the page's largest element, took 20+ seconds to show
+  // on a slow connection (PageSpeed LCP, Dec 18).
+  const [shown, setShown] = useState(1)
   const sig = photos.map((p) => p.src).join()
+  useEffect(() => { setI(0); setShown(1) }, [sig])
   useEffect(() => {
     const still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
     if (still || photos.length < 2) return
-    photos.forEach(({ src }) => { const img = new Image(); img.src = src })
-    const t = setInterval(() => { if (!document.hidden) setI((n) => (n + 1) % photos.length) }, every)
-    return () => clearInterval(t)
+    const t = setInterval(() => {
+      if (document.hidden) return
+      setI((n) => (n + 1) % photos.length)
+    }, every)
+    // The next photo starts loading a little before it's needed.
+    const ahead = setTimeout(() => setShown((k) => Math.max(k, 2)), Math.max(0, every - 2500))
+    return () => { clearInterval(t); clearTimeout(ahead) }
   }, [sig, every]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (i > 0) setShown((k) => Math.min(photos.length, Math.max(k, i + 2))) }, [i, photos.length])
   return (
     <div className="hero-slides" aria-hidden="true">
-      {photos.map(({ src, at }, n) => (
-        <Cover key={src} src={src} at={at} className={`hero-x-photo hero-slide${n === i ? ' on' : ''}`} />
+      {photos.slice(0, shown).map(({ src, at }, n) => (
+        <HeroPhoto key={src} src={src} at={at} first={n === 0} className={`hero-x-photo hero-slide${n === i ? ' on' : ''}${n === 0 ? ' first' : ''}`} />
       ))}
     </div>
+  )
+}
+
+// A hero photo: a lighter copy for phones (-m.jpg, 1080px wide) and the full
+// one for bigger screens. The first is fetched straight away and first in
+// line; the rest wait their turn.
+function HeroPhoto({ src, at, first, className }) {
+  const [ok, setOk] = useState(true)
+  if (!src || !ok) return null
+  const small = /^\/images\/hero\/[a-z0-9-]+\.jpg$/.test(src) ? src.replace(/\.jpg$/, '-m.jpg') : null
+  return (
+    <img className={className} src={src} srcSet={small ? `${small} 1080w, ${src} 1600w` : undefined} sizes={small ? '100vw' : undefined}
+      alt="" loading={first ? 'eager' : 'lazy'} fetchpriority={first ? 'high' : 'low'} decoding={first ? 'sync' : 'async'}
+      style={at ? { objectPosition: at } : undefined} onError={() => setOk(false)} />
   )
 }
 
@@ -228,7 +254,10 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
   const photos = user ? heroPhotos(homeCity, user.country) : worldHeroPhotos()
   // Members get their city's street map behind the hero; the arrow clears the
   // panel away so the map can be seen (and moved) properly.
-  const place = user && homeCity ? findCity(homeCity, user.country) : null
+  // A city we don't know still gets a map: the member's country (David,
+  // Dec 3: "what happened to the map?" when the city wasn't found).
+  const known = user && homeCity ? findCity(homeCity, user.country) : null
+  const place = user ? (known || (user.country ? { ...countryView(user.country), wide: true } : null)) : null
   const [clear, setClear] = useState(false)
   // Scrolled past the map, it shrinks to an icon beside the search bar
   // (Nuel, Nov 28). The top bar listens for this; tapping the icon brings
@@ -267,7 +296,7 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
   return (
     <section ref={heroRef} className={`hero-x hero-x-clear${place ? ' hero-x-mapped' : ''}${place && clear ? ' hero-x-see' : ''}`}>
       {place
-        ? <Suspense fallback={<HeroSlides photos={photos} />}><HeroMap lon={place.lon} lat={place.lat} mode={mode} label={`Map of ${city}`} events={mapEvents} onOpenEvent={(e) => navigate(`/event/${e.id}`)} /></Suspense>
+        ? <Suspense fallback={<HeroSlides photos={photos} />}><HeroMap lon={place.lon} lat={place.lat} zoom={place.wide ? place.zoom : undefined} mode={mode} label={`Map of ${city}`} events={mapEvents} onOpenEvent={(e) => navigate(`/event/${e.id}`)} /></Suspense>
         : <HeroSlides key={photos.map((p) => p.src).join()} photos={photos} />}
       <div className="hero-x-shade" aria-hidden="true" />
       {place && (
@@ -376,6 +405,7 @@ export default function Home() {
   }, [])
   const [tab, setTab] = useState('foryou')
   const [feed, setFeed] = useState(null)
+  const allAds = useAds()
   const [posts, setPosts] = useState([])
   const [jobs, setJobs] = useState([])
   const [madeEvents, setMadeEvents] = useState([])
@@ -384,12 +414,18 @@ export default function Home() {
   // Tapping Home while on Home goes to the top and loads the newest posts,
   // like Instagram and TikTok (Nuel, Dec 3). App.jsx sends the signal.
   const [fresh, setFresh] = useState(0)
+  // What you'd already seen when this feed loaded: new posts go first, then
+  // "You're all caught up", then the rest (David, Dec 3, like Instagram).
+  const [seen, setSeen] = useState(() => seenSnapshot())
+  const feedBox = useRef(null)
+  useEffect(() => watchSeen(feedBox.current), [feed])
   useEffect(() => {
     const on = () => setFresh((n) => n + 1)
     window.addEventListener('voidaj:home-refresh', on)
     return () => window.removeEventListener('voidaj:home-refresh', on)
   }, [])
   useEffect(() => {
+    setSeen(seenSnapshot())
     if (!fresh) setFeed(null)
     api.feed(tab === 'following' ? 'following' : 'foryou').then(setFeed).catch(() => { if (!fresh) setFeed([]) })
   }, [tab, user?.id, fresh])
@@ -400,7 +436,6 @@ export default function Home() {
     api.listEvents().then((list) => setMadeEvents(list.filter((e) => e.date >= today))).catch(() => {})
   }, [])
 
-  if (user && !loading && !profile.onboarded) return <Navigate to="/welcome" replace />
 
   // Events members have planned come first, then the city calendar.
   const events = [...madeEvents, ...[...EVENTS].sort((a, b) => a.date.localeCompare(b.date))].slice(0, 8)
@@ -418,14 +453,18 @@ export default function Home() {
   // A place picked on Explore → Places (Lagos, Ibadan, Abuja…) shows here
   // until the member goes back to their own city (Nuel, Nov 27: "Places is
   // not working properly" — Home used to ignore the choice).
-  const city = place || profile.city || ''
+  // A small typo in the profile city ("Totonto") still shows the right
+  // city, spelled properly (David, Dec 3).
+  const typed = place || profile.city || ''
+  const city = (typed && findCity(typed, user?.country || profile.country)?.name) || typed
   // The fourth box on the Home card: businesses in this city (Nuel, Nov 28).
   const [bizCount, setBizCount] = useState(null)
   useEffect(() => {
     if (!user) return
     api.listBusinesses({ city }).then((b) => setBizCount(b.length)).catch(() => setBizCount(null))
   }, [user?.id, city]) // eslint-disable-line react-hooks/exhaustive-deps
-  const away = !!profile.city && city.toLowerCase() !== profile.city.toLowerCase()
+  const homeName = (profile.city && findCity(profile.city, user?.country || profile.country)?.name) || profile.city || ''
+  const away = !!homeName && city.toLowerCase() !== homeName.toLowerCase()
   // Nearby: posts for your city and from local communities.
   const shown = feed && (tab === 'nearby'
     ? feed.filter((p) => p.audience === 'city' || (p.community && findCommunity(p.community.id)?.scope !== 'global'))
@@ -444,14 +483,32 @@ export default function Home() {
         <div className="card-grid two">{jobs.slice(0, 2).map((j) => <JobCard key={j.id} job={j} />)}</div>
       </section>),
   ].filter(Boolean)
-  const weave = (list) => [
-    ...list.flatMap((p, n) => [
-      <FeedPost key={p.id} post={p} onLoomed={(np) => np.audience !== 'community' && setFeed((f) => [np, ...(f || [])])} />,
-      ...rowsAfter(n),
-    ]),
-    ...[1, 3, 5].filter((n) => n >= list.length).flatMap(rowsAfter),
-  ]
+  const caughtUp = (n) => (
+    <div key="caught-up" className="feed-caught-up" role="separator">
+      <span className="feed-caught-up-icon"><Icon name="check" size={18} /></span>
+      <b>You’re all caught up</b>
+      <em>{n ? `You’ve seen the ${n === 1 ? 'new post' : `${n} new posts`} since you were last here.` : 'No new posts since you were last here.'} Below: posts you’ve already seen.</em>
+    </div>
+  )
+  const feedAds = realAds(allAds)
+  const weave = (all) => {
+    const unseen = all.filter((p) => !seen.has(p.id))
+    const old = all.filter((p) => seen.has(p.id))
+    const list = [...unseen, ...old]
+    return [
+      ...list.flatMap((p, n) => [
+        ...(old.length && n === unseen.length ? [caughtUp(unseen.length)] : []),
+        <FeedPost key={p.id} post={p} onLoomed={(np) => np.audience !== 'community' && setFeed((f) => [np, ...(f || [])])} />,
+        ...rowsAfter(n),
+        // A sponsored post after the 4th post, then every 8th.
+        ...(feedAds.length && n >= 3 && (n - 3) % 8 === 0 ? [<SponsoredPost key={`sp-${n}`} ad={feedAds[((n - 3) / 8) % feedAds.length]} />] : []),
+      ]),
+      ...[1, 3, 5].filter((n) => n >= list.length).flatMap(rowsAfter),
+    ]
+  }
 
+  // After every hook (an early return above them crashed Home for new accounts).
+  if (user && !loading && !profile.onboarded) return <Navigate to="/welcome" replace />
   return (
     <div className="page home2 home3">
       <Hero user={user} first={first} city={city} home={away ? profile.city : null} onHome={() => setPlace(null)} me={user ? <YourSpace inHero /> : null} counts={{
@@ -467,7 +524,8 @@ export default function Home() {
       {!user && !loading ? <Landing communities={visitorCommunities} /> : <>
 
       {/* Phones only: on larger screens the header search does this. */}
-      <HomeSearch communities={communities} posts={posts} jobs={jobs} events={[...madeEvents, ...EVENTS]} floating={mapAway !== null} show={!!mapAway} />
+      {/* Nuel, Dec 6: "Delete search" — no search bar on Home; the search
+          icon in the top bar opens Explore. (HomeSearch kept for later.) */}
 
       <div className="home-body">
         <div className="home-main">
@@ -487,7 +545,7 @@ export default function Home() {
 
           <FeedComposer onPosted={(p) => setFeed((f) => [p, ...(f || [])])} />
 
-          <div className="feed-list stagger">
+          <div className="feed-list stagger" ref={feedBox}>
             {shown === null && [0, 1].map((n) => <div key={n} className="card feed-post skeleton" aria-hidden="true" />)}
             {shown && shown.length === 0 && (
               <div className="card feed-empty">

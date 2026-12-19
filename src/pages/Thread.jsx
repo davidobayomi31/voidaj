@@ -6,9 +6,11 @@ import { findCommunity } from '../communities.js'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { useSeo, isSampleId } from '../seo.js'
+import { askConfirm } from '../components/ConfirmHost.jsx'
 import { Icon } from '../components/Icons.jsx'
 import { Avatar } from '../components/bits.jsx'
 import { EngageBar, RichText } from '../components/Engage.jsx'
+import { LinkCard } from '../components/LinkCard.jsx'
 import { ReportButton } from '../components/ReportButton.jsx'
 import { PostActions } from '../components/PostActions.jsx'
 import { MediaView } from '../components/Media.jsx'
@@ -131,7 +133,7 @@ function TakeBox({ value, onChange, ...rest }) {
 
 export default function Thread() {
   const { id } = useParams()
-  const { user } = useApp()
+  const { user, follow } = useApp()
   const navigate = useNavigate()
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
@@ -173,14 +175,15 @@ export default function Thread() {
             <div className="post-head">
               <Link to={`/profile/${post.author.id}`} className="name-link"><Avatar user={post.author} size={30} /></Link>
               <div className="meta-dim">
-                <Link to={`/profile/${post.author.id}`} className="name-link"><strong className="post-author">{post.author.name}</strong></Link> · {post.ago} ago
+                <Link to={`/profile/${post.author.id}`} className="name-link"><strong className="post-author">{post.author.name}</strong></Link> · {post.ago} ago{post.editedAt ? ' · edited' : ''}
                 {community && <> · in <Link to={`/community/${community.id}`} style={{ color: community.accent }}>{community.name}</Link></>}
                 {!community && <> · {post.audience === 'city' ? <><Icon name="map-pin" size={12} /> {post.city}</> : <><Icon name="globe" size={12} /> Public</>}</>}
-                {user && post.author.id !== user.id && <> · <Link to={`/chats?dm=${post.author.id}&post=${post.id}`}><Icon name="message-circle" size={12} /> Message</Link></>}
+                {user && post.author.id !== user.id && <> · <button type="button" className="link-btn thread-follow" onClick={async () => { if (user.following?.includes(post.author.id)) { if (!(await askConfirm({ title: `Unfollow ${post.author.name}?`, body: 'Their posts will stop showing in your Following tab.', confirm: 'Unfollow', danger: true }))) return } follow(post.author.id, post.author.name) }}><Icon name={user.following?.includes(post.author.id) ? 'check' : 'user-plus'} size={12} /> {user.following?.includes(post.author.id) ? 'Following' : 'Follow'}</button></>}
               </div>
             </div>
             {post.title && <h1 className="thread-title">{post.title}</h1>}
             {post.body && <p className="thread-body"><RichText text={post.body} /></p>}
+            {post.body && <LinkCard text={post.body} />}
             <MediaView media={post.media} />
             {post.loomOf && !post.loomOf.missing && (
               <Link to={`/post/${post.loomOf.id}`} className="fp-loomed">
@@ -193,7 +196,7 @@ export default function Thread() {
             <EngageBar post={post} stashItem={{ kind: 'post', id: post.id, title: post.title || post.body?.slice(0, 60) || 'Post', subtitle: community ? `in ${community.name}` : '', href: `/post/${post.id}` }} />
             <div className="post-stats">
               <ReportButton targetType="post" targetId={post.id} />
-              <PostActions post={post} onDeleted={() => navigate('/home')} onHidden={() => navigate('/home')} />
+              <PostActions post={post} onEdited={(p) => setData((d) => ({ ...d, post: p }))} onDeleted={() => navigate('/home')} onHidden={() => navigate('/home')} />
             </div>
           </div>
         </div>

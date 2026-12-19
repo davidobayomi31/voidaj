@@ -19,6 +19,9 @@ import { Icon, IconTile } from '../components/Icons.jsx'
 import { MediaButtons, MediaTray, MediaView } from '../components/Media.jsx'
 import { showVerifiedTick } from '../verification.js'
 import { moneyTalk } from '../money-words.js'
+import PageTip from '../components/PageTip.jsx'
+import { LinkCard } from '../components/LinkCard.jsx'
+import { NameBadges } from '../components/Badges.jsx'
 
 // ── Helpers ────────────────────────────────────────────────────────────
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
@@ -162,6 +165,7 @@ function Thread({ messages, meId, other, isGroup, intro }) {
               {m.context && <OriginCard context={m.context} compact />}
               {m.media?.length > 0 && <div className="dm-media" title={stamp(m.createdAt)}><MediaView media={m.media} /></div>}
               {m.body && <div className="dm-bubble" title={stamp(m.createdAt)}>{m.body}</div>}
+              {m.body && <LinkCard text={m.body} />}
               {!isGroup && !mine && moneyTalk(m.body) && <MoneyNote />}
               {last && <Delivery m={m} mine={mine} isGroup={isGroup} />}
             </div>
@@ -198,7 +202,7 @@ function Composer({ onSend, placeholder = 'Type a message…', pending, onDropPe
           <button type="button" className="dm-icon-btn" onClick={onDropPending} aria-label="Don’t attach this"><Icon name="x" size={14} /></button>
         </div>
       )}
-      <MediaTray media={media} setMedia={setMedia} />
+      <MediaTray media={media} setMedia={setMedia} large />
       <div className="dm-composer-pill">
         <MediaButtons media={media} setMedia={setMedia} className="dm-composer-icons" />
         <input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} aria-label="Message" />
@@ -418,6 +422,7 @@ export default function Chats() {
               <Icon name="edit" size={22} />
             </button>
           </header>
+          <div className="dm-tip"><PageTip id="chats" title="Your messages">Chats are private between you and the other person. The Groups tab has group chats, including event circles.</PageTip></div>
 
           <label className="dm-search">
             <Icon name="search" size={16} />
@@ -520,7 +525,7 @@ export default function Chats() {
                 <Link to={`/profile/${dmUser.id}`} className="dm-pane-who">
                   <Face user={dmUser} size={44} />
                   <span>
-                    <strong>{dmUser.name}{showVerifiedTick() && dmUser.idVerified && <Icon name="badge-check" size={14} />}</strong>
+                    <strong>{dmUser.name}<NameBadges user={dmUser} /></strong>
                     <span className="dm-muted">{dmUser.title || 'Voidaj member'}</span>
                   </span>
                 </Link>

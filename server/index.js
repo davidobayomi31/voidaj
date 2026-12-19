@@ -28,6 +28,7 @@ import { uniqueHandle, isHandleClash, usernameTaken, USERNAME_RE, tidyCity, rese
 import { registerUsernameAdmin, recordHandle } from './usernames.js'
 import { adRoutes } from './ads.js'
 import { buildAnalytics } from './analytics.js'
+import { textAllowed } from './content-filter.js'
 import { seedIfEmpty, seedExtras, keepDemoStatuses } from './seed.js'
 import { hashPassword, checkPassword, issueSession, clearSession, attachUser, requireAuth } from './auth.js'
 import { companionReply } from './companion.js'
@@ -35,16 +36,20 @@ import * as social from './social.js'
 import { businessRoutes, businessContext, countEnquiry } from './business.js'
 import { founderRoutes, trackingMiddleware, audit } from './founder.js'
 import { adminSafetyRoutes, isBannedEmail } from './admin-safety.js'
-import { storeImage, loadImage, cleanCover } from './storage.js'
+import { previewRoutes } from './previews.js'
+import { dec18Routes, twoStepPassed, startLifespan } from './dec18.js'
+import { storeImage, cleanCover, isStoredLink, storeDataUrl, startUpload, appendChunk, finishUpload, imageInfo, loadRange, typeForExt, sweepUploads } from './storage.js'
 import { requestLogger, errorHandler, healthHandler } from './monitoring.js'
 import { VERIFICATION_IS_REAL } from './verification.js'
+import globeRoutes from './globe.js'
 
 const app = express()
 // Request id on every response, and a JSON log line for every 5xx
 // (server/monitoring.js).
 app.use(requestLogger)
-// Photos, voice notes and short videos travel inline in JSON for now, so
-// the body limit sits above the default (see cleanMedia below).
+// Uploads arrive in pieces of at most 3 MB (base64 in JSON), and older
+// pages may still send a photo inline, so the body limit sits above the
+// default (see cleanMedia and /api/media/uploads below).
 app.use(express.json({
   limit: '25mb',
   // Paystack signs the exact bytes it sent, so the webhook needs them as-is.
@@ -93,6 +98,10 @@ const ANON_API = { max: 240, windowMs: 60 * 1000 }
 const anonHits = new Map()
 app.use('/api', (req, res, next) => {
   if (req.userId || req.method !== 'GET' || !guard.limitsOn()) return next()
+  // Our own schedulers (GitHub Actions' curl, Vercel cron) call these with a
+  // secret; they check it themselves, so the scraper filter must not answer
+  // first (it did, with a 403, which failed the payments cron every run).
+  if (/^\/(cron|health)(\/|$)/.test(req.path)) return next()
   if (SCRAPER_UA.test(String(req.headers['user-agent'] || ''))) return err(res, 403, 'Sign in to VOIDAJ to see this.')
   const ip = guard.ipOf(req)
   const at = Date.now()
@@ -135,36 +144,46 @@ const uid = (p) => `${p}-${crypto.randomUUID().slice(0, 8)}`
 const now = () => Date.now()
 const NEW_USER_COLORS = ['#D8A63A', '#4A90E8', '#27AE60', '#9B59B6', '#E8734A', '#4AE8D4', '#E84A8A']
 
-const err = (res, code, msg) => res.status(code).json({ error: msg })
+const err = (res, code, msg, extra = {}) => res.status(code).json({ error: msg, ...extra })
 
 // ── Media attachments ────────────────────────────────────────────────
-// Photos (compressed in the browser), short camera videos and voice
-// messages. Placeholder storage: they are kept inline as data URLs until
-// real object storage (and automated scanning for moderation) exists;
-// until then attachments are covered by the normal report flow.
+// Photos (compressed in the browser), GIFs, videos and voice messages.
+// Rows keep only a link to each file (server/storage.js): the browser
+// uploads first and sends the link. An older page may still send a file
+// inline as a data URL; it is stored here and replaced by its link, so
+// nothing heavy is ever saved inside a post or message row again (that is
+// what used up the Supabase egress quota, Dec 11).
 const MEDIA_MAX = 10
 const MEDIA_TYPES = {
-  image: /^image\/(jpeg|png|webp)$/,
-  video: /^video\/(webm|mp4)$/,
+  image: /^image\/(jpeg|png|webp|gif)$/,
+  video: /^video\/(webm|mp4|quicktime)$/,
   audio: /^audio\/(webm|ogg|mp4|mpeg)$/,
 }
-const MEDIA_BYTES = { image: 3 * 1024 * 1024, video: 12 * 1024 * 1024, audio: 3 * 1024 * 1024 }
-function cleanMedia(list) {
+async function cleanMedia(list, ownerId = null, folder = 'posts') {
   if (list == null) return []
   if (!Array.isArray(list)) throw new Error('Attachments are not in a format we understand.')
   if (list.length > MEDIA_MAX) throw new Error(`Up to ${MEDIA_MAX} attachments at a time.`)
-  return list.map((m) => {
+  if (list.filter((m) => m?.kind === 'video').length > 1) throw new Error('One video per post.')
+  const keep = async (src, type) => {
+    if (isStoredLink(src)) return src
+    if (src.startsWith(`data:${type}`)) return storeDataUrl(src, folder, ownerId)
+    throw new Error('That attachment didn’t upload properly. Add it again.')
+  }
+  return Promise.all(list.map(async (m) => {
     const kind = m?.kind
     const type = String(m?.type || '').split(';')[0]
-    const src = String(m?.src || '')
-    if (!MEDIA_TYPES[kind]?.test(type) || !src.startsWith(`data:${type}`)) throw new Error('That file type isn’t supported.')
-    if (src.length * 0.75 > MEDIA_BYTES[kind]) throw new Error('One of the attachments is too large.')
-    const out = { kind, type, src }
+    if (!MEDIA_TYPES[kind]?.test(type)) throw new Error('That file type isn’t supported.')
+    const out = { kind, type, src: await keep(String(m?.src || ''), type) }
+    if (m.poster && kind === 'video') {
+      const poster = String(m.poster)
+      if (isStoredLink(poster)) out.poster = poster
+      else if (poster.startsWith('data:image/')) out.poster = await storeDataUrl(poster, folder, ownerId)
+    }
     if (m.width) out.width = Math.round(Number(m.width)) || undefined
     if (m.height) out.height = Math.round(Number(m.height)) || undefined
     if (m.duration) out.duration = Math.round(Number(m.duration)) || undefined
     return out
-  })
+  }))
 }
 
 // ── Roles + moderation history ───────────────────────────────────────
@@ -183,7 +202,7 @@ app.post('/api/auth/register', async (req, res) => {
   if (!name?.trim()) return err(res, 400, 'Please enter your name.')
   if (!email || !/^\S+@\S+\.\S+$/.test(email)) return err(res, 400, 'Enter a valid email address.')
   if (!password || password.length < 6) return err(res, 400, 'Password must be at least 6 characters.')
-  const ageError = checkAge(req.body?.birthDate)
+  const ageError = checkAge(req.body)
   if (ageError) return err(res, 400, ageError)
   if (!(await guard.registerGuard(req, res))) return
   if (await isBannedEmail(q, email)) return err(res, 403, 'This email can’t be used on VOIDAJ.')
@@ -197,7 +216,7 @@ app.post('/api/auth/register', async (req, res) => {
   if (guard.signupCodeFirst()) {
     const emailKey = String(email).toLowerCase()
     if (!req.body?.code) {
-      const { sent, code } = await guard.stageSignup({ email: emailKey, name: name.trim(), passwordHash: hashPassword(password), birthDate: String(req.body.birthDate), country, ref: req.body?.ref })
+      const { sent, code } = await guard.stageSignup({ email: emailKey, name: name.trim(), passwordHash: hashPassword(password), birthDate: req.body.over16 === true ? null : String(req.body.birthDate), country, ref: req.body?.ref })
       return res.json({ needsCode: true, email: emailKey, sent, ...(sent || process.env.NODE_ENV === 'production' ? {} : { devCode: code }) })
     }
     const checked = await guard.checkSignupCode(emailKey, req.body.code)
@@ -215,7 +234,8 @@ app.post('/api/auth/register', async (req, res) => {
     } catch (e) { if (!isHandleClash(e) || attempt >= 4) throw e }
   }
   // The city starts empty: it's asked in onboarding rather than assumed.
-  await q.run("UPDATE users SET birth_date = ?, referred_by = ?, country = ?, city = '' WHERE id = ?", String(req.body.birthDate), await referrerId(req.body?.ref, id), country, id)
+  await q.run("UPDATE users SET birth_date = ?, age_confirmed_at = ?, referred_by = ?, country = ?, city = '' WHERE id = ?",
+    req.body.over16 === true ? null : String(req.body.birthDate), req.body.over16 === true ? now() : null, await referrerId(req.body?.ref, id), country, id)
   if (confirmedNow) {
     await q.run('UPDATE users SET email_confirmed_at = ? WHERE id = ?', now(), id)
     await guard.clearSignup(String(email).toLowerCase())
@@ -246,7 +266,13 @@ function ageOn(birthDate, today = new Date()) {
   if (today.getMonth() + 1 < m || (today.getMonth() + 1 === m && today.getDate() < d)) age -= 1
   return age
 }
-function checkAge(birthDate) {
+// Nuel, Dec 5: "make it just a tick box that I'm above 16". The tick is
+// what the app sends now; a date of birth is still accepted from older
+// versions of the page.
+function checkAge(body) {
+  if (body?.over16 === true) return null
+  const birthDate = body?.birthDate
+  if (!birthDate) return `Tick the box to confirm you’re ${MIN_AGE} or older.`
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(birthDate || '')) || Number.isNaN(Date.parse(birthDate))) return 'Enter your date of birth.'
   const age = ageOn(birthDate)
   if (age > 120 || age < 0) return 'Enter your real date of birth.'
@@ -267,9 +293,10 @@ async function referrerId(ref, selfId) {
 // date of birth before they can carry on. An invite link they arrived on
 // counts if the account is new.
 app.put('/api/me/age', requireAuth, async (req, res) => {
-  const ageError = checkAge(req.body?.birthDate)
+  const ageError = checkAge(req.body)
   if (ageError) return err(res, 400, ageError)
-  await q.run('UPDATE users SET birth_date = ? WHERE id = ?', String(req.body.birthDate), req.userId)
+  if (req.body.over16 === true) await q.run('UPDATE users SET age_confirmed_at = ? WHERE id = ?', now(), req.userId)
+  else await q.run('UPDATE users SET birth_date = ? WHERE id = ?', String(req.body.birthDate), req.userId)
   // Picked on the sign-up page before going to Google or Apple.
   if (cleanCountry(req.body?.country)) await q.run('UPDATE users SET country = ? WHERE id = ?', cleanCountry(req.body.country), req.userId)
   const fresh = Date.now() - (req.userRow.created_at || 0) < 24 * 60 * 60 * 1000
@@ -299,6 +326,40 @@ app.post('/api/auth/login', async (req, res) => {
   issueSession(res, row.id, row.token_version)
   await recordLogin(req, row.id)
   res.json({ user: await selfUser(row) })
+})
+
+// Forgot password (Nuel, Dec 3: "If someone forgot password?"). Step one
+// emails a code; it always answers the same, so nobody can use it to find
+// out whether an email has an account. Step two checks the code, sets the
+// new password, signs out every other session and signs this one in.
+app.post('/api/auth/forgot', async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase()
+  if (!/^\S+@\S+\.\S+$/.test(email)) return err(res, 400, 'Enter a valid email address.')
+  if (await guard.over(`forgot:${guard.ipOf(req)}`, { max: 8, windowMs: 15 * 60 * 1000 })) return err(res, 429, 'Too many tries. Please wait a few minutes and try again.')
+  await guard.record(`forgot:${guard.ipOf(req)}`)
+  const row = await getUserByEmail(email)
+  let dev = null
+  if (row && !row.is_seed && !row.deleted_at && !row.suspended_at) {
+    const r = await guard.sendResetCode(row)
+    if (!r.sent && process.env.NODE_ENV !== 'production') dev = r.code
+  }
+  res.json({ ok: true, ...(dev ? { devCode: dev } : {}) })
+})
+
+app.post('/api/auth/reset', async (req, res) => {
+  const { email, code, password } = req.body || {}
+  if (!password || password.length < 6) return err(res, 400, 'Password must be at least 6 characters.')
+  const row = await getUserByEmail(String(email || '').trim().toLowerCase())
+  if (!row || row.is_seed || row.deleted_at || row.suspended_at) return err(res, 400, 'That code isn’t right. Check the email and try again.')
+  const check = await guard.checkResetCode(row, code)
+  if (check.error) return err(res, 400, check.error)
+  await q.run(`UPDATE users SET password_hash = ?, reset_code = NULL, reset_code_expires = NULL, reset_code_tries = 0,
+    email_confirmed_at = COALESCE(email_confirmed_at, ?), token_version = COALESCE(token_version, 0) + 1 WHERE id = ?`, hashPassword(password), now(), row.id)
+  const fresh = await getUserById(row.id)
+  await guard.loginSucceeded(row.email)
+  issueSession(res, fresh.id, fresh.token_version)
+  await recordLogin(req, fresh.id)
+  res.json({ user: await selfUser(fresh) })
 })
 
 app.post('/api/auth/logout', async (req, res) => { clearSession(res); res.json({ ok: true }) })
@@ -599,6 +660,21 @@ app.get('/api/me/export', requireAuth, async (req, res) => {
 // and votes. Used when someone deletes their own account and when an admin
 // removes one. Returns { owes: true } (and changes nothing) while a paid job
 // is unfinished.
+// When an admin removes or bans someone, what they put on VOIDAJ goes too:
+// their businesses and listings, events, statuses, live streams and ads. (Posts
+// and takes are hidden by the caller.) Deleting your own account keeps the
+// older rules in Privacy and Terms until those are changed.
+async function removeOwnedContent(id) {
+  for (const t of ['business_listings', 'business_follows', 'business_reviews', 'business_promotions']) {
+    await q.run(`DELETE FROM ${t} WHERE business_id IN (SELECT id FROM businesses WHERE owner_id = ?)`, id)
+  }
+  await q.run('DELETE FROM businesses WHERE owner_id = ?', id)
+  await q.run('DELETE FROM events WHERE creator_id = ?', id)
+  await q.run('DELETE FROM statuses WHERE user_id = ?', id)
+  await q.run('DELETE FROM live_streams WHERE host_id = ?', id)
+  await q.run('DELETE FROM ads WHERE owner_id = ?', id)
+}
+
 async function eraseAccount(id) {
   // Deleting the account isn't a way out of a paid job: not while someone is
   // waiting to be paid by you, you're waiting to be paid, or a job you're on
@@ -663,17 +739,16 @@ app.delete('/api/auth/me', requireAuth, async (req, res) => {
   res.json({ ok: true })
 })
 
-app.post('/api/support', async (req, res) => {
-  const body = String(req.body?.body || '').trim()
-  if (body.length < 5) return err(res, 400, 'Tell us a little more about what happened.')
-  const kind = ['problem', 'question', 'idea'].includes(req.body?.kind) ? req.body.kind : 'problem'
-  await q.run('INSERT INTO support_requests (id, user_id, kind, body, page, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-    uid('sup'), req.userId, kind, body.slice(0, 4000), String(req.body?.page || '').slice(0, 200), now())
-  res.json({ ok: true })
-})
+// Report a problem: server/dec18.js (tickets, Dec 18).
 
 // ── Admin (the CEO's view of every account) ───────────────────────────
-const requireAdmin = (req, res, next) => (req.userRow?.is_admin ? next() : err(res, 403, 'Only admins can see this.'))
+// Admins also confirm an emailed code before the dashboard answers
+// (server/dec18.js); the code routes themselves are open to them.
+const requireAdmin = (req, res, next) => {
+  if (!req.userRow?.is_admin) return err(res, 403, 'Only admins can see this.')
+  if (!req.path.startsWith('/api/admin/two-step') && !twoStepPassed(req)) return err(res, 403, 'Confirm the code we emailed you first.', { code: 'two_step' })
+  next()
+}
 
 async function adminUsers() {
   const rows = await q.all(`SELECT u.*,
@@ -707,6 +782,7 @@ app.delete('/api/admin/users/:id', requireAuth, requireAdmin, async (req, res) =
   await q.run('UPDATE posts SET hidden = 1 WHERE author_id = ?', row.id)
   await q.run('UPDATE comments SET hidden = 1 WHERE author_id = ?', row.id)
   const done = await eraseAccount(row.id)
+  if (!done.owes) await removeOwnedContent(row.id)
   if (done.owes) return err(res, 400, 'This account has a paid job that isn’t finished. Settle it under Disputes first.')
   await audit(q, req, 'member.removed', `${row.name} (${row.id})`)
   res.json({ ok: true })
@@ -786,7 +862,7 @@ app.post('/api/admin/reports/:id', requireAuth, requireAdmin, async (req, res) =
 })
 
 // Suspend, ban and take down (Dec 3, server/admin-safety.js).
-adminSafetyRoutes(app, { q, requireAuth, requireAdmin, err, audit, eraseAccount, publicUser, getUserById })
+adminSafetyRoutes(app, { q, requireAuth, requireAdmin, err, audit, eraseAccount, removeOwnedContent, publicUser, getUserById })
 
 // The Founder Dashboard's numbers, money, exports and access (Dec 3).
 founderRoutes(app, { q, requireAuth, requireAdmin, err, publicUser })
@@ -900,6 +976,7 @@ app.post('/api/communities', requireAuth, guard.requireConfirmed, async (req, re
     id, name, String(b.tagline || '').trim().slice(0, 120), String(b.description || '').trim().slice(0, 1000),
     scope, city, accent, icon, JSON.stringify(tags), JSON.stringify(rules), req.userId, now(), cover)
   await q.run('UPDATE communities SET category = ?, country = ?, expires_at = ? WHERE id = ?', cleanCategory(b.category), req.userRow.country || DEFAULT_COUNTRY, expiryFor(b.keepFor), id)
+  if (b.needsApproval) await q.run('UPDATE communities SET needs_approval = 1 WHERE id = ?', id)
   await q.run("INSERT INTO memberships (user_id, community_id, role, created_at) VALUES (?, ?, 'owner', ?)", req.userId, id, now())
   await logAction(id, req.userId, 'community.created', { summary: name })
   const row = await q.get('SELECT * FROM communities WHERE id = ?', id)
@@ -944,15 +1021,53 @@ app.post('/api/uploads', requireAuth, async (req, res) => {
   } catch (e) { err(res, 400, e.message) }
 })
 
-// Photos saved in the database (see storeImage). Links never change, so
-// browsers and the CDN can keep them for a year.
+// Uploads the browser makes before it posts (photos, GIFs, videos, voice
+// notes). start → then either a direct upload to Supabase Storage through
+// the signed link it returns, or pieces of at most 3 MB to /chunk → finish.
+// The post or message then carries only the link (server/storage.js).
+const MEDIA_FOLDERS = { post: 'posts', message: 'messages', chat: 'chats', status: 'statuses', ticket: 'tickets', verification: 'verification' }
+app.post('/api/media/uploads', requireAuth, async (req, res) => {
+  try {
+    res.json(await startUpload({ type: req.body?.type, size: req.body?.size, folder: MEDIA_FOLDERS[req.body?.for] || 'posts', ownerId: req.userId }))
+  } catch (e) { err(res, 400, e.message) }
+})
+app.post('/api/media/uploads/:id/chunk', requireAuth, async (req, res) => {
+  try { res.json(await appendChunk(req.params.id, req.userId, req.body?.data)) } catch (e) { err(res, 400, e.message) }
+})
+app.post('/api/media/uploads/:id/finish', requireAuth, async (req, res) => {
+  try { res.json(await finishUpload(req.params.id, req.userId)) } catch (e) { err(res, 400, e.message) }
+})
+
+// Files kept in the database (see storage.js). Links never change, so
+// browsers and Vercel's CDN keep them for a year (s-maxage is what lets the
+// CDN cache a function's answer), and each file leaves the database about
+// once instead of on every view. Videos and voice notes are answered in
+// ranges of at most 4 MB (Vercel caps a response at 4.5 MB, and phones ask
+// for videos in ranges anyway).
+const RANGE_MAX = 4 * 1024 * 1024
 app.get('/api/images/:file', async (req, res) => {
-  const id = /^([0-9a-f-]{36})\.(jpg|png|webp)$/.exec(req.params.file)?.[1]
-  const img = id && await loadImage(id)
-  if (!img) return err(res, 404, 'Photo not found.')
-  res.set('Content-Type', img.type)
-  res.set('Cache-Control', 'public, max-age=31536000, immutable')
-  res.send(img.data)
+  const m = /^([0-9a-f-]{36})\.([a-z0-9]{2,4})$/.exec(req.params.file)
+  const info = m && typeForExt(m[2]) && await imageInfo(m[1]).catch(() => null)
+  if (!info) return err(res, 404, 'File not found.')
+  const size = Number(info.size)
+  res.set('Content-Type', info.type)
+  res.set('Cache-Control', 'public, max-age=31536000, s-maxage=31536000, immutable')
+  res.set('Accept-Ranges', 'bytes')
+  const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ''))
+  if (range && (range[1] || range[2])) {
+    let start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]))
+    let end = range[1] && range[2] ? Number(range[2]) : size - 1
+    if (start >= size || start > end) { res.set('Content-Range', `bytes */${size}`); return res.status(416).end() }
+    end = Math.min(end, size - 1, start + RANGE_MAX - 1)
+    res.status(206).set('Content-Range', `bytes ${start}-${end}/${size}`)
+    return res.send(await loadRange(m[1], start, end - start + 1))
+  }
+  if (size > RANGE_MAX) {
+    // Too big for one answer: send the first part as a range; players carry on from there.
+    res.status(206).set('Content-Range', `bytes 0-${RANGE_MAX - 1}/${size}`)
+    return res.send(await loadRange(m[1], 0, RANGE_MAX))
+  }
+  res.send(await loadRange(m[1], 0, size))
 })
 
 // ── Events ───────────────────────────────────────────────────────────
@@ -1045,6 +1160,11 @@ app.post('/api/communities/:id/join', requireAuth, async (req, res) => {
   // owner or admins (see /roles), or come from starting a community.
   // ON CONFLICT makes two quick taps (or two tabs) safe: only the insert
   // that actually adds the membership bumps the member count.
+  const already = await q.get('SELECT 1 FROM memberships WHERE user_id = ? AND community_id = ?', req.userId, row.id)
+  if (row.needs_approval && !already) {
+    await q.run('INSERT INTO join_requests (user_id, community_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', req.userId, row.id, now())
+    return res.json({ community: await serializeCommunity(row, req.userId), user: await selfUser(req.userRow), requested: true })
+  }
   const { changes } = await q.run("INSERT INTO memberships (user_id, community_id, role, created_at) VALUES (?, ?, 'member', ?) ON CONFLICT DO NOTHING", req.userId, row.id, now())
   if (changes) await q.run('UPDATE communities SET member_count = member_count + 1 WHERE id = ?', row.id)
   res.json({ community: await serializeCommunity(row, req.userId), user: await selfUser(req.userRow) })
@@ -1053,10 +1173,80 @@ app.post('/api/communities/:id/join', requireAuth, async (req, res) => {
 app.post('/api/communities/:id/leave', requireAuth, async (req, res) => {
   // A community always needs its owner; handing ownership over comes later.
   if (await roleIn(req.userId, req.params.id) === 'owner') return err(res, 400, 'Owners can’t leave their own community.')
+  await q.run('DELETE FROM join_requests WHERE user_id = ? AND community_id = ?', req.userId, req.params.id)
   const existed = await q.run('DELETE FROM memberships WHERE user_id = ? AND community_id = ?', req.userId, req.params.id)
   if (existed.changes) await q.run('UPDATE communities SET member_count = GREATEST(0, member_count - 1) WHERE id = ?', req.params.id)
   const row = await q.get('SELECT * FROM communities WHERE id = ?', req.params.id)
   res.json({ community: row ? await serializeCommunity(row, req.userId) : null, user: await selfUser(await getUserById(req.userId)) })
+})
+
+// ── Join requests and community settings (Nuel, Dec 5) ──────────────
+// Owners and admins choose whether new members need approval; any staff
+// member can accept or decline the people waiting.
+const ownerOrAdmin = (role) => role === 'owner' || role === 'admin'
+
+app.patch('/api/communities/:id/settings', requireAuth, async (req, res) => {
+  const row = await q.get('SELECT * FROM communities WHERE id = ?', req.params.id)
+  if (!row) return err(res, 404, 'Community not found.')
+  if (!ownerOrAdmin(await roleIn(req.userId, row.id))) return err(res, 403, 'Only the owner or an admin can change this.')
+  if (typeof req.body?.needsApproval === 'boolean') {
+    await q.run('UPDATE communities SET needs_approval = ? WHERE id = ?', req.body.needsApproval ? 1 : 0, row.id)
+    await logAction(row.id, req.userId, 'settings.updated', { summary: req.body.needsApproval ? 'New members now need approval' : 'Anyone can join now' })
+    // Turning approval off lets everyone waiting straight in.
+    if (!req.body.needsApproval) {
+      const waiting = await q.all('SELECT user_id FROM join_requests WHERE community_id = ?', row.id)
+      for (const w of waiting) await addMember(row.id, w.user_id)
+      await q.run('DELETE FROM join_requests WHERE community_id = ?', row.id)
+    }
+  }
+  res.json({ community: await serializeCommunity(await q.get('SELECT * FROM communities WHERE id = ?', row.id), req.userId) })
+})
+
+async function addMember(communityId, userId) {
+  const { changes } = await q.run("INSERT INTO memberships (user_id, community_id, role, created_at) VALUES (?, ?, 'member', ?) ON CONFLICT DO NOTHING", userId, communityId, now())
+  if (changes) await q.run('UPDATE communities SET member_count = member_count + 1 WHERE id = ?', communityId)
+}
+
+app.get('/api/communities/:id/requests', requireAuth, async (req, res) => {
+  if (!isStaff(await roleIn(req.userId, req.params.id))) return err(res, 403, 'Only this community’s staff can see requests.')
+  const rows = await q.all(`SELECT u.*, r.created_at AS asked_at FROM join_requests r JOIN users u ON u.id = r.user_id
+    WHERE r.community_id = ? AND u.deleted_at IS NULL ORDER BY r.created_at ASC`, req.params.id)
+  res.json({ requests: rows.map((r) => ({ user: publicUser(r), at: Number(r.asked_at) })) })
+})
+
+app.post('/api/communities/:id/requests/:userId', requireAuth, async (req, res) => {
+  const row = await q.get('SELECT * FROM communities WHERE id = ?', req.params.id)
+  if (!row) return err(res, 404, 'Community not found.')
+  if (!isStaff(await roleIn(req.userId, row.id))) return err(res, 403, 'Only this community’s staff can answer requests.')
+  const asked = await q.get('SELECT 1 FROM join_requests WHERE user_id = ? AND community_id = ?', req.params.userId, row.id)
+  if (!asked) return err(res, 404, 'That request has already been answered.')
+  await q.run('DELETE FROM join_requests WHERE user_id = ? AND community_id = ?', req.params.userId, row.id)
+  const accept = req.body?.accept === true
+  if (accept) await addMember(row.id, req.params.userId)
+  await logAction(row.id, req.userId, accept ? 'request.accepted' : 'request.declined', { targetUserId: req.params.userId, summary: '' })
+  res.json({ ok: true, accepted: accept })
+})
+
+// Delete a community: its owner, or the VOIDAJ team. Its posts are hidden,
+// and its members, events, chats and requests go with it.
+app.delete('/api/communities/:id', requireAuth, async (req, res) => {
+  const row = await q.get('SELECT * FROM communities WHERE id = ?', req.params.id)
+  if (!row) return err(res, 404, 'Community not found.')
+  const role = await roleIn(req.userId, row.id)
+  if (role !== 'owner' && !req.userRow.is_admin) return err(res, 403, 'Only the owner can delete this community.')
+  await transaction(async (t) => {
+    await t.run('UPDATE posts SET hidden = 1 WHERE community_id = ?', row.id)
+    await t.run('DELETE FROM chat_messages WHERE chat_id IN (SELECT id FROM chats WHERE community_id = ?)', row.id)
+    await t.run('DELETE FROM chat_members WHERE chat_id IN (SELECT id FROM chats WHERE community_id = ?)', row.id)
+    await t.run('DELETE FROM chats WHERE community_id = ?', row.id)
+    await t.run('DELETE FROM events WHERE community_id = ?', row.id)
+    await t.run('DELETE FROM join_requests WHERE community_id = ?', row.id)
+    await t.run('DELETE FROM ratings WHERE community_id = ?', row.id)
+    await t.run('DELETE FROM memberships WHERE community_id = ?', row.id)
+    await t.run('DELETE FROM communities WHERE id = ?', row.id)
+  })
+  await audit(q, req, 'community.deleted', `${row.name} (${row.id})`)
+  res.json({ ok: true, user: await selfUser(await getUserById(req.userId)) })
 })
 
 // Community ratings — a light trust signal so members can vouch that a
@@ -1233,6 +1423,25 @@ app.delete('/api/posts/:id', requireAuth, async (req, res) => {
   await q.run('UPDATE posts SET hidden = 1 WHERE id = ?', row.id)
   res.json({ ok: true })
 })
+// Edit your own post (Nuel, Dec 4: "Can someone edit a post?"). Words and
+// photos can change; where it was posted can't. Shows "edited" afterwards.
+app.patch('/api/posts/:id', requireAuth, async (req, res) => {
+  const row = await q.get('SELECT * FROM posts WHERE id = ?', req.params.id)
+  if (!row || row.hidden) return err(res, 404, 'Post not found.')
+  if (row.author_id !== req.userId) return err(res, 403, 'You can only edit your own posts.')
+  if (row.loom_of) return err(res, 400, 'A loom can’t be edited. Delete it and loom again.')
+  if (!(await guard.writeGuard(req, res))) return
+  const title = req.body?.title === undefined ? row.title : String(req.body.title || '').trim().slice(0, 140)
+  const body = req.body?.body === undefined ? row.body : String(req.body.body || '').trim()
+  if (!textAllowed(res, title, body)) return
+  let media
+  try { media = req.body?.media === undefined ? JSON.parse(row.media || '[]') : await cleanMedia(req.body.media, req.userId, 'posts') } catch (e) { return err(res, 400, e.message) }
+  if (row.audience === 'community' || row.community_id) {
+    if (!title) return err(res, 400, 'Give your post a title.')
+  } else if (!title && !body && !media.length) return err(res, 400, 'Write something or add a photo first.')
+  await q.run('UPDATE posts SET title = ?, body = ?, media = ?, edited_at = ? WHERE id = ?', title, body, JSON.stringify(media), now(), row.id)
+  res.json({ post: await serializePost(await q.get('SELECT * FROM posts WHERE id = ?', row.id), req.userId) })
+})
 app.delete('/api/comments/:id', requireAuth, async (req, res) => {
   const row = await q.get('SELECT id, author_id FROM comments WHERE id = ?', req.params.id)
   if (!row) return err(res, 404, 'Comment not found.')
@@ -1259,10 +1468,11 @@ const AUDIENCES = ['community', 'city', 'public']
 app.post('/api/posts', requireAuth, async (req, res) => {
   const { communityId, title, body } = req.body || {}
   if (!(await guard.writeGuard(req, res))) return
+  if (!textAllowed(res, title, body)) return
   if (await guard.isDuplicate('posts', 'author_id', req.userId, body)) return err(res, 429, 'You just posted that. Say something new.')
   const audience = AUDIENCES.includes(req.body?.audience) ? req.body.audience : 'community'
   let media
-  try { media = cleanMedia(req.body?.media) } catch (e) { return err(res, 400, e.message) }
+  try { media = await cleanMedia(req.body?.media, req.userId, 'posts') } catch (e) { return err(res, 400, e.message) }
   const id = uid('p')
   if (audience === 'community') {
     if (!title?.trim()) return err(res, 400, 'Give your post a title.')
@@ -1277,6 +1487,8 @@ app.post('/api/posts', requireAuth, async (req, res) => {
     const me = await getUserById(req.userId)
     await q.run(`INSERT INTO posts (id, community_id, author_id, title, body, media, audience, city, created_at) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
       id, req.userId, (title || '').trim(), (body || '').trim(), JSON.stringify(media), audience, me?.city || '', now())
+    // Keep Active: public timeline posts stay up for 90 days (dec18.js).
+    await startLifespan(id)
   }
   res.json({ post: await serializePost(await q.get('SELECT * FROM posts WHERE id = ?', id), req.userId) })
 })
@@ -1325,10 +1537,24 @@ app.get('/api/feed', async (req, res) => {
 // Follows, connections, sparks (likes), looms and takes (replies) on your
 // posts, from the last 30 days. Messages stay in Chat (Nuel, Nov 18:
 // "Messages shouldn't be there"); jobs and reports have their own endpoints.
+app.get('/api/users/:id/bell', requireAuth, async (req, res) => {
+  res.json({ on: !!(await q.get('SELECT 1 FROM user_bells WHERE user_id = ? AND target_id = ?', req.userId, req.params.id)) })
+})
+app.post('/api/users/:id/bell', requireAuth, async (req, res) => {
+  if (req.params.id === req.userId) return err(res, 400, 'That’s you.')
+  const target = await getUserById(req.params.id)
+  if (!target || target.deleted_at) return err(res, 404, 'Person not found.')
+  if (await guard.eitherBlocked(req.userId, target.id)) return err(res, 403, 'You can’t do that.')
+  const had = await q.get('SELECT 1 FROM user_bells WHERE user_id = ? AND target_id = ?', req.userId, target.id)
+  if (had) await q.run('DELETE FROM user_bells WHERE user_id = ? AND target_id = ?', req.userId, target.id)
+  else await q.run('INSERT INTO user_bells (user_id, target_id, created_at) VALUES (?, ?, ?)', req.userId, target.id, now())
+  res.json({ on: !had })
+})
+
 app.get('/api/notifications', requireAuth, async (req, res) => {
   const since = now() - 30 * 24 * 60 * 60 * 1000
   const me = req.userId
-  const [followers, comments, connections, sparks, looms] = await Promise.all([
+  const [followers, comments, connections, sparks, looms, threads, communityPosts, bellPosts, joinRequests] = await Promise.all([
     q.all(`SELECT u.*, f.created_at AS at FROM follows f JOIN users u ON u.id = f.follower_id
       WHERE f.followee_id = ? AND f.created_at > ? AND u.deleted_at IS NULL ORDER BY f.created_at DESC LIMIT 20`, me, since),
     q.all(`SELECT u.*, c.body AS comment, c.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body, p.community_id
@@ -1342,6 +1568,29 @@ app.get('/api/notifications', requireAuth, async (req, res) => {
     q.all(`SELECT u.*, l.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body
       FROM posts l JOIN posts p ON p.id = l.loom_of JOIN users u ON u.id = l.author_id
       WHERE p.author_id = ? AND l.author_id <> ? AND l.created_at > ? AND u.deleted_at IS NULL ORDER BY l.created_at DESC LIMIT 20`, me, me, since),
+    // New takes on posts you took on (David, Dec 3: "if i comment on a post i
+    // should get a notification"). Only ones after your own take.
+    q.all(`SELECT u.*, c.body AS comment, c.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body
+      FROM comments c JOIN posts p ON p.id = c.post_id JOIN users u ON u.id = c.author_id
+      WHERE p.author_id <> ? AND c.author_id <> ? AND c.hidden = 0 AND c.created_at > ? AND u.deleted_at IS NULL
+        AND EXISTS (SELECT 1 FROM comments m WHERE m.post_id = c.post_id AND m.author_id = ? AND m.created_at < c.created_at)
+      ORDER BY c.created_at DESC LIMIT 20`, me, me, since, me),
+    // New posts in communities you're in ("turn on notifications for communities").
+    q.all(`SELECT u.*, p.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body, c.id AS community_id, c.name AS community_name
+      FROM posts p JOIN memberships m ON m.community_id = p.community_id AND m.user_id = ? JOIN communities c ON c.id = p.community_id
+      JOIN users u ON u.id = p.author_id
+      WHERE p.author_id <> ? AND COALESCE(p.hidden, 0) = 0 AND p.loom_of IS NULL AND p.created_at > ? AND u.deleted_at IS NULL
+      ORDER BY p.created_at DESC LIMIT 15`, me, me, since),
+    // New posts by accounts whose bell you turned on.
+    q.all(`SELECT u.*, p.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body
+      FROM posts p JOIN user_bells b ON b.target_id = p.author_id AND b.user_id = ? JOIN users u ON u.id = p.author_id
+      WHERE COALESCE(p.hidden, 0) = 0 AND p.loom_of IS NULL AND p.created_at > ? AND p.created_at > b.created_at AND u.deleted_at IS NULL
+      ORDER BY p.created_at DESC LIMIT 20`, me, since),
+    // People asking to join communities you help run.
+    q.all(`SELECT u.*, r.created_at AS at, c.id AS community_id, c.name AS community_name
+      FROM join_requests r JOIN memberships m ON m.community_id = r.community_id AND m.user_id = ? AND m.role IN ('owner', 'admin', 'moderator')
+      JOIN communities c ON c.id = r.community_id JOIN users u ON u.id = r.user_id
+      WHERE u.deleted_at IS NULL ORDER BY r.created_at DESC LIMIT 30`, me),
   ])
   const title = (r) => (r.post_title || r.post_body || '').slice(0, 60)
   res.json({
@@ -1350,6 +1599,10 @@ app.get('/api/notifications', requireAuth, async (req, res) => {
     comments: comments.map((r) => ({ user: publicUser(r), at: r.at, text: r.comment.slice(0, 120), postId: r.post_id, postTitle: title(r), communityId: r.community_id })),
     sparks: sparks.map((r) => ({ user: publicUser(r), at: r.at, kind: r.kind, postId: r.post_id, postTitle: title(r) })),
     looms: looms.map((r) => ({ user: publicUser(r), at: r.at, postId: r.post_id, postTitle: title(r) })),
+    threads: threads.map((r) => ({ user: publicUser(r), at: r.at, text: r.comment.slice(0, 120), postId: r.post_id, postTitle: title(r) })),
+    joinRequests: joinRequests.map((r) => ({ user: publicUser(r), at: Number(r.at), communityId: r.community_id, communityName: r.community_name })),
+    bellPosts: bellPosts.map((r) => ({ user: publicUser(r), at: r.at, postId: r.post_id, postTitle: title(r) })),
+    communityPosts: communityPosts.map((r) => ({ user: publicUser(r), at: r.at, postId: r.post_id, postTitle: title(r), communityId: r.community_id, communityName: r.community_name })),
   })
 })
 
@@ -1578,7 +1831,25 @@ app.delete('/api/statuses/:id', requireAuth, async (req, res) => {
 app.get('/api/posts/:id', async (req, res) => {
   const row = await q.get('SELECT * FROM posts WHERE id = ?', req.params.id)
   if (!row || row.hidden) return err(res, 404, 'Post not found.')
+  // For "Recently viewed" (David, Dec 3).
+  if (req.userId) await q.run(`INSERT INTO post_views (user_id, post_id, viewed_at) VALUES (?, ?, ?)
+    ON CONFLICT (user_id, post_id) DO UPDATE SET viewed_at = EXCLUDED.viewed_at`, req.userId, row.id, now()).catch(() => {})
   res.json({ post: await serializePost(row, req.userId), comments: await threadForPost(row.id, req.userId) })
+})
+
+// Your recently viewed posts and the posts you sparked (David, Dec 3: "way
+// to see most recent viewed post, and your liked post"). Newest first.
+app.get('/api/me/posts', requireAuth, async (req, res) => {
+  const kind = req.query.kind === 'sparked' ? 'sparked' : 'viewed'
+  const rows = kind === 'sparked'
+    ? await q.all(`SELECT p.*, s.created_at AS at FROM post_sparks s JOIN posts p ON p.id = s.post_id
+        WHERE s.user_id = ? AND COALESCE(p.hidden, 0) = 0 ORDER BY s.created_at DESC LIMIT 50`, req.userId)
+    : await q.all(`SELECT p.*, v.viewed_at AS at FROM post_views v JOIN posts p ON p.id = v.post_id
+        WHERE v.user_id = ? AND COALESCE(p.hidden, 0) = 0 ORDER BY v.viewed_at DESC LIMIT 50`, req.userId)
+  const hide = await blockedEitherWay(req.userId)
+  const posts = []
+  for (const r of rows) if (!hide.has(r.author_id)) posts.push({ ...(await serializePost(r, req.userId)), at: Number(r.at) || null })
+  res.json({ posts })
 })
 
 app.post('/api/posts/:id/comments', requireAuth, async (req, res) => {
@@ -1587,6 +1858,7 @@ app.post('/api/posts/:id/comments', requireAuth, async (req, res) => {
   const { body, parentId } = req.body || {}
   if (!body?.trim()) return err(res, 400, 'Write something first.')
   if (!(await guard.writeGuard(req, res))) return
+  if (!textAllowed(res, body)) return
   if (await guard.isDuplicate('comments', 'author_id', req.userId, body)) return err(res, 429, 'You just said that. Say something new.')
   if (parentId) {
     const parent = await q.get('SELECT id FROM comments WHERE id = ? AND post_id = ?', parentId, post.id)
@@ -2002,6 +2274,9 @@ app.post('/api/jobs', requireAuth, guard.requireConfirmed, async (req, res) => {
     opportunity === 'paid' && openToOffers !== false ? 1 : 0, now())
   await q.run('UPDATE jobs SET kind = ?, opportunity = ?, arrangement = ?, exchange = ?, country = ?, currency = ?, status_at = ? WHERE id = ?',
     kind, opportunity, arrangement, opportunity === 'exchange' ? String(req.body.exchange).trim().slice(0, 200) : '', country, currency, now(), id)
+  // How many people the job needs (Nuel, Dec 11); services are one provider.
+  const needed = kind === 'job' ? Math.min(20, Math.max(1, Math.floor(Number(req.body?.workersNeeded) || 1))) : 1
+  if (needed > 1) await q.run('UPDATE jobs SET workers_needed = ? WHERE id = ?', needed, id)
   res.json({ job: await serializeJob(await q.get('SELECT * FROM jobs WHERE id = ?', id), req.userId) })
 })
 
@@ -2097,7 +2372,7 @@ app.patch('/api/jobs/:id/application', requireAuth, async (req, res) => {
 // keep them; they just can't add another.
 const MAX_PROFILES = 2
 const VOICE_SECTIONS = ['about', 'interests', 'skills', 'work', 'communities', 'posts', 'offers', 'portfolio']
-const HANDLE_RE = /^[a-z0-9][a-z0-9._]{1,28}[a-z0-9]$/
+const HANDLE_RE = /^[a-z0-9][a-z0-9._]{1,18}[a-z0-9]$/
 
 const text = (v, max) => String(v ?? '').trim().slice(0, max)
 const tags = (v) => (Array.isArray(v) ? v : []).map((t) => text(t, 40)).filter(Boolean).slice(0, 20)
@@ -2140,7 +2415,7 @@ async function readVoiceBody(req, res, existing) {
   const sections = (Array.isArray(b.sections) ? b.sections : parseJson(existing?.sections))
     .filter((s, i, a) => VOICE_SECTIONS.includes(s) && a.indexOf(s) === i)
   if (!name) return err(res, 400, 'Give this profile a name, like \u201cWork\u201d.')
-  if (!HANDLE_RE.test(handle)) return err(res, 400, 'Usernames are 3\u201330 characters: letters, numbers, dots or underscores.')
+  if (!HANDLE_RE.test(handle)) return err(res, 400, 'Usernames are 3\u201320 characters: letters, numbers, dots or underscores.')
   if (!sections.length) return err(res, 400, 'Pick at least one section for people to see.')
   if (await handleTaken(handle, existing?.id)) return err(res, 409, `@${handle} is taken. Try another.`)
   // Communities can only be ones the member actually belongs to.
@@ -2296,7 +2571,9 @@ app.get('/api/messages/:userId', requireAuth, async (req, res) => {
   const other = await getUserById(req.params.userId)
   if (!other) return err(res, 404, 'Person not found.')
   await q.run('UPDATE dm_messages SET read = 1 WHERE from_id = ? AND to_id = ?', other.id, req.userId)
-  const rows = await q.all(`SELECT * FROM dm_messages WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?) ORDER BY created_at ASC`, req.userId, other.id, other.id, req.userId)
+  // The latest 200: an open chat asks again every few seconds, and sending
+  // the whole history each time was needless traffic (egress, Dec 18).
+  const rows = (await q.all(`SELECT * FROM dm_messages WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?) ORDER BY created_at DESC LIMIT 200`, req.userId, other.id, other.id, req.userId)).reverse()
   const [byMe, byThem] = await Promise.all([
     q.get('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', req.userId, other.id),
     q.get('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', other.id, req.userId),
@@ -2309,10 +2586,11 @@ app.post('/api/messages/:userId', requireAuth, async (req, res) => {
   if (!other) return err(res, 404, 'Person not found.')
   const body = (req.body?.body || '').trim()
   let media
-  try { media = cleanMedia(req.body?.media) } catch (e) { return err(res, 400, e.message) }
+  try { media = await cleanMedia(req.body?.media, req.userId, 'messages') } catch (e) { return err(res, 400, e.message) }
   if (!body && !media.length) return err(res, 400, 'Write something first.')
   if (await guard.eitherBlocked(req.userId, other.id)) return err(res, 403, `You can’t message ${other.name}.`)
   if (!(await guard.writeGuard(req, res))) return
+  if (!textAllowed(res, body)) return
   const context = await messageContext(req.body?.context, other)
   // An account that hasn't confirmed its email can answer people, but not
   // start new conversations.
@@ -2372,7 +2650,7 @@ app.post('/api/chats/:id/join', requireAuth, async (req, res) => {
 app.get('/api/chats/:id/messages', requireAuth, async (req, res) => {
   const member = await q.get('SELECT 1 FROM chat_members WHERE chat_id = ? AND user_id = ?', req.params.id, req.userId)
   if (!member) return err(res, 403, 'Join this group chat to read it.')
-  const rows = await q.all('SELECT * FROM chat_messages WHERE chat_id = ? ORDER BY created_at ASC', req.params.id)
+  const rows = (await q.all('SELECT * FROM chat_messages WHERE chat_id = ? ORDER BY created_at DESC LIMIT 200', req.params.id)).reverse()
   res.json({ messages: await Promise.all(rows.map(serializeChatMessage)) })
 })
 
@@ -2381,9 +2659,10 @@ app.post('/api/chats/:id/messages', requireAuth, async (req, res) => {
   if (!member) return err(res, 403, 'Join this group chat to post in it.')
   const body = (req.body?.body || '').trim()
   let media
-  try { media = cleanMedia(req.body?.media) } catch (e) { return err(res, 400, e.message) }
+  try { media = await cleanMedia(req.body?.media, req.userId, 'chats') } catch (e) { return err(res, 400, e.message) }
   if (!body && !media.length) return err(res, 400, 'Write something first.')
   if (!(await guard.writeGuard(req, res))) return
+  if (!textAllowed(res, body)) return
   const id = uid('gm')
   await q.run('INSERT INTO chat_messages (id, chat_id, sender_id, body, media, created_at) VALUES (?, ?, ?, ?, ?, ?)', id, req.params.id, req.userId, body, JSON.stringify(media), now())
   res.json({ message: await serializeChatMessage(await q.get('SELECT * FROM chat_messages WHERE id = ?', id)) })
@@ -2396,16 +2675,18 @@ app.post('/api/chats/:id/messages', requireAuth, async (req, res) => {
 app.get('/api/ads', async (req, res) => {
   const { city, scope } = req.query
   let rows
-  if (scope === 'universal') rows = await q.all(`SELECT * FROM ads WHERE active = 1 AND reach = 'universal' ORDER BY created_at DESC`)
-  else if (city) rows = await q.all(`SELECT * FROM ads WHERE active = 1 AND reach = 'local' AND LOWER(city) = LOWER(?) ORDER BY created_at DESC`, String(city))
-  else rows = await q.all('SELECT * FROM ads WHERE active = 1 ORDER BY created_at DESC')
+  // Adverts past their end date leave by themselves (ADS_LIVE).
+  const LIVE = `active = 1 AND (ends_at IS NULL OR ends_at > ${Number(now())})`
+  if (scope === 'universal') rows = await q.all(`SELECT * FROM ads WHERE ${LIVE} AND reach = 'universal' ORDER BY created_at DESC`)
+  else if (city) rows = await q.all(`SELECT * FROM ads WHERE ${LIVE} AND reach = 'local' AND LOWER(city) = LOWER(?) ORDER BY created_at DESC`, String(city))
+  else rows = await q.all(`SELECT * FROM ads WHERE ${LIVE} ORDER BY created_at DESC`)
   res.json({ ads: rows.map(serializeAd) })
 })
 
 // One business, from its ad — the page an ad opens.
 app.get('/api/ads/:id', async (req, res, next) => {
   if (req.params.id === 'mine') return next()
-  const row = await q.get('SELECT * FROM ads WHERE id = ? AND active = 1', req.params.id)
+  const row = await q.get('SELECT * FROM ads WHERE id = ? AND active = 1 AND (ends_at IS NULL OR ends_at > ?)', req.params.id, now())
   if (!row) return err(res, 404, 'Business not found.')
   const owner = publicUser(await getUserById(row.owner_id))
   res.json({ ad: { ...serializeAd(row), owner } })
@@ -2456,6 +2737,12 @@ idCheckRoutes(app)
 serviceRoutes(app)
 suggestionRoutes(app)
 adRoutes(app)
+previewRoutes(app)
+// Attachments on a report: only files we stored (photos, voice notes).
+const cleanMediaLinks = (list) => (Array.isArray(list) ? list : []).filter((m) => m && isStoredLink(m.src) && ['image', 'audio'].includes(m.kind))
+  .slice(0, 3).map((m) => ({ kind: m.kind, type: String(m.type || '').slice(0, 40), src: m.src, ...(m.duration ? { duration: Math.round(Number(m.duration) * 10) / 10 } : {}) }))
+dec18Routes(app, { err, requireAdmin, cleanMediaLinks })
+globeRoutes(app)
 registerUsernameAdmin(app)
 
 // ── Companion ────────────────────────────────────────────────────────

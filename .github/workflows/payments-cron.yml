@@ -43,6 +43,6 @@ jobs:
             echo "PAYMENTS_CRON_URL or CRON_SECRET isn't set yet; skipping."
             exit 0
           fi
-          code=$(curl -sS -o body.txt -w '%{http_code}' --max-time 120 -H "Authorization: Bearer $CRON_SECRET" "$URL")
+          code=$(curl -sS -o body.txt -w '%{http_code}' --max-time 120 -A 'voidaj-payments-cron' -H "Authorization: Bearer $CRON_SECRET" "$URL")
           cat body.txt; echo
           if [ "$code" != "200" ]; then echo "Got HTTP $code"; exit 1; fi

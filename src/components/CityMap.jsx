@@ -102,7 +102,8 @@ export function CityMap({ value, onPick, counts = {}, places = CITIES, country =
     m.on('zoom', far); far()
     // MapLibre opens the compact attribution on load; keep it folded to its (i).
     const fold = () => box.current?.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show')
-    fold(); m.once('load', fold); m.once('idle', fold)
+    // It opens again whenever the map resizes, so fold it then too.
+    fold(); m.once('load', fold); m.once('idle', fold); m.on('resize', fold)
     m.on('style.load', () => {
       m.setProjection({ type: 'globe' })
       m.setSky?.({ 'atmosphere-blend': 0 })

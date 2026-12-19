@@ -17,8 +17,9 @@
 import crypto from 'crypto'
 import q, { serializeAd, publicUser, getUserById } from './db.js'
 import { requireAuth } from './auth.js'
-import { uploadImage, readImage, storageReady } from './storage.js'
+import { storeImage, readImage } from './storage.js'
 import * as guard from './guard.js'
+import { twoStepPassed } from './dec18.js'
 import { adReceivedEmail, adDecisionEmail } from './email-templates.js'
 
 const now = () => Date.now()
@@ -34,13 +35,14 @@ export const adsNotifyEmail = () =>
 const ACCENT = /^#[0-9a-f]{6}$/i
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-// A logo or cover arrives as a data URL; keep it in storage when that is
-// set up, otherwise in the row (small, and only while it waits for review).
+// A logo or cover arrives as a data URL and is stored; the row keeps only
+// its link. (Adverts show on every Home visit, so a picture kept inside the
+// row was sent out of the database every time: Dec 18 egress fix.)
 async function keepImage(dataUrl, folder) {
   if (!dataUrl) return ''
   const { bytes } = readImage(dataUrl)
   if (bytes.length > MAX_IMAGE) throw new Error('That picture is too large. Try a smaller one.')
-  return storageReady() ? uploadImage(dataUrl, folder) : dataUrl
+  return storeImage(dataUrl, folder)
 }
 
 const mine = (row) => ({ ...serializeAd(row), contactEmail: row.contact_email || '', phone: row.phone || '', reviewNote: row.review_note || '', reviewedAt: row.reviewed_at || null })
@@ -94,7 +96,7 @@ export function adRoutes(app) {
     err(res, 410, 'Adverts are approved by the VOIDAJ team. We’ll email you once yours is reviewed.'))
 
   // ── Admin ──────────────────────────────────────────────────────────
-  const adminOnly = (req, res, next) => (req.userRow?.is_admin ? next() : err(res, 403, 'Admins only.'))
+  const adminOnly = (req, res, next) => (!req.userRow?.is_admin ? err(res, 403, 'Admins only.') : !twoStepPassed(req) ? res.status(403).json({ error: 'Confirm the code we emailed you first.', code: 'two_step' }) : next())
 
   app.get('/api/admin/ads', requireAuth, adminOnly, async (_req, res) => {
     const rows = await q.all(`SELECT * FROM ads ORDER BY (status = 'pending') DESC,
@@ -114,7 +116,13 @@ export function adRoutes(app) {
     if (!['approve', 'reject', 'pause'].includes(decision)) return err(res, 400, 'Choose approve, reject or pause.')
     const note = clip(req.body?.note, 300)
     if (decision === 'reject' && note.length < 3) return err(res, 400, 'Say why, so they know what to change.')
-    if (decision === 'approve') await q.run("UPDATE ads SET active = 1, status = 'live', review_note = '', reviewed_at = ? WHERE id = ?", now(), row.id)
+    // An approved advert runs for a set number of days (default 30) and then
+    // leaves Home by itself; putting a paused one back keeps its end date
+    // unless a new length is given.
+    const days = Math.round(Number(req.body?.days))
+    if (req.body?.days != null && !(days >= 1 && days <= 365)) return err(res, 400, 'Pick between 1 and 365 days.')
+    const endsAt = days ? now() + days * 86400000 : (row.status === 'paused' && row.ends_at ? Number(row.ends_at) : now() + 30 * 86400000)
+    if (decision === 'approve') await q.run("UPDATE ads SET active = 1, status = 'live', review_note = '', reviewed_at = ?, ends_at = ? WHERE id = ?", now(), endsAt, row.id)
     else if (decision === 'pause') await q.run("UPDATE ads SET active = 0, status = 'paused', reviewed_at = ? WHERE id = ?", now(), row.id)
     else await q.run("UPDATE ads SET active = 0, status = 'rejected', review_note = ?, reviewed_at = ? WHERE id = ?", note, now(), row.id)
 
@@ -123,5 +131,14 @@ export function adRoutes(app) {
       guard.sendMail(row.contact_email, decided.subject, decided.text, decided.html).catch(() => {})
     }
     res.json({ ad: mine(await q.get('SELECT * FROM ads WHERE id = ?', row.id)) })
+  })
+
+  // Nuel, Dec 5: "Can I have delete also".
+  app.delete('/api/admin/ads/:id', requireAuth, adminOnly, async (req, res) => {
+    const row = await q.get('SELECT id, business_name FROM ads WHERE id = ?', String(req.params.id).slice(0, 40))
+    if (!row) return err(res, 404, 'Advert not found.')
+    await q.run('DELETE FROM ads WHERE id = ?', row.id)
+    await q.run('INSERT INTO admin_audit (id, user_id, action, detail, at) VALUES (?, ?, ?, ?, ?)', uid('au'), req.userId, 'ads.delete', row.business_name, now()).catch(() => {})
+    res.json({ ok: true })
   })
 }

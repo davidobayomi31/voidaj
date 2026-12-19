@@ -4,6 +4,28 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/:kind(event|community|u|profile|post)/:id",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": "(?i).*(whatsapp|facebookexternalhit|facebot|twitterbot|slackbot|linkedinbot|telegrambot|discordbot|pinterest|skypeuripreview|redditbot|embedly|iframely).*"
+        }
+      ],
+      "destination": "/api"
+    },
+    {
+      "source": "/jobs",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": "(?i).*(whatsapp|facebookexternalhit|facebot|twitterbot|slackbot|linkedinbot|telegrambot|discordbot|pinterest|skypeuripreview|redditbot|embedly|iframely).*"
+        }
+      ],
+      "destination": "/api"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api"
     },

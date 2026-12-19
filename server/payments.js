@@ -21,6 +21,8 @@
 //
 // Everything here is off until PAYSTACK_SECRET_KEY is set; without it jobs
 // work as before (payment arranged between the two people).
+import { sweepUploads, moveInlineMedia } from './storage.js'
+import { keepActiveTick } from './dec18.js'
 import crypto from 'crypto'
 import q, { getUserById } from './db.js'
 import { requireAuth } from './auth.js'
@@ -676,7 +678,13 @@ export function paymentRoutes(app) {
   //   - try failed cards again when their retry time comes.
   app.get('/api/cron/payments', async (req, res) => {
     if (!env('CRON_SECRET') || req.get('authorization') !== `Bearer ${env('CRON_SECRET')}`) return res.status(401).end()
-    if (!paymentsReady()) return res.json({ charged: 0, reminded: 0, retried: 0 })
+    // Uploads that were started but never finished (server/storage.js).
+    await sweepUploads()
+    // Old photos still kept inside rows move out a few at a time (egress fix).
+    const mediaMoved = await moveInlineMedia().catch((e) => { console.error('moveInlineMedia:', e.message); return 0 })
+    // Keep Active: 7-day notices and moving old public posts to archives.
+    await keepActiveTick().catch((e) => console.error('keepActiveTick:', e.message))
+    if (!paymentsReady()) return res.json({ charged: 0, reminded: 0, retried: 0, mediaMoved })
     const noDispute = "NOT EXISTS (SELECT 1 FROM job_disputes d WHERE d.job_id = p.job_id AND d.status = 'open')"
     const due = await q.all(`SELECT p.id FROM job_payments p WHERE p.status = 'awaiting' AND p.created_at < ? AND ${noDispute} LIMIT 50`, now() - CONFIRM_MS)
     for (const { id } of due) await chargeSavedCard(id, 'auto')
@@ -706,7 +714,7 @@ export function paymentRoutes(app) {
     // A job's record (who did what, from which internet address) is kept a
     // year, long enough to answer a bank chargeback, then deleted.
     await q.run('DELETE FROM job_events WHERE at < ?', now() - 365 * 24 * HOUR).catch(() => {})
-    res.json({ charged: due.length, reminded, retried: retry.length })
+    res.json({ charged: due.length, reminded, retried: retry.length, mediaMoved })
   })
 }
 

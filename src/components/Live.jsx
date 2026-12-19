@@ -22,7 +22,7 @@ export function LiveTab({ community, isMember }) {
   const videoRef = useRef(null)
   const streamRef = useRef(null)
 
-  const poll = () => api.getCommunityLive(community.id).then(setStream).catch(() => {})
+  const poll = () => { if (!document.hidden) api.getCommunityLive(community.id).then(setStream).catch(() => {}) }
   useEffect(() => {
     poll()
     const t = setInterval(poll, 6000)
@@ -99,7 +99,7 @@ export function LiveNowRow() {
   const [streams, setStreams] = useState([])
   useEffect(() => {
     api.listLive().then(setStreams).catch(() => {})
-    const t = setInterval(() => api.listLive().then(setStreams).catch(() => {}), 10000)
+    const t = setInterval(() => { if (!document.hidden) api.listLive().then(setStreams).catch(() => {}) }, 10000)
     return () => clearInterval(t)
   }, [])
   if (!streams.length) return null

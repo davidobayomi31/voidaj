@@ -102,8 +102,8 @@ export default function BusinessNew() {
           </span>
         </div>
 
-        <fieldset className="card biz-sec">
-          <legend><Icon name="store" size={15} /> About the business</legend>
+        <section className="card biz-sec" role="group" aria-labelledby="biz-sec-1">
+          <h2 className="biz-sec-title" id="biz-sec-1"><Icon name="store" size={15} /> About the business</h2>
           <LogoPicker value={form.logo} name={form.name} onChange={(logo) => setForm((f) => ({ ...f, logo }))} onBusy={setUploading} />
           <label className="field"><span>Business name</span>
             <input value={form.name} onChange={set('name')} placeholder="e.g. Akinyede Estates" maxLength={80} required autoFocus={!editing} />
@@ -123,10 +123,10 @@ export default function BusinessNew() {
           <label className="field"><span>Description</span>
             <textarea rows={4} className="biz-desc" value={form.description} onChange={set('description')} maxLength={600} placeholder="What you do, e.g. Real estate · Property management · Sales & rentals" />
           </label>
-        </fieldset>
+        </section>
 
-        <fieldset className="card biz-sec">
-          <legend><Icon name="map-pin" size={15} /> Where you are</legend>
+        <section className="card biz-sec" role="group" aria-labelledby="biz-sec-2">
+          <h2 className="biz-sec-title" id="biz-sec-2"><Icon name="map-pin" size={15} /> Where you are</h2>
           <div className="settings-row">
             <label className="field"><span>City or town</span>
               <input value={form.city} onChange={set('city')} placeholder="Your city" maxLength={40} list="biz-cities" autoComplete="address-level2" required />
@@ -136,25 +136,25 @@ export default function BusinessNew() {
               <input value={form.area} onChange={set('area')} placeholder="A neighbourhood or district" maxLength={60} />
             </label>
           </div>
-        </fieldset>
+        </section>
 
         {editing && (
           <>
-            <fieldset className="card biz-sec">
-              <legend><Icon name="image" size={15} /> Cover photo</legend>
+            <section className="card biz-sec" role="group" aria-labelledby="biz-sec-3">
+          <h2 className="biz-sec-title" id="biz-sec-3"><Icon name="image" size={15} /> Cover photo</h2>
               <CoverPicker kind="business-cover" label="Shown across the top of your business page" value={form.cover} onChange={(cover) => setForm((f) => ({ ...f, cover }))} onBusy={setUploading} />
-            </fieldset>
-            <fieldset className="card biz-sec">
-              <legend><Icon name="phone" size={15} /> Contact</legend>
+            </section>
+            <section className="card biz-sec" role="group" aria-labelledby="biz-sec-4">
+          <h2 className="biz-sec-title" id="biz-sec-4"><Icon name="phone" size={15} /> Contact</h2>
               <div className="settings-row">
                 <div className="field"><span>Phone (optional)</span><PhoneInput value={form.phone} defaultCountry={user.country || 'NG'} onChange={(phone) => setForm((f) => ({ ...f, phone }))} /></div>
                 <label className="field"><span>Website (optional)</span><input value={form.website} onChange={set('website')} placeholder="yourbusiness.com" maxLength={200} /></label>
               </div>
-            </fieldset>
-            <fieldset className="card biz-sec">
-              <legend><Icon name="clock" size={15} /> Opening hours</legend>
+            </section>
+            <section className="card biz-sec" role="group" aria-labelledby="biz-sec-5">
+          <h2 className="biz-sec-title" id="biz-sec-5"><Icon name="clock" size={15} /> Opening hours</h2>
               <HoursPicker value={form.hours} onChange={(hours) => setForm((f) => ({ ...f, hours }))} />
-            </fieldset>
+            </section>
           </>
         )}
 

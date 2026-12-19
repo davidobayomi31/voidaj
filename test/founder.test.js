@@ -12,6 +12,24 @@ async function admin(name, founder = false) {
 }
 
 describe('Founder Dashboard', () => {
+  it('lets the developer see the money but not change it (Dec 18)', async () => {
+    const f = await admin('Money Founder', true)
+    const dev = await admin('The Developer')
+    expect((await dev.agent.get('/api/admin/finance')).status).toBe(403)
+    expect((await dev.agent.post(`/api/admin/access/${f.user.id}/dev`).send({ dev: true })).status).toBe(403) // only founders grant it
+    expect((await f.agent.post(`/api/admin/access/${dev.user.id}/dev`).send({ dev: true })).body.dev).toBe(true)
+    const r = (await dev.agent.get('/api/admin/founder?days=30')).body
+    expect(r.founder).toBe(false)
+    expect(r.seesMoney).toBe(true)
+    expect(r.money).not.toBeNull()
+    expect((await dev.agent.get('/api/admin/finance?days=30')).status).toBe(200)
+    expect((await dev.agent.get('/api/admin/finance.csv')).status).toBe(200)
+    expect((await dev.agent.post('/api/admin/finance').send({ kind: 'expense', category: 'hosting', amount: 5000 })).status).toBe(403)
+    const access = (await f.agent.get('/api/admin/access')).body
+    expect(access.admins.find((a) => a.id === dev.user.id).dev).toBe(true)
+    expect(access.audit.map((a) => a.action)).toContain('access.grant_dev')
+  })
+
   it('is admins only, and counts real activity in the period', async () => {
     const someone = await signUp('Member')
     expect((await someone.agent.get('/api/admin/founder')).status).toBe(403)

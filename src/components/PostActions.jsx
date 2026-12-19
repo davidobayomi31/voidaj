@@ -4,14 +4,48 @@
 import { useState } from 'react'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
+import { ReportButton } from './ReportButton.jsx'
 import { Icon } from './Icons.jsx'
+import { MediaButtons, MediaTray } from './Media.jsx'
 
-export function PostActions({ post, onDeleted, onHidden, size = 15 }) {
+// Edit your own post: words and photos (Nuel, Dec 4). Where it was posted stays.
+function EditPostDialog({ post, onClose, onSaved }) {
+  const [title, setTitle] = useState(post.title || '')
+  const [body, setBody] = useState(post.body || '')
+  const [media, setMedia] = useState(post.media || [])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const community = !!post.community
+  const save = async (e) => {
+    e.preventDefault(); setBusy(true); setError('')
+    try { onSaved(await api.editPost(post.id, { title, body, media })) } catch (err) { setError(err.message); setBusy(false) }
+  }
+  return (
+    <div className="modal-backdrop" role="dialog" aria-label="Edit post" onClick={onClose}>
+      <form className="card modal-card edit-post" onClick={(e) => e.stopPropagation()} onSubmit={save}>
+        <h3>Edit post</h3>
+        {(community || post.title) && <input className="fc-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" maxLength={140} />}
+        <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={5} autoFocus aria-label="Post text" />
+        <MediaTray media={media} setMedia={setMedia} large />
+        {error && <p className="auth-error">{error}</p>}
+        <div className="composer-foot">
+          <MediaButtons media={media} setMedia={setMedia} />
+          <span className="fc-spacer" />
+          <button type="button" className="btn ghost small" onClick={onClose}>Cancel</button>
+          <button className="btn primary small" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+export function PostActions({ post, onDeleted, onHidden, onEdited, size = 15 }) {
   const { user } = useApp()
   const [open, setOpen] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [editing, setEditing] = useState(false)
   if (!user) return null
   const mine = post.author?.id === user.id
 
@@ -33,6 +67,9 @@ export function PostActions({ post, onDeleted, onHidden, size = 15 }) {
         aria-label="Post actions" aria-expanded={open}><Icon name="more" size={size} /></button>
       {open && (
         <div className="report-menu post-actions-menu" role="menu">
+          {mine && !post.loomOf && !confirm && (
+            <button type="button" className="report-reason" onClick={() => { setOpen(false); setEditing(true) }}><Icon name="edit" size={14} /> Edit post</button>
+          )}
           {mine ? (confirm ? (
             <>
               <div className="report-menu-head">Delete this post for everyone? This can’t be undone.</div>
@@ -44,6 +81,8 @@ export function PostActions({ post, onDeleted, onHidden, size = 15 }) {
           )) : (
             <button type="button" className="report-reason" onClick={hide} disabled={busy}><Icon name="eye" size={14} /> {busy ? 'Hiding…' : 'Hide this post'}</button>
           )}
+          {/* On phones, Report lives here instead of beside the name (Dec 3: less on each post). */}
+          {!mine && <div className="post-actions-report"><ReportButton targetType="post" targetId={post.id} size={14} /></div>}
           {/* Admins can take down anyone's post (Nuel, Dec 3). */}
           {!mine && user.isAdmin && (
             <button type="button" className="report-reason danger" disabled={busy} onClick={async () => {
@@ -56,6 +95,7 @@ export function PostActions({ post, onDeleted, onHidden, size = 15 }) {
           {error && <div className="report-menu-head" role="alert">{error}</div>}
         </div>
       )}
+      {editing && <EditPostDialog post={post} onClose={() => setEditing(false)} onSaved={(p) => { setEditing(false); onEdited?.(p) }} />}
     </span>
   )
 }

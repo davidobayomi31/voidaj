@@ -157,7 +157,7 @@ export function FounderOverview({ state, go }) {
             <Card money label="Operating expenses" compare={m.totalExpenses} onClick={() => go('finance')} />
             <Card money label="Net operating result" compare={m.operatingResult} sub="profit or loss, not cash" onClick={() => go('finance')} />
           </>
-        ) : <div className="adm-kpi fd-card fd-locked"><span><Icon name="lock" size={13} /> Money</span><b>Founders only</b><em>Revenue, expenses and the net result show for founders.</em></div>}
+        ) : <div className="adm-kpi fd-card fd-locked"><span><Icon name="lock" size={13} /> Money</span><b>Founders and the developer</b><em>Revenue, expenses and the net result show for founders and the developer.</em></div>}
       </Cards>
       <div className="fd-grid">
         <Panel title="New members" icon="user-plus"><Bars series={s.users.signups} label="New members" /></Panel>
@@ -430,7 +430,7 @@ export function ReportsExports({ filters, founder, label }) {
         {founder ? (
           <><p className="meta-dim">Every revenue, expense, refund and funding entry.</p>
             <a className="btn ghost small" href={api.financeCsvUrl} download><Icon name="arrow-down" size={14} /> Download finances (CSV)</a></>
-        ) : <p className="meta-dim">Founders only.</p>}
+        ) : <p className="meta-dim">Founders and the developer only.</p>}
       </Panel>
       <p className="fd-note wide"><Icon name="shield" size={13} /> Each download is written to the audit log under Dashboard Settings.</p>
     </div>
@@ -438,16 +438,16 @@ export function ReportsExports({ filters, founder, label }) {
 }
 
 // ── 8. Revenue & Finance (founders only) ──
-export function Finance({ filters, founder }) {
+export function Finance({ filters, founder, seesMoney = founder }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [form, setForm] = useState({ kind: 'expense', category: 'hosting', amount: '', currency: 'NGN', date: new Date().toISOString().slice(0, 10), settled: true, note: '' })
   const [busy, setBusy] = useState(false)
   const key = JSON.stringify({ days: filters.days, from: filters.from, to: filters.to })
   const load = () => api.financeList({ days: filters.days, from: filters.from, to: filters.to }).then(setData).catch((e) => setError(e.message))
-  useEffect(() => { if (founder) load() }, [key, founder]) // eslint-disable-line react-hooks/exhaustive-deps
-  if (!founder) {
-    return <div className="card ghost-card left"><Icon name="lock" size={22} /><p><strong>Founders only.</strong><br />The financial records are only for founders. A founder can give you access under Dashboard Settings.</p></div>
+  useEffect(() => { if (seesMoney) load() }, [key, seesMoney]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!seesMoney) {
+    return <div className="card ghost-card left"><Icon name="lock" size={22} /><p><strong>Founders and the developer only.</strong><br />The financial records are only for founders and the developer. A founder can give you access under Dashboard Settings.</p></div>
   }
   if (error) return <p className="auth-error">{error}</p>
   if (!data) return <p className="meta-dim">Loading…</p>
@@ -503,7 +503,7 @@ export function Finance({ filters, founder }) {
           <p className="fd-legend"><span className="rev" /> Revenue <span className="exp" /> Expenses</p>
         </Panel>
 
-        <Panel title="Record money in or out" icon="plus" wide>
+        {founder ? <Panel title="Record money in or out" icon="plus" wide>
           <form className="fd-fin-form" onSubmit={add}>
             <label>Type
               <select value={form.kind} onChange={(e) => setForm((f) => ({ ...f, kind: e.target.value, category: Object.keys(data.kinds[e.target.value].categories)[0] }))}>
@@ -526,7 +526,7 @@ export function Finance({ filters, founder }) {
             <label className="admin-check"><input type="checkbox" checked={form.settled} onChange={(e) => setForm((f) => ({ ...f, settled: e.target.checked }))} /> {form.kind === 'revenue' ? 'Money has been received' : form.kind === 'funding' ? 'Money is in the account' : 'Money has been paid'}</label>
             <button className="btn primary small" disabled={busy || !form.amount}>{busy ? 'Saving…' : 'Add'}</button>
           </form>
-        </Panel>
+        </Panel> : <p className="fd-note wide"><Icon name="eye" size={13} /> You can see the records; only founders can add, change or delete them.</p>}
 
         <Panel title="Records" icon="file-text" wide>
           {data.entries.length ? (
@@ -538,9 +538,9 @@ export function Finance({ filters, founder }) {
                     <tr key={e.id}>
                       <td>{e.date}</td><td>{data.kinds[e.kind]?.label}</td><td>{label(e.kind, e.category)}</td>
                       <td className={`num ${e.kind === 'revenue' || e.kind === 'funding' ? 'fd-in' : 'fd-out'}`}>{naira(e.amount, e.currency)}</td>
-                      <td><button type="button" className="link-btn" onClick={() => api.financeSettle(e.id, !e.settled).then(load)}>{e.settled ? (e.kind === 'revenue' ? 'Received' : e.kind === 'funding' ? 'In' : 'Paid') : 'Pending'}</button></td>
+                      <td>{founder ? <button type="button" className="link-btn" onClick={() => api.financeSettle(e.id, !e.settled).then(load)}>{e.settled ? (e.kind === 'revenue' ? 'Received' : e.kind === 'funding' ? 'In' : 'Paid') : 'Pending'}</button> : (e.settled ? (e.kind === 'revenue' ? 'Received' : e.kind === 'funding' ? 'In' : 'Paid') : 'Pending')}</td>
                       <td>{e.note}</td>
-                      <td><button type="button" className="link-btn danger" onClick={() => { if (window.confirm('Delete this record? It goes in the audit log.')) api.financeDelete(e.id).then(load) }} aria-label="Delete record"><Icon name="trash" size={13} /></button></td>
+                      <td>{founder && <button type="button" className="link-btn danger" onClick={() => { if (window.confirm('Delete this record? It goes in the audit log.')) api.financeDelete(e.id).then(load) }} aria-label="Delete record"><Icon name="trash" size={13} /></button>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -563,6 +563,10 @@ export function DashboardSettings() {
   useEffect(() => { load() }, [])
   if (error) return <p className="auth-error">{error}</p>
   if (!data) return <p className="meta-dim">Loading…</p>
+  const toggleDev = async (a) => {
+    if (!window.confirm(a.dev ? `Take developer money access away from ${a.name}?` : `Let ${a.name} see the money (cards, Revenue & Finance, CSV)? They can’t change it.`)) return
+    try { await api.setDevAccess(a.id, !a.dev); load() } catch (e) { window.alert(e.message) }
+  }
   const toggle = async (a) => {
     if (!window.confirm(a.founder ? `Take founder access away from ${a.name}? They keep admin.` : `Give ${a.name} founder access? They will see and change the financial records.`)) return
     try { await api.setFounderAccess(a.id, !a.founder); load() } catch (e) { window.alert(e.message) }
@@ -574,7 +578,8 @@ export function DashboardSettings() {
           {data.admins.map((a) => (
             <li key={a.id}>
               <b>{a.name}</b>
-              <span className="meta-dim">{a.founder ? 'Founder: everything, including money' : 'Admin: moderation and statistics'}{a.byEmail ? ' · set by FOUNDER_EMAILS' : ''}</span>
+              <span className="meta-dim">{a.founder ? 'Founder: everything, including money' : a.dev ? 'Developer: statistics, and sees the money' : 'Admin: moderation and statistics'}{a.byEmail ? ' · set by FOUNDER_EMAILS' : ''}{a.devByEmail ? ' · set by DEV_EMAILS' : ''}</span>
+              {data.founder && !a.founder && !a.devByEmail && <button type="button" className="btn ghost small" onClick={() => toggleDev(a)}>{a.dev ? 'Remove developer access' : 'Developer: see money'}</button>}
               {data.founder && !a.byEmail && <button type="button" className="btn ghost small" onClick={() => toggle(a)}>{a.founder ? 'Remove founder access' : 'Make founder'}</button>}
             </li>
           ))}

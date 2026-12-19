@@ -20,7 +20,7 @@ export async function isBannedEmail(q, email) {
   return !!(await q.get('SELECT 1 FROM banned_emails WHERE email = ?', String(email).trim().toLowerCase()).catch(() => null))
 }
 
-export function adminSafetyRoutes(app, { q, requireAuth, requireAdmin, err, audit, eraseAccount, publicUser, getUserById }) {
+export function adminSafetyRoutes(app, { q, requireAuth, requireAdmin, err, audit, eraseAccount, removeOwnedContent, publicUser, getUserById }) {
   const now = () => Date.now()
   const target = async (req, res) => {
     const row = await getUserById(req.params.id)
@@ -61,6 +61,7 @@ export function adminSafetyRoutes(app, { q, requireAuth, requireAdmin, err, audi
     const handle = String(row.handle || '').toLowerCase().replace(/^@/, '')
     const done = await eraseAccount(row.id)
     if (done.owes) return err(res, 400, 'This account has a paid job that isn’t finished. Settle it under Disputes first.')
+    await removeOwnedContent(row.id)
     if (email) await q.run('INSERT INTO banned_emails (email, user_name, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING', email, row.name, reason, req.userId, now())
     if (handle) await q.run(`INSERT INTO reserved_handles (handle, category, note, created_by, created_at) VALUES (?, 'banned', ?, ?, ?)
       ON CONFLICT (handle) DO UPDATE SET category = 'banned', note = EXCLUDED.note`, handle, reason || `Banned: ${row.name}`, req.userId, now())

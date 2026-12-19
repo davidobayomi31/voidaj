@@ -13,6 +13,7 @@ import { Icon, IconTile } from '../components/Icons.jsx'
 import { FeedComposer } from '../components/Feed.jsx'
 import { EventForm } from '../components/EventForm.jsx'
 import { FEATURES } from '../features.js'
+import PageTip from '../components/PageTip.jsx'
 
 // Each tile's colour, used for its glow (Nuel, Nov 18: "give us something
 // cool here"). Post and Event are the big ones: they're made most often.
@@ -30,6 +31,18 @@ const SOON = [
   { id: 'trip', icon: 'car', tone: 'indigo', title: 'Trip', sub: 'Offer or find a ride — road trips and carpools', on: FEATURES.trips },
   { id: 'organization', icon: 'layers', tone: 'yellow', title: 'Organization', sub: 'Schools, NGOs, churches, associations', on: FEATURES.organization },
 ].filter((r) => r.on !== false)
+
+// A picture for what each thing is, washed in the card's own colour so the
+// colours still tell them apart (Nuel, Dec 6: "image representing what it's
+// about but still with the colour concept").
+const PHOTO = {
+  post: '/images/communities/lagos-lens-collective.jpg',
+  event: '/images/events/ev-pitch-night.jpg',
+  job: '/images/jobs/plumbing.jpg',
+  service: '/images/jobs/carpentry.jpg',
+  community: '/images/communities/african-startup-network.jpg',
+  business: '/images/communities/balogun-market-hub.jpg',
+}
 
 function Sheet({ title, icon, tone, onClose, children }) {
   useEffect(() => {
@@ -65,6 +78,7 @@ export default function AddHub() {
 
   return (
     <div className="page addhub2">
+      <PageTip id="create" title="Make something">Pick what you want to share. Posts and events open right here; the rest take you to their own form.</PageTip>
       <header className="page-head addhub-head">
         <span className="addhub-eyebrow"><Icon name="sparkle" size={13} /> Create</span>
         <h1>What are you making{user.name ? `, ${user.name.split(' ')[0]}` : ''}?</h1>
@@ -76,6 +90,7 @@ export default function AddHub() {
           const body = (
             <>
               <span className="addhub-glow" aria-hidden="true" />
+              {PHOTO[r.id] && <span className="addhub-photo" aria-hidden="true"><img src={PHOTO[r.id]} alt="" loading="lazy" decoding="async" /></span>}
               <IconTile name={r.icon} tone={r.tone} size={r.big ? 58 : 46} iconSize={r.big ? 26 : 21} />
               <span className="addhub-tile-text">
                 <b>{r.title}</b>

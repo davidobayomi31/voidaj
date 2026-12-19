@@ -38,6 +38,16 @@
       "autoPort": false
     },
     {
+      "name": "ads",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8099"
+      ],
+      "port": 8099
+    },
+    {
       "name": "nsbe",
       "runtimeExecutable": "sh",
       "runtimeArgs": [
@@ -57,6 +67,46 @@
         "--ledgerguard.jwt.secret=local-dev-secret-local-dev-secret-123"
       ],
       "port": 8080
+    },
+    {
+      "name": "pay-test",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "RESEND_API_KEY= API_PORT=8789 npx concurrently -n api,web \"node server/index.js\" \"vite --port 5176 --strictPort\""
+      ],
+      "port": 5176,
+      "autoPort": false
+    },
+    {
+      "name": "dev-nov27",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "RESEND_API_KEY= API_PORT=8790 npx concurrently -n api,web \"node server/index.js\" \"vite --port 5177 --strictPort\""
+      ],
+      "port": 5177,
+      "autoPort": false
+    },
+    {
+      "name": "dev-dec3",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "RESEND_API_KEY= API_PORT=8791 FOUNDER_EMAILS=preview-founder@example.test npx concurrently -n api,web \"node server/index.js\" \"vite --port 5178 --strictPort\""
+      ],
+      "port": 5178,
+      "autoPort": false
+    },
+    {
+      "name": "perf",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "npx vite build && RESEND_API_KEY= API_PORT=8792 npx concurrently -n api,web \"node server/index.js\" \"vite preview --port 5180 --strictPort\""
+      ],
+      "port": 5180,
+      "autoPort": false
     }
   ]
 }

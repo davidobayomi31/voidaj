@@ -38,7 +38,7 @@ describe('Founder Dashboard sections', () => {
     }
     render(<MemoryRouter><FounderOverview state={state} go={go} /></MemoryRouter>)
     expect(screen.getByText('Total registered users')).toBeTruthy()
-    expect(screen.getByText('Founders only')).toBeTruthy()
+    expect(screen.getByText('Founders and the developer')).toBeTruthy()
   })
 
   it('shows money on the overview for founders', async () => {

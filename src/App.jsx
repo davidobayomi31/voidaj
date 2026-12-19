@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Canonical } from './seo.js'
 import { Tour, startTour } from './components/Tour.jsx'
+import { ConfirmHost, askConfirm } from './components/ConfirmHost.jsx'
 import { createPortal } from 'react-dom'
 import { BrowserRouter, Routes, Route, NavLink, Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { AppProvider, useApp } from './state.jsx'
@@ -13,42 +14,50 @@ import { AdsRail } from './components/AdsRail.jsx'
 import AgeGate from './components/AgeGate.jsx'
 import EmailConfirm from './components/EmailConfirm.jsx'
 import Home from './pages/Home.jsx'
-import Onboarding from './pages/Onboarding.jsx'
-import Community from './pages/Community.jsx'
-import Profile from './pages/Profile.jsx'
-import Thread from './pages/Thread.jsx'
-import Auth from './pages/Auth.jsx'
-import Moderation from './pages/Moderation.jsx'
-import Jobs from './pages/Jobs.jsx'
-import Chats from './pages/Chats.jsx'
-import ProfileVision from './pages/ProfileVision.jsx'
-import Voice from './pages/Voice.jsx'
-import VoiceBuilder from './pages/VoiceBuilder.jsx'
-import NewCommunity from './pages/NewCommunity.jsx'
-import Explore from './pages/Explore.jsx'
-import Communities from './pages/Communities.jsx'
-import Events from './pages/Events.jsx'
-import EventDetail from './pages/EventDetail.jsx'
-import EventManage from './pages/EventManage.jsx'
-import Tag from './pages/Tag.jsx'
-import Badges from './pages/Badges.jsx'
-import Business from './pages/Business.jsx'
-import Businesses from './pages/Businesses.jsx'
-import BusinessNew from './pages/BusinessNew.jsx'
-import Promote from './pages/Promote.jsx'
-import AddHub from './pages/AddHub.jsx'
-import Notifications from './pages/Notifications.jsx'
-import Settings from './pages/Settings.jsx'
-import Favorites from './pages/Favorites.jsx'
-import Admin from './pages/Admin.jsx'
-import Services from './pages/Services.jsx'
-import Suggestions from './pages/Suggestions.jsx'
-import IdCard from './pages/IdCard.jsx'
-import Privacy from './pages/Privacy.jsx'
-import Terms from './pages/Terms.jsx'
-import About from './pages/About.jsx'
+// Every page but Home loads when it's first opened, so a phone downloads
+// one page's code instead of the whole site's before anything shows
+// (the single 900 KB bundle was most of the mobile LCP; Dec 18).
+const Onboarding = lazy(() => import('./pages/Onboarding.jsx'))
+const Community = lazy(() => import('./pages/Community.jsx'))
+const Profile = lazy(() => import('./pages/Profile.jsx'))
+const Thread = lazy(() => import('./pages/Thread.jsx'))
+const Auth = lazy(() => import('./pages/Auth.jsx'))
+const Moderation = lazy(() => import('./pages/Moderation.jsx'))
+const Jobs = lazy(() => import('./pages/Jobs.jsx'))
+const Chats = lazy(() => import('./pages/Chats.jsx'))
+const ProfileVision = lazy(() => import('./pages/ProfileVision.jsx'))
+const Voice = lazy(() => import('./pages/Voice.jsx'))
+const VoiceBuilder = lazy(() => import('./pages/VoiceBuilder.jsx'))
+const NewCommunity = lazy(() => import('./pages/NewCommunity.jsx'))
+const Explore = lazy(() => import('./pages/Explore.jsx'))
+const Communities = lazy(() => import('./pages/Communities.jsx'))
+const Events = lazy(() => import('./pages/Events.jsx'))
+const EventDetail = lazy(() => import('./pages/EventDetail.jsx'))
+const EventManage = lazy(() => import('./pages/EventManage.jsx'))
+const Tag = lazy(() => import('./pages/Tag.jsx'))
+const Badges = lazy(() => import('./pages/Badges.jsx'))
+const Business = lazy(() => import('./pages/Business.jsx'))
+const Businesses = lazy(() => import('./pages/Businesses.jsx'))
+const BusinessNew = lazy(() => import('./pages/BusinessNew.jsx'))
+const Promote = lazy(() => import('./pages/Promote.jsx'))
+const AddHub = lazy(() => import('./pages/AddHub.jsx'))
+const Notifications = lazy(() => import('./pages/Notifications.jsx'))
+const Settings = lazy(() => import('./pages/Settings.jsx'))
+const Favorites = lazy(() => import('./pages/Favorites.jsx'))
+const Admin = lazy(() => import('./pages/Admin.jsx'))
+const Services = lazy(() => import('./pages/Services.jsx'))
+const Suggestions = lazy(() => import('./pages/Suggestions.jsx'))
+const IdCard = lazy(() => import('./pages/IdCard.jsx'))
+const Privacy = lazy(() => import('./pages/Privacy.jsx'))
+const Terms = lazy(() => import('./pages/Terms.jsx'))
+const About = lazy(() => import('./pages/About.jsx'))
+const Activity = lazy(() => import('./pages/Activity.jsx'))
+const Year = lazy(() => import('./pages/Year.jsx'))
+const Guide = lazy(() => import('./pages/Guide.jsx'))
 import { Toaster } from './components/Toast.jsx'
+import UploadProgress from './components/UploadProgress.jsx'
 import { COMPANY, COMPANY_COUNTRY } from './company.js'
+import { SOCIAL } from './social.js'
 import LoadingScreen from './components/LoadingScreen.jsx'
 import * as api from './api.js'
 import { FEATURES } from './features.js'
@@ -248,15 +257,18 @@ function ProfileMenu({ inSide = false, inBar = false }) {
     { to: '/businesses?view=mine', icon: 'store', label: 'My Businesses', short: 'Businesses' },
     { to: '/services?view=mine', icon: 'hand-coins', label: 'My Services', short: 'Services' },
     { to: '/saved', icon: 'bookmark', label: 'My Stash', short: 'Stash' },
+    { to: '/activity', icon: 'clock', label: 'My Activity', short: 'Activity' },
     { to: '/badges', icon: 'award', label: 'My Badges', short: 'Badges' },
     { to: '/notifications', icon: 'bell', label: 'Notifications', short: 'Alerts', badge: attention },
   ]
   const extra = [
     user.moderatorOf?.length > 0 && <Link key="mod" role="menuitem" to="/mod"><Icon name="shield" size={16} /> Moderation</Link>,
     user.isAdmin && <Link key="admin" role="menuitem" to="/admin"><Icon name="lock" size={16} /> Admin</Link>,
+    <Link key="year" role="menuitem" to="/year" onClick={() => setOpen(false)}><Icon name="globe" size={16} /> Your year on VOIDAJ</Link>,
+    <Link key="guide" role="menuitem" to="/guide" onClick={() => setOpen(false)}><Icon name="search" size={16} /> Where do I find…?</Link>,
     <button key="tour" type="button" role="menuitem" onClick={() => { setOpen(false); startTour() }}><Icon name="compass" size={16} /> Take the tour</button>,
     <Link key="settings" role="menuitem" to="/settings"><Icon name="settings" size={16} /> Settings</Link>,
-    <button key="out" type="button" role="menuitem" className="danger" onClick={logout}><Icon name="log-out" size={16} /> Sign out</button>,
+    <button key="out" type="button" role="menuitem" className="danger" onClick={async () => { if (await askConfirm({ title: 'Sign out of VOIDAJ?', body: 'You’ll need your password or a sign-in code to come back.', confirm: 'Sign out', danger: true })) { setOpen(false); logout() } }}><Icon name="log-out" size={16} /> Sign out</button>,
   ].filter(Boolean)
   const count = (n) => n > 0 && <b className="bar-badge menu-badge">{n > 9 ? '9+' : n}</b>
 
@@ -370,13 +382,11 @@ function Header() {
             <Icon name="map" size={19} />
           </button>
         )}
-        {/* Nuel, Dec 2: Home already has its own search bar right below, so
-            no second search icon up here on that page. */}
-        {location.pathname !== '/home' && (
-          <NavLink to="/explore" className="icon-btn subtle bar-icon topbar-search-icon" aria-label="Search">
-            <Icon name="search" size={19} />
-          </NavLink>
-        )}
+        {/* Home's own search bar is gone (Nuel, Dec 6), so the search icon
+            shows on every page again. */}
+        <NavLink to="/explore" className="icon-btn subtle bar-icon topbar-search-icon" aria-label="Search">
+          <Icon name="search" size={19} />
+        </NavLink>
         {user ? (
           <>
             <NavLink to="/notifications" className="icon-btn subtle bar-icon" aria-label={attention ? `Notifications, ${attention} new` : 'Notifications'}>
@@ -512,6 +522,9 @@ function Footer() {
           <Link to="/terms#charter">Community Guidelines</Link>
           <Link to="/about#help">Help</Link>
         </nav>
+        <nav className="footer-social" aria-label="VOIDAJ elsewhere">
+          {SOCIAL.map((x) => <a key={x.id} href={x.url} target="_blank" rel="noopener noreferrer" aria-label={`${x.label} ${x.handle}`}>{x.label} <span className="meta-dim">{x.handle}</span></a>)}
+        </nav>
         <div className="footer-line">VOIDAJ is operated by {COMPANY.toUpperCase()}, a company registered in {COMPANY_COUNTRY}.</div>
         <div className="footer-line footer-copy">© {new Date().getFullYear()} {COMPANY.toUpperCase()}. All rights reserved.</div>
       </div>
@@ -534,6 +547,7 @@ export default function App() {
   return (
     <AppProvider>
       <StartScreen />
+      <ConfirmHost />
       <BrowserRouter>
         <div className="app-shell">
           <SideNav />
@@ -543,6 +557,7 @@ export default function App() {
             <CanonicalLink />
             <Tour />
             <EmailConfirm />
+            <Suspense fallback={<div className="page-loading" aria-busy="true" />}>
             <Routes>
               {/* My City merged into Home; the old address lands there. */}
               <Route path="/" element={<Navigate to="/home" replace />} />
@@ -590,12 +605,17 @@ export default function App() {
               <Route path="/privacy" element={<Privacy />} />
               <Route path="/terms" element={<Terms />} />
               <Route path="/about" element={<About />} />
+              <Route path="/activity" element={<Activity />} />
+              <Route path="/year" element={<Year />} />
+              <Route path="/guide" element={<Guide />} />
               {/* Unknown or retired paths (e.g. the old /discover) land on Home. */}
               <Route path="*" element={<Navigate to="/home" replace />} />
             </Routes>
+            </Suspense>
           </main>
           <Footer />
           <Toaster />
+          <UploadProgress />
           <AdsForMembers />
           {FEATURES.companion && <Assistant />}
           <MobileNav />

@@ -11,6 +11,7 @@ import { categoryOf, tagOf } from '../categories.js'
 import { CategoryChips, CategoryTag } from '../components/Categories.jsx'
 import { ReachChips, useReach } from '../components/Reach.jsx'
 import { inReach } from '../countries.js'
+import PageTip from '../components/PageTip.jsx'
 
 const TABS = [
   { id: 'foryou', label: 'For You' },
@@ -88,12 +89,14 @@ export default function Communities() {
     && (!category || categoryOf(c) === category) && inReach(c, reach, user))
   const mine = filtered.filter((c) => profile.communities.includes(c.id))
   const notMine = filtered.filter((c) => !profile.communities.includes(c.id))
-  const popular = useMemo(() => [...filtered].sort((a, b) => (b.memberCount ?? 0) - (a.memberCount ?? 0)).slice(0, 8), [filtered])
-  const suggested = [...notMine].sort((a, b) => (!!matchFor(b) - !!matchFor(a)) || ((b.memberCount ?? 0) - (a.memberCount ?? 0)))
+  const real = filtered.filter((c) => c.userMade)
+  const popular = useMemo(() => [...real].sort((a, b) => (b.memberCount ?? 0) - (a.memberCount ?? 0)).slice(0, 8), [real])
+  const suggested = [...notMine].filter((c) => c.userMade).sort((a, b) => (!!matchFor(b) - !!matchFor(a)) || ((b.memberCount ?? 0) - (a.memberCount ?? 0)))
   const faces = all.filter((c) => c.cover).slice(0, 4)
 
   return (
     <div className="page cm-page">
+      <PageTip id="communities" title="Find your people">Join a community to see its posts in your feed. Can’t find one for your area? Start it.</PageTip>
       <Link to="/communities/new" className="card cm-create card-link">
         <IconTile name="plus" tone="grad" size={44} />
         <span><b>Start a community</b><em>Bring people together around a place or a passion</em></span>
@@ -123,10 +126,18 @@ export default function Communities() {
 
       {tab === 'foryou' && (
         <>
-          <section className="home-row">
+          {real.length === 0 && (
+            <section className="card feed-empty cm-first">
+              <IconTile name="community" tone="teal" size={52} />
+              <strong>Be the first to start one{user?.city ? ` in ${user.city}` : ' in your area'}</strong>
+              <span className="muted">{(profile.interests || []).length ? `Something for ${(profile.interests || []).slice(0, 3).join(', ')}, perhaps?` : 'A run club, a study group, a street market, a church choir: anything people nearby would join.'}</span>
+              <Link to="/communities/new" className="btn primary small">Start a community</Link>
+            </section>
+          )}
+          {real.length > 0 && <section className="home-row">
             <div className="row-head"><h2>Popular Communities</h2><button className="link-btn" onClick={() => setTab('discover')}>See all <Icon name="arrow" size={13} /></button></div>
             <div className="rail cm-pop-rail">{popular.map((c) => <PopularCard key={c.id} c={c} />)}</div>
-          </section>
+          </section>}
           {suggested.length > 0 && (
             <section className="home-row">
               <div className="row-head"><h2>Suggested for You</h2></div>
