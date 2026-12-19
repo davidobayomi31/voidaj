@@ -595,6 +595,15 @@ INSERT INTO post_sparks (post_id, user_id, kind, created_at)
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS loom_of TEXT;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS edited_at BIGINT;
 CREATE INDEX IF NOT EXISTS idx_posts_loom ON posts(loom_of);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notifications_seen_at BIGINT;
+-- Who has seen a post (in a feed or opened), once each: the view count
+-- under every post (Nuel, Dec 5: "Show amount of views on things").
+CREATE TABLE IF NOT EXISTS post_seen (
+  post_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  seen_at BIGINT,
+  PRIMARY KEY (post_id, user_id)
+);
 
 -- Badges a member made themselves (Badging → Create).
 CREATE TABLE IF NOT EXISTS custom_badges (
@@ -1565,7 +1574,7 @@ async function sparksFor(row, viewerId) {
 }
 
 export async function serializePost(row, viewerId, { nested = false } = {}) {
-  const [authorRow, countRow, score, mine, sparks, loomRow, original] = await Promise.all([
+  const [authorRow, countRow, score, mine, sparks, loomRow, original, seenRow] = await Promise.all([
     getUserById(row.author_id),
     q.get('SELECT COUNT(*) AS n FROM comments WHERE post_id = ? AND hidden = 0', row.id),
     scoreOf('post', row.id),
@@ -1574,6 +1583,7 @@ export async function serializePost(row, viewerId, { nested = false } = {}) {
     q.get('SELECT COUNT(*)::int AS n FROM posts WHERE loom_of = ? AND hidden = 0', row.id),
     // A Loom carries the post it spreads (one level deep).
     row.loom_of && !nested ? q.get('SELECT * FROM posts WHERE id = ?', row.loom_of) : null,
+    q.get('SELECT COUNT(*)::int AS n FROM post_seen WHERE post_id = ?', row.id).catch(() => ({ n: 0 })),
   ])
   const author = publicUser(authorRow) || { id: row.author_id, name: 'Unknown', color: '#888' }
   const community = row.community_id ? await q.get('SELECT id, name, accent, cover FROM communities WHERE id = ?', row.community_id) : null
@@ -1587,7 +1597,7 @@ export async function serializePost(row, viewerId, { nested = false } = {}) {
     score: row.base_score + score,
     myVote: mine,
     commentCount: countRow.n, createdAt: row.created_at, ago: timeAgo(row.created_at),
-    sparks, loomCount: loomRow.n,
+    sparks, loomCount: loomRow.n, views: Number(seenRow?.n || 0),
     loomOf: original && !original.hidden ? await serializePost(original, viewerId, { nested: true }) : row.loom_of ? { missing: true } : null,
   }
 }

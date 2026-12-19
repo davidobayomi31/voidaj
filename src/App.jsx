@@ -77,6 +77,7 @@ const PRIMARY = [
   { to: '/communities', icon: 'users', tone: 'indigo', label: 'Communities' },
   { to: '/businesses', icon: 'store', tone: 'blue', label: 'Businesses' },
   { to: '/chats', icon: 'message-circle', tone: 'green', label: 'Chat', unread: true },
+  { to: '/year', icon: 'globe', tone: 'teal', label: 'Your year' },
 ]
 
 // What visitors who haven't signed up see: just the four places that
@@ -125,7 +126,8 @@ function BackBar() {
   return (
     <div className="page-back">
       <button type="button" className="btn ghost small page-back-btn" onClick={back} aria-label={label === 'Back' ? 'Go back' : `Back to ${label}`}>
-        <Icon name="back" size={16} /> {label}
+        <span className="back-dot" aria-hidden="true"><Icon name="chevron-left" size={18} /></span>
+        <span className="back-label">{label}</span>
       </button>
     </div>
   )
@@ -210,12 +212,22 @@ function MessageAlert() {
   )
 }
 
-// Unread messages plus open reports for moderators — the bell's number.
+// Shared by every bell on the page, so they ask the server once.
+const notifCache = { at: 0, n: 0, p: null }
+function freshNotifications(force) {
+  if (!force && notifCache.p && Date.now() - notifCache.at < 30000) return notifCache.p
+  notifCache.at = Date.now()
+  notifCache.p = api.notificationCount().then((n) => (notifCache.n = n)).catch(() => notifCache.n)
+  return notifCache.p
+}
+
+// Unread messages, new notifications, and open reports for moderators: the bell's number.
 function useAttentionCount() {
   const { user } = useApp()
   const location = useLocation()
   const unread = useUnreadMessages()
   const [count, setCount] = useState(0)
+  const [fresh, setFresh] = useState(0)
   useEffect(() => {
     if (!user) { setCount(0); return }
     const mod = user.moderatorOf?.length > 0
@@ -223,8 +235,21 @@ function useAttentionCount() {
     ;(mod && notify.community !== false ? api.modReports().then((d) => d.reports.filter((r) => r.status === 'open').length).catch(() => 0) : Promise.resolve(0))
       .then(setCount)
   }, [user, location.pathname])
+  // New follows, sparks, takes, looms… since Notifications was last opened
+  // (Nuel, Dec 5: "Notifications still not showing you got new"). Checked
+  // on each page change (at most every 30 s) and every 2 minutes.
+  useEffect(() => {
+    if (!user) { setFresh(0); return }
+    if (location.pathname === '/notifications') { setFresh(0); return }
+    const check = (force) => freshNotifications(force).then(setFresh)
+    check(false)
+    const t = setInterval(() => check(true), 120000)
+    const seen = () => { notifCache.at = Date.now(); notifCache.n = 0; notifCache.p = Promise.resolve(0); setFresh(0) }
+    window.addEventListener('voidaj:notifs-seen', seen)
+    return () => { clearInterval(t); window.removeEventListener('voidaj:notifs-seen', seen) }
+  }, [user, location.pathname])
   const notify = user?.settings?.notify ?? {}
-  return count + (notify.messages !== false ? unread : 0)
+  return count + fresh + (notify.messages !== false ? unread : 0)
 }
 
 // `inSide` is the side nav version: the avatar sits beside the member's

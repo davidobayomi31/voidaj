@@ -62,7 +62,7 @@ export async function uploadBlob(blob, type, purpose = 'post', onProgress = () =
   type = String(type || blob.type || '').split(';')[0]
   const start = await postJson('/media/uploads', { type, size: blob.size, for: purpose }, signal)
   if (start.mode === 'direct') {
-    await putWithProgress(start.uploadUrl, blob, type, onProgress, signal)
+    await putWithProgress(start.uploadUrl, blob, start.type || type, onProgress, signal)
     return start.src
   }
   let sent = 0

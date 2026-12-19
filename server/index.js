@@ -1051,6 +1051,9 @@ app.get('/api/images/:file', async (req, res) => {
   if (!info) return err(res, 404, 'File not found.')
   const size = Number(info.size)
   res.set('Content-Type', info.type)
+  // Never read as anything but the file it is, and never run as a page.
+  res.set('X-Content-Type-Options', 'nosniff')
+  res.set('Content-Security-Policy', "default-src 'none'; sandbox")
   res.set('Cache-Control', 'public, max-age=31536000, s-maxage=31536000, immutable')
   res.set('Accept-Ranges', 'bytes')
   const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ''))
@@ -1551,9 +1554,8 @@ app.post('/api/users/:id/bell', requireAuth, async (req, res) => {
   res.json({ on: !had })
 })
 
-app.get('/api/notifications', requireAuth, async (req, res) => {
+async function notificationsFor(me) {
   const since = now() - 30 * 24 * 60 * 60 * 1000
-  const me = req.userId
   const [followers, comments, connections, sparks, looms, threads, communityPosts, bellPosts, joinRequests] = await Promise.all([
     q.all(`SELECT u.*, f.created_at AS at FROM follows f JOIN users u ON u.id = f.follower_id
       WHERE f.followee_id = ? AND f.created_at > ? AND u.deleted_at IS NULL ORDER BY f.created_at DESC LIMIT 20`, me, since),
@@ -1593,7 +1595,7 @@ app.get('/api/notifications', requireAuth, async (req, res) => {
       WHERE u.deleted_at IS NULL ORDER BY r.created_at DESC LIMIT 30`, me),
   ])
   const title = (r) => (r.post_title || r.post_body || '').slice(0, 60)
-  res.json({
+  return {
     followers: followers.map((r) => ({ user: publicUser(r), at: r.at })),
     connections: connections.map((r) => ({ user: publicUser(r), at: r.at })),
     comments: comments.map((r) => ({ user: publicUser(r), at: r.at, text: r.comment.slice(0, 120), postId: r.post_id, postTitle: title(r), communityId: r.community_id })),
@@ -1603,7 +1605,22 @@ app.get('/api/notifications', requireAuth, async (req, res) => {
     joinRequests: joinRequests.map((r) => ({ user: publicUser(r), at: Number(r.at), communityId: r.community_id, communityName: r.community_name })),
     bellPosts: bellPosts.map((r) => ({ user: publicUser(r), at: r.at, postId: r.post_id, postTitle: title(r) })),
     communityPosts: communityPosts.map((r) => ({ user: publicUser(r), at: r.at, postId: r.post_id, postTitle: title(r), communityId: r.community_id, communityName: r.community_name })),
-  })
+  }
+}
+app.get('/api/notifications', requireAuth, async (req, res) => {
+  res.json(await notificationsFor(req.userId))
+})
+// The bell's number (Nuel, Dec 5: "Notifications still not showing you got
+// new"): everything above that came in since you last opened Notifications.
+app.get('/api/notifications/count', requireAuth, async (req, res) => {
+  const seen = Number((await q.get('SELECT notifications_seen_at AS t FROM users WHERE id = ?', req.userId))?.t || 0)
+  const all = await notificationsFor(req.userId)
+  const count = Object.values(all).flat().filter((n) => Number(n.at) > seen).length
+  res.json({ count })
+})
+app.post('/api/notifications/seen', requireAuth, async (req, res) => {
+  await q.run('UPDATE users SET notifications_seen_at = ? WHERE id = ?', now(), req.userId)
+  res.json({ ok: true })
 })
 
 // ── Going to events ──────────────────────────────────────────────────
@@ -1834,7 +1851,22 @@ app.get('/api/posts/:id', async (req, res) => {
   // For "Recently viewed" (David, Dec 3).
   if (req.userId) await q.run(`INSERT INTO post_views (user_id, post_id, viewed_at) VALUES (?, ?, ?)
     ON CONFLICT (user_id, post_id) DO UPDATE SET viewed_at = EXCLUDED.viewed_at`, req.userId, row.id, now()).catch(() => {})
+  if (req.userId) await markSeen(req.userId, [row.id])
   res.json({ post: await serializePost(row, req.userId), comments: await threadForPost(row.id, req.userId) })
+})
+
+// Views (Nuel, Dec 5): each member counts once per post, when it shows on
+// their screen in a feed or when they open it. Your own posts don't count.
+async function markSeen(userId, ids) {
+  for (const id of ids) {
+    await q.run(`INSERT INTO post_seen (post_id, user_id, seen_at)
+      SELECT id, ?, ? FROM posts WHERE id = ? AND author_id <> ? ON CONFLICT DO NOTHING`, userId, now(), id, userId).catch(() => {})
+  }
+}
+app.post('/api/posts/seen', requireAuth, async (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? [...new Set(req.body.ids.map(String))].filter((s) => s.length <= 80).slice(0, 50) : []
+  await markSeen(req.userId, ids)
+  res.json({ ok: true, counted: ids.length })
 })
 
 // Your recently viewed posts and the posts you sparked (David, Dec 3: "way

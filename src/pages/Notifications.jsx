@@ -62,6 +62,8 @@ export default function Notifications() {
       api.socialNotifications().catch(() => ({})),
       want('events') ? api.listRsvps().catch(() => ({ mine: [] })) : { mine: [] },
     ]).then(([matched, mine, reports, social, rsvps]) => {
+      // Opened: the bell's "new" number starts again from here.
+      api.notificationsSeen().then(() => window.dispatchEvent(new Event('voidaj:notifs-seen'))).catch(() => {})
       const list = []
       for (const j of (mine.posted ?? []).filter((j) => j.interested > 0)) {
         list.push({

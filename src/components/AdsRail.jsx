@@ -264,6 +264,16 @@ export function AdsRail() {
     return () => document.body.classList.remove('has-ads-rail')
   }, [hidden, closed])
 
+  // Once the page is scrolled the adverts slip away, so they don't sit over
+  // what's being read; they come back at the top of the page (David, Dec 19).
+  useEffect(() => {
+    if (hidden || closed) return
+    const onScroll = () => document.body.classList.toggle('ads-scrolled', window.scrollY > 60)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => { window.removeEventListener('scroll', onScroll); document.body.classList.remove('ads-scrolled') }
+  }, [hidden, closed, pathname])
+
   if (hidden) return null
   if (closed) {
     return (

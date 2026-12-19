@@ -99,14 +99,44 @@ function SparkButton({ post, onChange }) {
   )
 }
 
-// The numbers row above the actions: top Sparks, Takes, Looms, Stashes.
+// Views (Nuel, Dec 5): a post counts as seen once half of it has been on
+// screen for a moment. Seen posts are sent in small batches, once each.
+const seenSent = new Set()
+let seenQueue = []
+let seenTimer = null
+function noteSeen(id) {
+  if (!id || seenSent.has(id)) return
+  seenSent.add(id)
+  seenQueue.push(id)
+  clearTimeout(seenTimer)
+  seenTimer = setTimeout(() => { const ids = seenQueue; seenQueue = []; api.postsSeen(ids).catch(() => {}) }, 1500)
+}
+function useSeen(ref, id, on) {
+  useEffect(() => {
+    const el = ref.current
+    if (!on || !el || !id || seenSent.has(id) || typeof IntersectionObserver === 'undefined') return
+    let t = null
+    const io = new IntersectionObserver(([e]) => {
+      clearTimeout(t)
+      if (e.isIntersecting) t = setTimeout(() => { noteSeen(id); io.disconnect() }, 800)
+    }, { threshold: 0.5 })
+    io.observe(el)
+    return () => { clearTimeout(t); io.disconnect() }
+  }, [ref, id, on])
+}
+
+// The numbers row above the actions: top Sparks, Takes, Looms, views, Stashes.
 function Counts({ post, sparks, stashed }) {
+  const { user } = useApp()
+  const ref = useRef(null)
+  useSeen(ref, post.id, !!user && post.author?.id !== user?.id)
   const top = Object.entries(sparks?.byKind ?? {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 3)
   return (
-    <div className="eg-counts">
+    <div className="eg-counts" ref={ref}>
       <span title="Sparks">{top.length ? top.map(([k]) => <i key={k}>{SPARK[k]?.emoji}</i>) : <Icon name="zap" size={13} />} {fmt(sparks?.total)}</span>
       <Link to={`/post/${post.id}`} title="Takes"><Icon name="chat" size={13} /> {fmt(post.commentCount)}</Link>
       <span title="Looms"><Icon name="shuffle" size={13} /> {fmt(post.loomCount)}</span>
+      <span title="Views" className="eg-views"><Icon name="eye" size={13} /> {fmt(post.views)}</span>
       {stashed && <span className="eg-stashed" title="In your Stash"><Icon name="bookmark" size={13} /> Stashed</span>}
     </div>
   )

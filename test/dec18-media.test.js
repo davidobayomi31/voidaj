@@ -4,6 +4,8 @@ import { q } from '../server/db.js'
 
 // Dec 18 egress fix: posts and messages carry links to their files, never
 // the files themselves, and the files are served once and cached.
+// The first bytes of an MP4 file (uploads are checked by their first bytes).
+const MP4_HEAD = Buffer.from([0, 0, 0, 0x18, ...Buffer.from('ftypisom')])
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 
 async function uploadInPieces(agent, bytes, type, purpose = 'post') {
@@ -23,7 +25,7 @@ async function uploadInPieces(agent, bytes, type, purpose = 'post') {
 describe('media uploads (Dec 18)', () => {
   it('uploads a video in pieces, serves it with a year of caching and in ranges', async () => {
     const { agent } = await signUp('Video Uploader')
-    const bytes = Buffer.from(Array.from({ length: 5000 }, (_, i) => i % 256))
+    const bytes = Buffer.concat([MP4_HEAD, Buffer.from(Array.from({ length: 5000 }, (_, i) => i % 256))])
     const src = await uploadInPieces(agent, bytes, 'video/mp4')
     expect(src).toMatch(/^\/api\/images\/[0-9a-f-]{36}\.mp4$/)
 
@@ -35,9 +37,29 @@ describe('media uploads (Dec 18)', () => {
 
     const part = await request(app).get(src).set('Range', 'bytes=100-199')
     expect(part.status).toBe(206)
-    expect(part.headers['content-range']).toBe('bytes 100-199/5000')
+    expect(part.headers['content-range']).toBe('bytes 100-199/5012')
     expect(Number(part.headers['content-length'])).toBe(100)
     expect((await request(app).get(src).set('Range', 'bytes=9000-')).status).toBe(416)
+    // Served files are never sniffed into something else or run as a page.
+    expect(whole.headers['x-content-type-options']).toBe('nosniff')
+    expect(whole.headers['content-security-policy']).toContain('sandbox')
+  })
+
+  it('turns away a file that isn’t what it says it is (Nuel, Dec 18 upload reel)', async () => {
+    const { agent } = await signUp('Sneaky Uploader')
+    const page = Buffer.from('<html><script>alert(1)</script></html>')
+    const start = await agent.post('/api/media/uploads').send({ type: 'image/jpeg', size: page.length, for: 'post' })
+    expect(start.status).toBe(200)
+    const r = await agent.post(`/api/media/uploads/${start.body.id}/chunk`).send({ data: page.toString('base64') })
+    expect(r.status).toBe(400)
+    expect(r.body.error).toMatch(/isn’t what it says/)
+    // An inline "photo" that is really a web page is refused too.
+    const post = await agent.post('/api/posts').send({ title: 'x', body: 'x', audience: 'public',
+      media: [{ kind: 'image', type: 'image/png', src: `data:image/png;base64,${page.toString('base64')}` }] })
+    expect(post.status).toBe(400)
+    // SVG and HTML can't even start.
+    expect((await agent.post('/api/media/uploads').send({ type: 'image/svg+xml', size: 10 })).status).toBe(400)
+    expect((await agent.post('/api/media/uploads').send({ type: 'text/html', size: 10 })).status).toBe(400)
   })
 
   it('won’t serve an unfinished upload, or let someone else add to it', async () => {
@@ -77,7 +99,7 @@ describe('media uploads (Dec 18)', () => {
 
   it('a video keeps its cover picture link', async () => {
     const { agent } = await signUp('Video Poster')
-    const video = await uploadInPieces(agent, Buffer.alloc(300, 7), 'video/mp4')
+    const video = await uploadInPieces(agent, Buffer.concat([MP4_HEAD, Buffer.alloc(300, 7)]), 'video/mp4')
     const poster = await uploadInPieces(agent, Buffer.from(PNG.split(',')[1], 'base64'), 'image/png')
     const res = await agent.post('/api/posts').send({ title: 'Clip', body: 'x', audience: 'public', media: [{ kind: 'video', type: 'video/mp4', src: video, poster, duration: 3.2 }] })
     expect(res.status).toBe(200)

@@ -1274,6 +1274,10 @@ body.sheet-open { overflow: hidden; }
 .feed-post .media-view:not(.compact) .media-photo img[data-tall] {
   aspect-ratio: auto; max-height: 560px; height: auto; object-fit: contain; background: var(--surface-2);
 }
+/* The photo's button was given the original shape as a placeholder, but the
+   picture inside is square (or capped at 560px), so a tall photo left a big
+   empty grey box around it (David, Dec 19). The picture sets the size. */
+.feed-post .media-view:not(.compact) .media-photo { aspect-ratio: auto !important; background: transparent; }
 
 /* Shared "are you sure?" box */
 .confirm-backdrop { z-index: 400; }
@@ -1319,3 +1323,28 @@ body.sheet-open { overflow: hidden; }
 /* The first hero photo is there from the first paint, with no fade-in
    (a 1.4s fade from nothing delayed LCP; Dec 18). */
 .hero-slides .hero-slide.first.on { transition: none; }
+
+/* Status row on phones (Nuel, Dec 5: "Slide arrows should not overlap").
+   The phone tap-area rule above made the arrows and the "+" sit in the
+   row instead of floating, so they landed on the first circle and on
+   "Add status". Phones swipe the row, so the arrows only show with a mouse. */
+.stories > .stories-arrow { position: absolute; }
+.story-ring > .story-plus { position: absolute; }
+@media (hover: none) { .stories > .stories-arrow { display: none; } }
+.stories-arrow.left { left: 0; }
+.stories-arrow.right { right: 0; }
+
+/* Back (Nuel, Dec 5: "Back should get a new design"): a round chevron and
+   the page it goes back to, no outlined pill. */
+.page-back-btn.btn {
+  border: 0 !important; background: transparent !important; box-shadow: none; padding: 4px 12px 4px 2px; gap: 10px;
+  color: var(--text-dim); font-weight: 600; font-size: 14px; min-height: 40px;
+}
+.page-back-btn .back-dot {
+  width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  background: var(--surface-2, rgba(127, 127, 127, 0.14)); color: var(--text);
+  border: 1px solid var(--border); transition: transform .15s ease, background .15s ease, color .15s ease;
+}
+.page-back-btn:hover { color: var(--text); }
+.page-back-btn:hover .back-dot { transform: translateX(-2px); background: var(--accent, #5b4bff); color: #fff; border-color: transparent; }
+.page-back-btn:focus-visible .back-dot { outline: 2px solid var(--accent, #5b4bff); outline-offset: 2px; }
