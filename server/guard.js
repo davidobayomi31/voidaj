@@ -4,7 +4,7 @@
 // spam limits and blocking.
 import crypto from 'crypto'
 import q from './db.js'
-import { codeEmail } from './email-templates.js'
+import { codeEmail, resetEmail } from './email-templates.js'
 
 const now = () => Date.now()
 const err = (res, code, msg) => res.status(code).json({ error: msg })
@@ -159,6 +159,34 @@ export async function checkEmailCode(user, code) {
     return { error: 'That code isn’t right. Check the email and try again.' }
   }
   await q.run('UPDATE users SET email_confirmed_at = ?, email_code = NULL, email_code_expires = NULL, email_code_tries = 0 WHERE id = ?', now(), user.id)
+  return { ok: true }
+}
+
+// Forgotten passwords (Dec 3): a 6-digit code by email, kept apart from the
+// email-confirmation code so one can't be used as the other.
+export async function sendResetCode(user) {
+  const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')
+  await q.run('UPDATE users SET reset_code = ?, reset_code_expires = ?, reset_code_tries = 0 WHERE id = ?', hashCode(code), now() + CODE_MS, user.id)
+  if (!user.email) return { sent: false }
+  if (!emailReady()) {
+    if (process.env.NODE_ENV !== 'test') console.log(`[email] password reset code for ${user.email}: ${code}`)
+    return { sent: false, code }
+  }
+  const r = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY.trim()}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: process.env.EMAIL_FROM || 'VOIDAJ <hello@voidaj.com>', to: [user.email], ...resetEmail({ name: user.name, code, minutes: CODE_MS / 60000 }) }),
+  }).catch(() => null)
+  return { sent: await resendOk(r, 'the password reset code') }
+}
+
+export async function checkResetCode(user, code) {
+  if (!user.reset_code || !user.reset_code_expires || Number(user.reset_code_expires) < now()) return { error: 'That code has expired. Ask for a new one.' }
+  if ((user.reset_code_tries || 0) >= MAX_TRIES) return { error: 'Too many wrong codes. Ask for a new one.' }
+  if (hashCode(String(code || '').replace(/\D/g, '')) !== user.reset_code) {
+    await q.run('UPDATE users SET reset_code_tries = COALESCE(reset_code_tries, 0) + 1 WHERE id = ?', user.id)
+    return { error: 'That code isn’t right. Check the email and try again.' }
+  }
   return { ok: true }
 }
 

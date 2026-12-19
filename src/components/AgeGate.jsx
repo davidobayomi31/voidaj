@@ -8,11 +8,11 @@ import { useEffect, useState } from 'react'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
-import { MIN_AGE, ageOn, latestBirthDate, savedBirthDate, savedRef, clearSignUpCarryOver } from '../age.js'
+import { MIN_AGE, savedBirthDate, savedRef, clearSignUpCarryOver } from '../age.js'
 
 export default function AgeGate() {
   const { user, setUser, logout } = useApp()
-  const [birthDate, setBirthDate] = useState('')
+  const [over16, setOver16] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const needs = !!user?.needsAge
@@ -30,21 +30,22 @@ export default function AgeGate() {
   }
   useEffect(() => {
     const early = savedBirthDate()
-    if (needs && early) send(early)
+    if (needs && early) send(early === 'over16' ? { over16: true } : early)
   }, [needs]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!needs) return null
-  const age = ageOn(birthDate)
-  const tooYoung = age !== null && age < MIN_AGE
   return (
     <div className="modal-backdrop age-gate" role="dialog" aria-modal="true" aria-labelledby="age-gate-title">
-      <form className="card modal-card age-gate-card" onSubmit={(e) => { e.preventDefault(); if (age !== null && !tooYoung) send(birthDate) }}>
-        <Icon name="calendar" size={28} />
+      <form className="card modal-card age-gate-card" onSubmit={(e) => { e.preventDefault(); if (over16) send({ over16: true }) }}>
+        <Icon name="shield" size={28} />
         <h2 id="age-gate-title">Before anything else</h2>
-        <p className="meta-dim">VOIDAJ is for people aged {MIN_AGE} and over. When were you born? Only you can see this.</p>
-        <input className="job-input" type="date" value={birthDate} onChange={(e) => setBirthDate(e.target.value)} max={latestBirthDate()} min="1900-01-01" aria-label="Date of birth" autoFocus />
-        {(tooYoung || error) && <p className="auth-error" role="alert">{tooYoung ? `Sorry — you need to be at least ${MIN_AGE} to use VOIDAJ.` : error}</p>}
-        <button className="btn primary" disabled={busy || age === null || tooYoung}>{busy ? 'One moment…' : 'Continue'}</button>
+        <p className="meta-dim">VOIDAJ is for people aged {MIN_AGE} and over.</p>
+        <label className="check-row age-tick">
+          <input type="checkbox" checked={over16} onChange={(e) => setOver16(e.target.checked)} autoFocus />
+          <span>I confirm I’m {MIN_AGE} or older</span>
+        </label>
+        {error && <p className="auth-error" role="alert">{error}</p>}
+        <button className="btn primary" disabled={busy || !over16}>{busy ? 'One moment…' : 'Continue'}</button>
         <button type="button" className="link-btn" onClick={logout}>Sign out</button>
       </form>
     </div>

@@ -35,6 +35,13 @@ export default function HeroMap({ lon, lat, zoom = 11.6, mode = 'light', label, 
     })
     map.current = m
     m.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right')
+    // The map's credit stays folded to a small (i) that opens it (Nuel, Dec 3:
+    // "there's gotta be a way to remove [it] or kinda hide it"). The credit
+    // itself has to stay: OpenStreetMap's licence asks for it. MapLibre opens
+    // it on load, so fold it back, as the city map does.
+    const fold = () => box.current?.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show')
+    // It opens again whenever the map resizes, so fold it then too.
+    fold(); m.once('load', fold); m.once('idle', fold); m.on('resize', fold)
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
     // Where you really are (David, Dec 2): the old dot sat in the middle of
     // your profile city, so someone abroad looked like they were in Lagos.

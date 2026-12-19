@@ -15,8 +15,13 @@ const GUEST = {
 }
 
 const THEMES = ['system', 'light', 'dark']
+// Light unless you picked otherwise (David, Dec 3: "make light mode
+// default"). Only a theme someone actually chose is kept ('voidaj-theme-choice');
+// the old 'voidaj-theme' was written for everyone, so it's ignored now.
+export const DEFAULT_THEME = 'light'
+const keepChoice = (t) => { try { localStorage.setItem('voidaj-theme-choice', t) } catch { /* private mode */ } }
 function readTheme() {
-  try { const t = localStorage.getItem('voidaj-theme'); return THEMES.includes(t) ? t : 'dark' } catch { return 'dark' }
+  try { const t = localStorage.getItem('voidaj-theme-choice'); return THEMES.includes(t) ? t : DEFAULT_THEME } catch { return DEFAULT_THEME }
 }
 
 export function AppProvider({ children }) {
@@ -48,12 +53,11 @@ export function AppProvider({ children }) {
   // this device (so it applies before sign-in and before the first paint,
   // see index.html) and in the member's settings (so it follows them).
   const savedTheme = user?.settings?.theme
-  useEffect(() => { if (THEMES.includes(savedTheme)) setThemeState(savedTheme) }, [savedTheme])
+  useEffect(() => { if (THEMES.includes(savedTheme)) { setThemeState(savedTheme); keepChoice(savedTheme) } }, [savedTheme])
   useEffect(() => {
     const root = document.documentElement
     if (theme === 'system') delete root.dataset.theme
     else root.dataset.theme = theme
-    try { localStorage.setItem('voidaj-theme', theme) } catch {}
     // data-mode is always the resolved look (light or dark), so newer
     // styles need one selector instead of a media query per rule.
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
@@ -64,7 +68,7 @@ export function AppProvider({ children }) {
     return () => mq.removeEventListener('change', apply)
   }, [theme])
   const setTheme = async (t) => {
-    setThemeState(t)
+    setThemeState(t); keepChoice(t)
     if (user) { const u = await api.patchMe({ settings: { theme: t } }); setUser(u) }
   }
 

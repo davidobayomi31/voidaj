@@ -1,6 +1,8 @@
 // ── Frontend API client ──────────────────────────────────────────────
 // Thin fetch wrapper around the Express API in server/. Vite proxies
 // /api/* to http://localhost:8787 in dev (see vite.config.js).
+import { prepareMedia } from './upload.js'
+
 async function req(path, opts = {}) {
   const res = await fetch('/api' + path, {
     method: opts.method || 'GET',
@@ -9,7 +11,11 @@ async function req(path, opts = {}) {
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { code: data.code, status: res.status })
+  if (!res.ok) {
+    // The admin code ran out: the dashboard asks for a new one.
+    if (data.code === 'two_step' && typeof window !== 'undefined') window.dispatchEvent(new Event('voidaj:two-step'))
+    throw Object.assign(new Error(data.error || 'Something went wrong.'), { code: data.code, status: res.status })
+  }
   return data
 }
 
@@ -19,9 +25,13 @@ export const me = () => req('/auth/me').then((d) => d.user)
 // account is made when the call is repeated with the emailed `code`.
 export const register = (body) => req('/auth/register', { method: 'POST', body }).then((d) => (d.needsCode ? d : d.user))
 export const resendSignupCode = (email) => req('/auth/register/resend', { method: 'POST', body: { email } })
-export const setAge = (birthDate, ref, country) => req('/me/age', { method: 'PUT', body: { birthDate, ref, country } }).then((d) => d.user)
+// `age` is { over16: true } (the tick box) or an older date-of-birth string.
+export const setAge = (age, ref, country) => req('/me/age', { method: 'PUT', body: { ...(typeof age === 'string' ? { birthDate: age } : age), ref, country } }).then((d) => d.user)
 export const myReferrals = () => req('/me/referrals')
 export const login = (body) => req('/auth/login', { method: 'POST', body }).then((d) => d.user)
+// Forgot password: email a code, then set a new password with it (Dec 3).
+export const forgotPassword = (email) => req('/auth/forgot', { method: 'POST', body: { email } })
+export const resetPassword = (email, code, password) => req('/auth/reset', { method: 'POST', body: { email, code, password } }).then((d) => d.user)
 export const logout = () => req('/auth/logout', { method: 'POST' })
 // Which of Google / Apple sign-in are set up on this server.
 export const authProviders = () => req('/auth/providers')
@@ -32,7 +42,8 @@ export const changePassword = (current, next) => req('/auth/password', { method:
 export const listLogins = () => req('/auth/sessions').then((d) => d.logins)
 export const logoutOthers = () => req('/auth/logout-others', { method: 'POST' })
 export const deleteAccount = (password) => req('/auth/me', { method: 'DELETE', body: { password } })
-export const sendSupport = (body) => req('/support', { method: 'POST', body })
+// A report can carry photos and a voice note; they're uploaded first.
+export const sendSupport = async (body) => req('/support', { method: 'POST', body: { ...body, media: body.media?.length ? await prepareMedia(body.media, 'ticket') : [] } })
 export const exportUrl = '/api/me/export'
 export const adminUsers = () => req('/admin/users').then((d) => d.users)
 export const adminRemoveUser = (id) => req(`/admin/users/${id}`, { method: 'DELETE' })
@@ -67,6 +78,7 @@ export const adminAccess = () => req('/admin/access')
 export const adminReports = () => req('/admin/reports').then((d) => d.groups)
 export const adminReportAction = (id, action) => req(`/admin/reports/${id}`, { method: 'POST', body: { action } })
 export const setFounderAccess = (id, founder) => req(`/admin/access/${id}`, { method: 'POST', body: { founder } })
+export const setDevAccess = (id, dev) => req(`/admin/access/${id}/dev`, { method: 'POST', body: { dev } })
 // Things only the page sees (a stash, an advert shown or tapped). Never blocks anything.
 export const track = (name, category) => { fetch('/api/track', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({ name, category }) }).catch(() => {}) }
 export const adminAccounts = () => req('/admin/accounts').then((d) => d.accounts)
@@ -99,6 +111,8 @@ export const listEvents = (params = {}) => {
 }
 export const listRsvps = () => req('/rsvps')
 export const socialNotifications = () => req('/notifications')
+// Recently viewed / sparked posts (Dec 3).
+export const myPosts = (kind = 'viewed') => req(`/me/posts?kind=${kind}`).then((d) => d.posts)
 // body: { status: 'going' | 'interested', visible, visibleOnly } — all optional.
 export const rsvp = (id, body = {}) => req(`/events/${id}/rsvp`, { method: 'POST', body })
 export const reportEvent = (id, reason) => req(`/events/${encodeURIComponent(id)}/report`, { method: 'POST', body: { reason } })
@@ -118,7 +132,10 @@ export const hidePost = (id) => req(`/posts/${encodeURIComponent(id)}/hide`, { m
 export const unhidePost = (id) => req(`/posts/${encodeURIComponent(id)}/hide`, { method: 'DELETE' })
 export const suggestions = () => req('/suggestions')
 export const peopleMatches = () => req('/people/matches').then((d) => d.people)
-export const createPost = (body) => req('/posts', { method: 'POST', body }).then((d) => d.post)
+// Attachments are uploaded first; the post carries only their links (src/upload.js).
+const withMedia = async (body, purpose) => (body?.media?.length ? { ...body, media: await prepareMedia(body.media, purpose) } : body)
+export const editPost = async (id, body) => req(`/posts/${encodeURIComponent(id)}`, { method: 'PATCH', body: await withMedia(body, 'post') }).then((d) => d.post)
+export const createPost = async (body) => req('/posts', { method: 'POST', body: await withMedia(body, 'post') }).then((d) => d.post)
 export const feed = (tab = 'foryou') => req(`/feed?tab=${tab}`).then((d) => d.posts)
 export const listStatuses = () => req('/statuses').then((d) => d.groups)
 export const postStatus = (body) => req('/statuses', { method: 'POST', body })
@@ -167,14 +184,14 @@ export const getVoice = (handle) => req(`/v/${encodeURIComponent(handle)}`)
 // Direct messages
 export const listConversations = () => req('/messages').then((d) => d.conversations)
 export const getThread = (userId) => req(`/messages/${userId}`)
-export const sendMessage = (userId, body, media = [], context = null) => req(`/messages/${userId}`, { method: 'POST', body: { body, media, context } }).then((d) => d.message)
+export const sendMessage = async (userId, body, media = [], context = null) => req(`/messages/${userId}`, { method: 'POST', body: { body, media: await prepareMedia(media, 'message'), context } }).then((d) => d.message)
 
 // Group chats
 export const listChats = () => req('/chats').then((d) => d.chats)
 export const createChat = (body) => req('/chats', { method: 'POST', body }).then((d) => d.chat)
 export const joinChat = (id) => req(`/chats/${id}/join`, { method: 'POST' }).then((d) => d.chat)
 export const listChatMessages = (id) => req(`/chats/${id}/messages`).then((d) => d.messages)
-export const sendChatMessage = (id, body, media = []) => req(`/chats/${id}/messages`, { method: 'POST', body: { body, media } }).then((d) => d.message)
+export const sendChatMessage = async (id, body, media = []) => req(`/chats/${id}/messages`, { method: 'POST', body: { body, media: await prepareMedia(media, 'chat') } }).then((d) => d.message)
 
 // Ads
 export const listAds = (params = {}) => {
@@ -186,7 +203,8 @@ export const listMyAds = () => req('/ads/mine').then((d) => d.ads)
 export const createAd = (body) => req('/ads', { method: 'POST', body }).then((d) => d.ad)
 export const myAds = () => req('/ads/mine').then((d) => d.ads)
 export const adminAds = () => req('/admin/ads').then((d) => d.ads)
-export const decideAd = (id, decision, note) => req(`/admin/ads/${id}`, { method: 'POST', body: { decision, note } }).then((d) => d.ad)
+export const decideAd = (id, decision, note, days) => req(`/admin/ads/${id}`, { method: 'POST', body: { decision, note, ...(days ? { days } : {}) } }).then((d) => d.ad)
+export const deleteAd = (id) => req(`/admin/ads/${id}`, { method: 'DELETE' })
 
 // Live streaming
 export const listLive = () => req('/live').then((d) => d.streams)
@@ -299,3 +317,32 @@ export const createService = (body) => req('/services', { method: 'POST', body }
 export const updateService = (id, body) => req(`/services/${id}`, { method: 'PATCH', body }).then((d) => d.service)
 export const deleteService = (id) => req(`/services/${id}`, { method: 'DELETE' })
 export const checkHandle = (h) => req(`/handle-check?h=${encodeURIComponent(h)}`)
+
+export const getBell = (id) => req(`/users/${encodeURIComponent(id)}/bell`).then((d) => d.on)
+export const toggleBell = (id) => req(`/users/${encodeURIComponent(id)}/bell`, { method: 'POST', body: {} }).then((d) => d.on)
+export const communitySettings = (id, body) => req(`/communities/${id}/settings`, { method: 'PATCH', body }).then((d) => d.community)
+export const joinRequests = (id) => req(`/communities/${id}/requests`).then((d) => d.requests)
+export const answerJoinRequest = (id, userId, accept) => req(`/communities/${id}/requests/${encodeURIComponent(userId)}`, { method: 'POST', body: { accept } })
+export const deleteCommunity = (id) => req(`/communities/${id}`, { method: 'DELETE' })
+
+// ── Dec 18 (server/dec18.js) ──
+export const twoStepStatus = () => req('/admin/two-step')
+export const twoStepSend = () => req('/admin/two-step/send', { method: 'POST' })
+export const twoStepVerify = (code) => req('/admin/two-step/verify', { method: 'POST', body: { code } })
+export const myTickets = () => req('/support/mine').then((d) => d.tickets)
+export const adminTickets = (status = 'open') => req(`/admin/tickets?status=${status}`)
+export const updateTicket = (id, status, reply) => req(`/admin/tickets/${id}`, { method: 'POST', body: { status, reply } })
+export const notices = () => req('/notices').then((d) => d.notices)
+export const readNotices = () => req('/notices/read', { method: 'POST' })
+export const myVerificationRequests = () => req('/verification/requests/mine')
+export const requestVerification = (body) => req('/verification/requests', { method: 'POST', body }).then((d) => d.request)
+export const adminVerification = () => req('/admin/verification').then((d) => d.requests)
+export const decideVerificationRequest = (id, decision, note) => req(`/admin/verification/${id}`, { method: 'POST', body: { decision, note } })
+export const policies = () => req('/policies').then((d) => d.policies)
+export const savePolicy = (id, title, body) => req(`/admin/policies/${id}`, { method: 'PUT', body: { title, body } })
+export const adminLimits = () => req('/admin/limits').then((d) => d.limits)
+export const myArchive = () => req('/posts/archive/mine').then((d) => d.posts)
+export const restorePost = (id) => req(`/posts/${id}/restore`, { method: 'POST' })
+// The year-in-review globe (server/globe.js).
+export const myYear = (year) => req(`/me/year${year ? `?year=${year}` : ''}`)
+export const globeCities = () => req('/globe')

@@ -70,9 +70,11 @@ body {
   backdrop-filter: var(--glass-blur);
 }
 
-/* Inputs: inset glass wells. */
-input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea,
-:root[data-mode="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+/* Inputs: inset glass wells. The :where() keeps this a default that any
+   box's own style beats (Dec 3: it outranked them, which painted the Chats
+   search and the status reply box white inside their own pill). */
+input:where(:not([type="checkbox"]):not([type="radio"]):not([type="range"])), select, textarea,
+:root[data-mode="dark"] input:where(:not([type="checkbox"]):not([type="radio"]):not([type="range"])),
 :root[data-mode="dark"] select, :root[data-mode="dark"] textarea {
   background: var(--glass-fill);
   border-color: var(--glass-line);

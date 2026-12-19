@@ -28,6 +28,8 @@ export default function Terms() {
         <strong>Contact:</strong> <Mail /><br />
         <strong>Governing law:</strong> Nigeria, subject to applicable mandatory laws and users' legal rights.
       </p>
+      {/* Who "we" and "you" are (David, Dec 3). */}
+      <p>In these Terms, “VOIDAJ”, “we”, “us” and “our” mean {COMPANY}, a company registered in Nigeria, which operates VOIDAJ. “You” and “your” mean the person using VOIDAJ.</p>
 
       <Section title="1. Acceptance of these Terms">
         <p>By creating an account or using VOIDAJ, you agree to these Terms and Conditions and the applicable Community Guidelines (the <a href="#charter">VOIDAJ Charter</a>). Please read them before accepting.</p>
@@ -86,8 +88,9 @@ export default function Terms() {
         <p>Verification indicates only the checks expressly described by VOIDAJ. It does not guarantee that a person is trustworthy, qualified, safe, financially reliable or certain to fulfil an agreement.</p>
         <p>Users must not falsify verification documents, misuse verification badges or claim checks they have not completed.</p>
         {VERIFICATION_IS_REAL && (
-          <p><strong>What the “Verified” badge means today:</strong> someone on the VOIDAJ team has looked at a photo of that person's official ID and a selfie, and they matched. It confirms a real person with that name is behind the account. It is not a background check, and you should never send money or bank details to someone just because they are verified. Sending a fake or someone else's ID gets your account closed.</p>
+          <p><strong>What the green “ID checked” badge means:</strong> someone on the VOIDAJ team has looked at a photo of that person's official ID and a selfie, and they matched. It confirms a real person with that name is behind the account. It is not a background check, and you should never send money or bank details to someone just because they are ID checked. Sending a fake or someone else's ID gets your account closed.</p>
         )}
+        <p><strong>What the blue “Verified” check means:</strong> the VOIDAJ team agreed, on request, that an account, business, community or event is the authentic one it claims to be and is notable enough to be confused with others. No ID is required for it, so it is not a scam check. “Verified Pro” means the team looked at proof of that trade, and a licence where the trade needs one.</p>
         <p>Badges you earn or create on VOIDAJ are not verification and never claim that any check took place.</p>
       </Section>
 

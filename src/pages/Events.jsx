@@ -199,9 +199,12 @@ export default function Events() {
       {shown.length === 0 ? (
         <div className="card feed-empty">
           <IconTile name="calendar" tone="pink" size={52} />
-          <strong>{category ? 'No events in this category yet' : 'No events yet'}</strong>
-          <span className="meta-dim">{category ? 'Try another category, or create one.' : 'Tap Join on an event and it shows up here.'}</span>
-          <button className="btn primary small" onClick={() => (category ? setCategory('') : setTab('upcoming'))}>{category ? 'Show all categories' : 'See upcoming events'}</button>
+          <strong>{category ? 'No events in this category yet' : tab === 'upcoming' ? 'Be the first to host one' : 'No events yet'}</strong>
+          <span className="meta-dim">{category ? 'Be the first: create one, or try another category.' : tab === 'upcoming' ? 'A meetup, a class, a party: anything people nearby would come to.' : 'Tap Join on an event and it shows up here.'}</span>
+          <span className="composer-foot">
+            {(category || tab !== 'upcoming') && <button className="btn ghost small" onClick={() => (category ? setCategory('') : setTab('upcoming'))}>{category ? 'Show all categories' : 'See upcoming events'}</button>}
+            <Link to="/add?pick=event" className="btn primary small">Create an event</Link>
+          </span>
         </div>
       ) : (
         <div className="ev-list stagger">

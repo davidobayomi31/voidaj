@@ -19,6 +19,7 @@ import { useSeo, isSampleId } from '../seo.js'
 import { useCommunities } from '../communities.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
 import { Avatar, CommunityCard, TagPills, FavoriteButton } from '../components/bits.jsx'
+import { toast } from '../components/Toast.jsx'
 import { VoidajMark } from '../components/VoidajMark.jsx'
 import { CoverPicker } from '../components/CoverPicker.jsx'
 import { FeedPost } from '../components/Feed.jsx'
@@ -36,6 +37,8 @@ import { showVerifiedTick, verifiedLabel, verifiedLongLabel } from '../verificat
 import { flagOf } from '../countries.js'
 import { findCity } from '../places.js'
 import { GENDER_OPTIONS, isGenderCode, genderLabel } from '../gender.js'
+import { NameBadges, BlueCheck } from '../components/Badges.jsx'
+import { hasBlueCheck, BLUE_CHECK_NOTE } from '../verification.js'
 
 const PRIVACY_LEVELS = [
   { id: 'exact', label: 'Exact area' },
@@ -194,6 +197,17 @@ function ShareButton({ user }) {
   )
 }
 
+// The same, as a row in the ••• menu: share sheet on phones, else copy.
+function ShareMenuItem({ user }) {
+  const [copied, setCopied] = useState(false)
+  const url = `${window.location.origin}${user.handle ? `/u/${user.handle.replace(/^@/, '')}` : `/profile/${user.id}`}`
+  const share = async () => {
+    if (navigator.share) { try { await navigator.share({ title: `${user.name} on VOIDAJ`, url }); return } catch { /* cancelled */ } }
+    try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1600) } catch { window.prompt('Copy this link:', url) }
+  }
+  return <button type="button" role="menuitem" onClick={share}><Icon name={copied ? 'check' : 'link'} size={14} /> {copied ? 'Link copied' : 'Share profile'}</button>
+}
+
 // The cover: their photo if they've added one, otherwise a city at night
 // in their colour.
 function Cover({ user }) {
@@ -243,7 +257,7 @@ function PeopleSheet({ user, list, onList, onClose }) {
               <li key={p.id}>
                 <Link to={`/profile/${p.id}`} onClick={onClose} className="people-row">
                   <Avatar user={p} size={42} />
-                  <span><b>{p.name}{showVerifiedTick() && p.idVerified && <Icon name="badge-check" size={13} className="fp-tick" />}</b><em>{p.title || p.handle}</em></span>
+                  <span><b>{p.name}<NameBadges user={p} size={13} /></b><em>{p.title || p.handle}</em></span>
                 </Link>
                 {p.id !== me?.id && (
                   <button className={`btn small ${following ? 'ghost' : 'primary'}`} onClick={() => (me ? follow(p.id, p.name) : navigate('/auth'))}>
@@ -328,6 +342,28 @@ function EditSheet({ onClose }) {
 
 // Work, interests, skills and goals, each editable right where they are
 // (Nuel: "there is no edit for this").
+// The bell: get a notification each time this person posts (Nuel, Dec 5).
+function BellButton({ userId, name }) {
+  const [on, setOn] = useState(false)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { let live = true; api.getBell(userId).then((v) => live && setOn(!!v)).catch(() => {}); return () => { live = false } }, [userId])
+  const flip = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const v = await api.toggleBell(userId)
+      setOn(v)
+      toast(v ? `You’ll be told when ${name.split(' ')[0]} posts` : `Notifications from ${name.split(' ')[0]} are off`, v ? 'bell' : 'x')
+    } catch { /* leave it as it was */ } finally { setBusy(false) }
+  }
+  return (
+    <button type="button" className={`btn ghost icon-only bell-btn ${on ? 'on' : ''}`} onClick={flip} aria-pressed={on}
+      aria-label={on ? `Turn off notifications from ${name}` : `Get notified when ${name} posts`} title={on ? 'Notifications on' : 'Notify me when they post'}>
+      <Icon name="bell" size={16} />
+    </button>
+  )
+}
+
 function FactsCard({ user, isMe }) {
   const { saveProfile } = useApp()
   const [editing, setEditing] = useState(false)
@@ -554,8 +590,17 @@ export default function Profile() {
   const memberOf = [...COMMUNITIES, ...allCommunities.filter((c) => !COMMUNITIES.some((s) => s.id === c.id))]
     .filter((c) => (user.communities ?? []).includes(c.id))
   const recentlyActive = user.active || (user.lastSeenAt && Date.now() - user.lastSeenAt < 7 * 24 * 3600 * 1000)
+  // Verification badges (Nuel, Dec 14): account, business and Verified Pro
+  // come from approved requests; the years badge counts from joining.
+  const kinds = user.verifiedKinds || []
+  const pro = kinds.find((k) => String(k).startsWith('pro:'))
+  const years = user.joinedAt ? Math.floor((Date.now() - user.joinedAt) / (365.25 * 24 * 3600 * 1000)) : 0
   const badges = [
-    showVerifiedTick() && user.idVerified && { id: 'verified', icon: 'badge-check', label: verifiedLabel(), tone: 'green', note: verifiedLongLabel() },
+    kinds.includes('account') && { id: 'v-account', icon: 'check', label: 'Verified', tone: 'blue', note: BLUE_CHECK_NOTE },
+    kinds.includes('business') && { id: 'v-business', icon: 'store', label: 'Verified business', tone: 'green', note: 'Business verified by the VOIDAJ team' },
+    pro && { id: 'v-pro', icon: 'wrench', label: `Verified Pro · ${pro.slice(4)}`, tone: 'orange', note: 'Trade checked by the VOIDAJ team' },
+    years >= 1 && { id: 'years', icon: 'star', label: `VOIDAJ ${years} yr${years > 1 ? 's' : ''}`, tone: 'violet', note: `On VOIDAJ for ${years} year${years > 1 ? 's' : ''}` },
+    showVerifiedTick() && user.idVerified && { id: 'verified', icon: 'badge-check', label: 'ID checked · real person', tone: 'green', note: verifiedLongLabel() },
     recentlyActive && { id: 'active', icon: 'zap', label: 'Active', tone: 'blue', note: 'Around this week' },
     stats.posts >= 5 && { id: 'top', icon: 'star', label: 'Top Contributor', tone: 'yellow', note: '5 or more posts' },
     (followers ?? stats.followers) >= 10 && { id: 'known', icon: 'users', label: 'Well Known', tone: 'violet', note: '10+ followers' },
@@ -586,7 +631,7 @@ export default function Profile() {
           {showVerifiedTick() && user.idVerified && <span className="pf-tick" title={verifiedLongLabel()}><Icon name="badge-check" size={18} /></span>}
         </div>
         <div className="pf2-id">
-          <h1>{user.name} {isMe && <span className="you-badge">You</span>}</h1>
+          <h1>{user.name}{hasBlueCheck(user) && <BlueCheck size={22} />} {isMe && <span className="you-badge">You</span>}</h1>
           <div className="pf-handle">{picked ? `@${picked.handle}` : user.handle}</div>
           {(picked?.headline || user.title) && <p className="pf-headline">{picked ? picked.headline || user.title : user.title}</p>}
           {user.bio && !picked && <p className="pf2-bio">{user.bio}</p>}
@@ -613,6 +658,7 @@ export default function Profile() {
             <>
               {/* No Settings cog here — Settings is in the left sidebar. */}
               <button type="button" className="btn primary" onClick={() => setEditing(true)}><Icon name="edit" size={15} /> Edit profile</button>
+              <Link className="btn ghost" to="/year"><Icon name="globe" size={15} /> Your year</Link>
               <ShareButton user={user} />
             </>
           ) : (
@@ -627,6 +673,7 @@ export default function Profile() {
                 title={connected ? 'Remove from your connections' : 'Add to your connections — the people you pick out'}>
                 <Icon name={connected ? 'user-check' : 'users'} size={15} /> {connected ? 'Connected' : 'Connect'}
               </button>
+              {me && <BellButton userId={user.id} name={user.name} />}
               <span className="pf2-corner">
                 <ProfileMore user={user} blocked={user.blockedByMe} canBlock={!!me}>
                   <Link role="menuitem" to={me ? `/chats?dm=${user.id}&from=profile` : '/auth'}>
@@ -635,6 +682,8 @@ export default function Profile() {
                   <Link role="menuitem" to={me ? `/chats?share=${user.id}` : '/auth'}>
                     <Icon name="send" size={14} /> Send profile to…
                   </Link>
+                  {/* Nuel, Dec 17: "Share profile url also". */}
+                  <ShareMenuItem user={user} />
                   <FavoriteButton item={{ kind: 'person', id: user.id, title: user.name, subtitle: user.title, href: `/profile/${user.id}` }} label />
                 </ProfileMore>
               </span>

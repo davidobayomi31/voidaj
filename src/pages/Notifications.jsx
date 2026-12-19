@@ -12,6 +12,7 @@ import * as api from '../api.js'
 import { EVENTS } from '../data/seed.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
 import { Avatar } from '../components/bits.jsx'
+import { NoticesList } from '../components/Dec18.jsx'
 
 const SECTIONS = [
   { id: 'all', label: 'All' },
@@ -93,6 +94,19 @@ export default function Notifications() {
       for (const c of social.comments ?? []) {
         list.push({ key: `c-${c.postId}-${c.at}`, section: 'posts', at: c.at, person: c.user, text: <><strong>{c.user.name}</strong> left a take on “{c.postTitle}”: {c.text}</>, to: `/post/${c.postId}` })
       }
+      // Takes on posts you took on, and new posts in your communities (Dec 3).
+      for (const c of social.threads ?? []) {
+        list.push({ key: `th-${c.postId}-${c.at}`, section: 'posts', at: c.at, person: c.user, text: <><strong>{c.user.name}</strong> also took on “{c.postTitle}”: {c.text}</>, to: `/post/${c.postId}` })
+      }
+      for (const r of social.joinRequests ?? []) {
+        list.push({ key: `jr-${r.communityId}-${r.user.id}`, section: 'community', at: r.at, person: r.user, text: <><strong>{r.user.name}</strong> asked to join <strong>{r.communityName}</strong></>, to: `/community/${r.communityId}?tab=manage` })
+      }
+      for (const b of social.bellPosts ?? []) {
+        list.push({ key: `bell-${b.postId}`, section: 'social', at: b.at, person: b.user, text: <><strong>{b.user.name}</strong> posted: “{b.postTitle}”</>, to: `/post/${b.postId}` })
+      }
+      for (const c of (want('community') ? social.communityPosts : null) ?? []) {
+        list.push({ key: `cp-${c.postId}`, section: 'community', at: c.at, person: c.user, text: <><strong>{c.user.name}</strong> posted in <strong>{c.communityName}</strong>: “{c.postTitle}”</>, to: `/post/${c.postId}` })
+      }
       const today = new Date().toISOString().slice(0, 10)
       for (const id of rsvps.mine) {
         const e = EVENTS.find((x) => x.id === id)
@@ -120,9 +134,10 @@ export default function Notifications() {
     <div className="page notif-page notif2">
       <header className="page-head">
         <h1>Notifications</h1>
-        <p className="meta-dim">Sparks, looms, takes, follows, connections and jobs. Messages are in Chat.</p>
+        <p className="meta-dim">Sparks, looms and takes, replies on posts you took on, new posts in your communities, follows, connections and jobs. Messages are in Chat.</p>
       </header>
 
+      <NoticesList />
       {/* Every section in one row you can swipe, with how many are in each. */}
       <div className="chip-row notif3-tabs" role="tablist" aria-label="Sections">
         {SECTIONS.filter((s) => s.id === 'all' || !items || count(s.id) > 0 || s.id === section).map((s) => (

@@ -15,6 +15,8 @@ import {
   PeriodBar, useFounderStats, FounderOverview, UsersGrowth, Engagement, CommunitiesEvents, BusinessSkills, JobsServices,
   AdsPromotions, Finance, Geographic, SafetyStats, Platform, ReportsExports, DashboardSettings, SiteReports, Bans,
 } from '../components/FounderDashboard.jsx'
+import { TwoStepGate, AdminTickets, AdminVerification, AdminPolicies, AdminLimits } from '../components/Dec18.jsx'
+import { NameBadges } from '../components/Badges.jsx'
 
 const DAY = 24 * 3600 * 1000
 const fmt = (ts) => (ts ? new Date(ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -31,7 +33,7 @@ const COLUMNS = [
   { id: 'city', label: 'Location' },
   { id: 'joinedAt', label: 'Joined' },
   { id: 'lastActiveAt', label: 'Last active' },
-  { id: 'idVerified', label: 'Verified' },
+  { id: 'idVerified', label: 'ID checked' },
   { id: 'communities', label: 'Communities' },
   { id: 'posts', label: 'Posts' },
   { id: 'jobsPosted', label: 'Jobs' },
@@ -54,18 +56,24 @@ const SECTIONS = [
   { id: 'jobs', group: 'Activity', icon: 'briefcase', label: 'Jobs & Services', short: 'Jobs', blurb: 'Opportunities posted, asked about and finished.', stats: true },
   { id: 'ads', group: 'Money', icon: 'tag', label: 'Advertisements & Promotions', short: 'Ads', blurb: 'Adverts and promoted listings, counted apart.',
     tools: [['stats', 'Numbers'], ['approvals', 'Approvals']] },
-  { id: 'finance', group: 'Money', icon: 'lock', label: 'Revenue & Finance', short: 'Finance', blurb: 'Founders only: revenue, expenses and cash.', stats: true },
+  { id: 'finance', group: 'Money', icon: 'lock', label: 'Revenue & Finance', short: 'Finance', blurb: 'Founders and the developer: revenue, expenses and cash.', stats: true },
   { id: 'safety', group: 'Trust', icon: 'shield', label: 'Safety & Moderation', short: 'Safety', blurb: 'Reports, ID checks, disputes and possible fraud.',
-    tools: [['stats', 'Numbers'], ['reports', 'Reports'], ['bans', 'Suspended & banned'], ['ids', 'ID checks'], ['disputes', 'Job disputes']] },
+    tools: [['stats', 'Numbers'], ['reports', 'Reports'], ['tickets', 'Tickets'], ['verify', 'Verification'], ['bans', 'Suspended & banned'], ['ids', 'ID checks'], ['disputes', 'Job disputes']] },
   { id: 'platform', group: 'System', icon: 'trending-up', label: 'Platform Performance', short: 'Platform', blurb: 'Errors, storage and alerts.' },
   { id: 'reports', group: 'System', icon: 'file-text', label: 'Reports & Exports', short: 'Exports', blurb: 'Download the numbers as spreadsheets.', stats: true },
   { id: 'settings', group: 'System', icon: 'settings', label: 'Dashboard Settings', short: 'Settings', blurb: 'Who can see what, the audit log, and company accounts.',
-    tools: [['access', 'Access & audit log'], ['accounts', 'Company accounts']] },
+    tools: [['access', 'Access & audit log'], ['policies', 'Policies'], ['limits', 'Limits'], ['accounts', 'Company accounts']] },
 ]
 // Old links (?tab=members and so on) still land in the right place.
 const OLD_TABS = { members: ['users', 'members'], usernames: ['users', 'usernames'], analytics: ['users', 'trends'], ids: ['safety', 'ids'], disputes: ['safety', 'disputes'], accounts: ['settings', 'accounts'] }
 
+// Admins confirm an emailed code first (two-step sign-in, Dec 18).
 export default function Admin() {
+  const { user } = useApp()
+  return user?.isAdmin ? <TwoStepGate><AdminPage /></TwoStepGate> : <AdminPage />
+}
+
+function AdminPage() {
   const { user, loading } = useApp()
   const [users, setUsers] = useState(null)
   const [error, setError] = useState('')
@@ -217,11 +225,11 @@ export default function Admin() {
         : tab === 'business' ? <BusinessSkills state={stats} />
         : tab === 'jobs' ? <JobsServices state={stats} />
         : tab === 'ads' ? (tool === 'approvals' ? <AdminAds /> : <AdsPromotions state={stats} />)
-        : tab === 'finance' ? <Finance filters={filters} founder={!!stats.data?.founder} />
-        : tab === 'safety' ? (tool === 'reports' ? <SiteReports /> : tool === 'bans' ? <Bans /> : tool === 'ids' ? <AdminIdChecks /> : tool === 'disputes' ? <AdminDisputes /> : <SafetyStats state={stats} />)
+        : tab === 'finance' ? <Finance filters={filters} founder={!!stats.data?.founder} seesMoney={!!stats.data?.seesMoney} />
+        : tab === 'safety' ? (tool === 'tickets' ? <AdminTickets /> : tool === 'verify' ? <AdminVerification /> : tool === 'reports' ? <SiteReports /> : tool === 'bans' ? <Bans /> : tool === 'ids' ? <AdminIdChecks /> : tool === 'disputes' ? <AdminDisputes /> : <SafetyStats state={stats} />)
         : tab === 'platform' ? <Platform />
-        : tab === 'reports' ? <ReportsExports filters={filters} founder={!!stats.data?.founder} label={stats.data?.period.label} />
-        : tab === 'settings' ? (tool === 'accounts' ? <AdminAccounts /> : <DashboardSettings />)
+        : tab === 'reports' ? <ReportsExports filters={filters} founder={!!stats.data?.seesMoney} label={stats.data?.period.label} />
+        : tab === 'settings' ? (tool === 'accounts' ? <AdminAccounts /> : tool === 'policies' ? <AdminPolicies founder={!!stats.data?.founder} /> : tool === 'limits' ? <AdminLimits /> : <DashboardSettings />)
         : <>
 
       <div className="admin-tools">
@@ -290,7 +298,7 @@ export default function Admin() {
               <li key={u.id}>
                 <span className="adm-avatar" style={{ '--c': u.color || 'var(--brand)' }}>{u.photo ? <img src={u.photo} alt="" /> : (u.name || '?')[0]}</span>
                 <span className="adm-member-main">
-                  <Link to={`/profile/${u.id}`} className="admin-name">{u.name}{u.idVerified && <Icon name="badge-check" size={13} />}</Link>
+                  <Link to={`/profile/${u.id}`} className="admin-name">{u.name}<NameBadges user={u} size={13} /></Link>
                   <span className="meta-dim">{u.handle}{u.admin && ' · admin'}{u.sample && ' · sample'}{!u.onboarded && ' · didn’t finish sign-up'}{u.suspended && ' · suspended'}</span>
                   <span className="meta-dim">{u.email || u.phone || 'No contact'}{(u.area || u.city) && ` · ${[u.area, u.city].filter(Boolean).join(', ')}`}</span>
                   <span className="adm-member-meta">Joined {fmt(u.joinedAt)} · active {ago(u.lastActiveAt).toLowerCase()} · {u.posts} posts</span>
@@ -523,7 +531,7 @@ function AdminIdChecks() {
           <b>{c.user?.name} <span className={c.status === 'approved' ? 'verified-tag' : 'meta-dim'}>{c.status}</span></b>
           <em className="meta-dim">{c.docLabel} · {fmt(c.reviewedAt)}{c.reviewer ? ` by ${c.reviewer.name}` : ''}{c.reason ? ` · “${c.reason}”` : ''}</em>
           {c.status === 'approved' && c.user && (
-            <span className="composer-foot"><button className="btn ghost small" onClick={async () => { if (confirm(`Remove ${c.user.name}'s Verified badge?`)) { await api.revokeVerification(c.user.id); load() } }}>Remove badge</button></span>
+            <span className="composer-foot"><button className="btn ghost small" onClick={async () => { if (confirm(`Remove ${c.user.name}'s ID checked badge?`)) { await api.revokeVerification(c.user.id); load() } }}>Remove badge</button></span>
           )}
         </div>
       ))}
@@ -545,14 +553,30 @@ function AdminAds() {
   const [error, setError] = useState('')
   const [notes, setNotes] = useState({})
   const [busy, setBusy] = useState('')
+  const [days, setDays] = useState({})
   const load = () => api.adminAds().then(setList).catch((e) => { setError(e.message); setList([]) })
   useEffect(() => { load() }, [])
   if (!list) return <p className="meta-dim">Loading…</p>
   const decide = async (a, decision) => {
     setBusy(a.id); setError('')
-    try { await api.decideAd(a.id, decision, notes[a.id] || ''); await load() } catch (e) { setError(e.message) }
+    try { await api.decideAd(a.id, decision, notes[a.id] || '', decision === 'approve' ? Number(days[a.id] || (a.status === 'paused' ? 0 : 30)) : undefined); await load() } catch (e) { setError(e.message) }
     setBusy('')
   }
+  const remove = async (a) => {
+    if (!window.confirm(`Delete the advert for ${a.businessName}? It can’t be brought back.`)) return
+    setBusy(a.id); setError('')
+    try { await api.deleteAd(a.id); await load() } catch (e) { setError(e.message) }
+    setBusy('')
+  }
+  const runFor = (a) => (
+    <label className="meta-dim ad-run">Runs for
+      <select className="job-select" value={days[a.id] || (a.status === 'paused' ? '' : 30)} onChange={(e) => setDays((d) => ({ ...d, [a.id]: e.target.value }))}>
+        {a.status === 'paused' && <option value="">the rest of its time</option>}
+        {[7, 14, 30, 60, 90].map((n) => <option key={n} value={n}>{n} days</option>)}
+      </select>
+    </label>
+  )
+  const ends = (a) => (a.endsAt ? (a.endsAt > Date.now() ? ` · ends ${fmt(a.endsAt)}` : ` · ended ${fmt(a.endsAt)}`) : '')
   const pending = list.filter((a) => a.status === 'pending')
   const rest = list.filter((a) => a.status !== 'pending')
   return (
@@ -574,6 +598,7 @@ function AdminAds() {
             <option value="">Reason if rejecting…</option>
             {AD_REJECT.map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
+          {runFor(a)}
           <span className="composer-foot">
             <button className="btn ghost small" disabled={busy === a.id || !notes[a.id]} onClick={() => decide(a, 'reject')}>Reject</button>
             <button className="btn primary small" disabled={busy === a.id} onClick={() => decide(a, 'approve')}><Icon name="check" size={14} /> Approve</button>
@@ -583,10 +608,14 @@ function AdminAds() {
       {rest.length > 0 && <h3 className="admin-sub">Everything else</h3>}
       {rest.map((a) => (
         <div key={a.id} className="card admin-dispute">
-          <b>{a.businessName} <span className={a.status === 'live' ? 'verified-tag' : 'meta-dim'}>{a.status}</span></b>
-          <em className="meta-dim">{a.owner?.name || 'Example'}{a.reviewNote ? ` · “${a.reviewNote}”` : ''}</em>
-          {a.status === 'live' && <span className="composer-foot"><button className="btn ghost small" onClick={() => decide(a, 'pause')}>Take down</button></span>}
-          {a.status === 'paused' && <span className="composer-foot"><button className="btn ghost small" onClick={() => decide(a, 'approve')}>Put back</button></span>}
+          <b>{a.businessName} <span className={a.status === 'live' && !(a.endsAt && a.endsAt < Date.now()) ? 'verified-tag' : 'meta-dim'}>{a.status === 'live' && a.endsAt && a.endsAt < Date.now() ? 'ended' : a.status}</span></b>
+          <em className="meta-dim">{a.owner?.name || 'Example'}{ends(a)}{a.reviewNote ? ` · “${a.reviewNote}”` : ''}</em>
+          {(a.status === 'paused' || (a.endsAt && a.endsAt < Date.now())) && runFor(a)}
+          <span className="composer-foot">
+            {a.status === 'live' && !(a.endsAt && a.endsAt < Date.now()) && <button className="btn ghost small" disabled={busy === a.id} onClick={() => decide(a, 'pause')}>Take down</button>}
+            {(a.status === 'paused' || (a.status === 'live' && a.endsAt && a.endsAt < Date.now())) && <button className="btn ghost small" disabled={busy === a.id} onClick={() => decide(a, 'approve')}>Put back</button>}
+            <button className="btn ghost small danger" disabled={busy === a.id} onClick={() => remove(a)}><Icon name="trash" size={13} /> Delete</button>
+          </span>
         </div>
       ))}
     </div>

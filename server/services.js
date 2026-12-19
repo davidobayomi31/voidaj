@@ -15,7 +15,7 @@
 import crypto from 'crypto'
 import q, { publicUser, getUserById, timeAgo } from './db.js'
 import { requireAuth } from './auth.js'
-import { storageReady, uploadImage, readImage } from './storage.js'
+import { storeImage, readImage } from './storage.js'
 import { cleanCurrency, currencyOf, DEFAULT_COUNTRY } from './countries.js'
 import * as guard from './guard.js'
 
@@ -80,7 +80,7 @@ async function savePhotos(jobId, list) {
   let pos = 0
   for (const id of keep) await q.run('UPDATE service_photos SET position = ? WHERE id = ? AND job_id = ?', pos++, id, jobId)
   for (const d of fresh) {
-    const src = storageReady() ? await uploadImage(d, 'services') : d
+    const src = await storeImage(d, 'services') // a link, never the photo itself (egress, Dec 18)
     await q.run('INSERT INTO service_photos (id, job_id, src, position, created_at) VALUES (?, ?, ?, ?, ?)', uid('sp'), jobId, src, pos++, now())
   }
 }

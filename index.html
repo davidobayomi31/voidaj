@@ -3,19 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" type="image/svg+xml" href="/voidaj-logo.svg" />
+    <!-- The official VJ mark, white on black (Nuel, Dec 11). -->
+    <link rel="icon" type="image/svg+xml" href="/voidaj-mark.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#000000" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Montserrat:wght@600;700&family=Archivo:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap"
-      rel="stylesheet"
-    />
+    <!-- Only the fonts the design uses (design.css: Inter Tight, Instrument
+         Serif, IBM Plex Mono; Montserrat for the logo). Loaded without
+         blocking the first paint: text shows in the system font for a moment
+         and swaps in (PageSpeed, Dec 18). -->
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Montserrat:wght@700&family=IBM+Plex+Mono:wght@400;500&display=swap" />
+    <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Montserrat:wght@700&family=IBM+Plex+Mono:wght@400;500&display=swap" />
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Montserrat:wght@700&family=IBM+Plex+Mono:wght@400;500&display=swap" /></noscript>
+    <!-- The first Home photo for visitors (heroPhotos.js), the page's largest
+         element: fetched alongside the code instead of after it. -->
+    <link rel="preload" as="image" href="/images/hero/lagos-bridge-m.jpg" imagesrcset="/images/hero/lagos-bridge-m.jpg 1080w, /images/hero/lagos-bridge.jpg 1600w" imagesizes="100vw" fetchpriority="high" />
     <meta name="color-scheme" content="light dark" />
     <script>
-      // Apply the saved theme before the first paint, so dark mode never flashes white.
-      // Dark unless the visitor picked otherwise (the look of Nuel's mockups).
-      var t = 'dark'
-      try { var saved = localStorage.getItem('voidaj-theme'); if (saved === 'light' || saved === 'dark' || saved === 'system') t = saved } catch (e) {}
+      // Apply the chosen theme before the first paint, so it never flashes.
+      // Light unless the visitor picked otherwise (David, Dec 3). Only an
+      // actual choice counts (see state.jsx), not the old 'voidaj-theme'.
+      var t = 'light'
+      try { var saved = localStorage.getItem('voidaj-theme-choice'); if (saved === 'light' || saved === 'dark' || saved === 'system') t = saved } catch (e) {}
       if (t !== 'system') document.documentElement.dataset.theme = t
       document.documentElement.dataset.mode = t === 'light' || t === 'dark' ? t : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
     </script>

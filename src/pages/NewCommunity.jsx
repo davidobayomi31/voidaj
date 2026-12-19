@@ -18,7 +18,7 @@ export default function NewCommunity() {
   const navigate = useNavigate()
   const [form, setForm] = useState({
     name: '', tagline: '', description: '', scope: 'local', city: '',
-    tags: '', rules: ['', ''], icon: 'community', accent: ACCENTS[0], cover: '', category: '', keepFor: '',
+    tags: '', rules: ['', ''], icon: 'community', accent: ACCENTS[0], cover: '', category: '', keepFor: '', needsApproval: false,
   })
   const [busy, setBusy] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -91,6 +91,11 @@ export default function NewCommunity() {
             <option value="6m">6 months</option>
             <option value="1y">1 year</option>
           </select>
+        </label>
+
+        <label className="check-row approval-check">
+          <input type="checkbox" checked={form.needsApproval} onChange={(e) => pick('needsApproval', e.target.checked)} />
+          <span><b>Approve new members</b> · people ask to join and you accept or decline them</span>
         </label>
 
         <label className="field">

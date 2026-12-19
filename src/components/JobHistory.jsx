@@ -160,16 +160,18 @@ export function JobHistory({ profile }) {
           <h3 className="jh-subhead">Jobs you’ve posted</h3>
           <div className="jh-list">
             {data.posted.map((j) => (
-              <article key={j.id} className="jh-row">
+              // The whole row opens the job (Nuel, Dec 5: "I tap but doesn't open").
+              <Link key={j.id} to={`/jobs?job=${j.id}`} className="jh-row jh-row-link">
                 <div className="jh-main">
-                  <div className="jh-title"><Link to={`/jobs?job=${j.id}`}><strong>{j.title}</strong></Link>{j.status !== 'open' && <span className="jh-flag">{STAGE[j.status] || 'Closed'}</span>}</div>
+                  <div className="jh-title"><strong>{j.title}</strong>{j.status !== 'open' && <span className="jh-flag">{STAGE[j.status] || 'Closed'}</span>}</div>
                   <div className="meta-dim jh-meta">
                     <span>{j.category}</span>
                     <span>Posted {j.ago}</span>
                     <span><strong>{j.interested}</strong> {j.interested === 1 ? 'person' : 'people'} interested</span>
                   </div>
                 </div>
-              </article>
+                <span className="jh-actions"><span className="btn ghost small">Open <Icon name="arrow" size={12} /></span></span>
+              </Link>
             ))}
           </div>
         </div>

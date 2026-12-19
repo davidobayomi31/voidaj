@@ -12,6 +12,7 @@ import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
 import { Avatar, FavoriteButton } from './bits.jsx'
 import { showVerifiedTick, verifiedLongLabel } from '../verification.js'
+import { NameBadges } from './Badges.jsx'
 
 // What someone in each category is called, and the colour of their cards:
 // muted, earthy tones that sit beside the logo's ink and paper.
@@ -51,7 +52,7 @@ function ProCard({ pro, category }) {
           <div>
             <Link to={`/profile/${pro.id}`} className="pro-name">
               {pro.name}
-              {showVerifiedTick() && pro.idVerified && <Icon name="badge-check" size={15} className="pro-tick" />}
+              <NameBadges user={pro} size={15} />
             </Link>
             {pro.title && <div className="pro-title">{pro.title}</div>}
             <div className="pro-meta">

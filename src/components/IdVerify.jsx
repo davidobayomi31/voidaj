@@ -2,6 +2,7 @@
 // checked by a person on the VOIDAJ team (server/id-checks.js). Used in
 // Settings → Verification and the Quick Jobs "Get verified" window.
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import * as api from '../api.js'
 import { useApp } from '../state.jsx'
 import { Icon } from './Icons.jsx'
@@ -51,7 +52,8 @@ export function IdVerify({ onDone }) {
   useEffect(() => { api.myVerification().then(setState).catch((e) => setError(e.message)) }, [])
 
   if (user?.features?.idVerification === false && !user?.idVerified) {
-    return <p className="meta-dim">ID verification isn’t available in your country yet.</p>
+    // Nuel, Dec 6: "I wanna change my account to Nigeria how do I go about it?"
+    return <p className="meta-dim">ID verification isn’t available in your country yet. Wrong country? Change it in <Link to="/settings/preferences">Settings → Preferences → Location</Link>.</p>
   }
   if (user?.idVerified || state?.verified) {
     return <p className="settings-ok"><Icon name="badge-check" size={16} /> You’re verified. Your ID was checked by the VOIDAJ team.</p>
@@ -64,15 +66,15 @@ export function IdVerify({ onDone }) {
       <div className="idv-status">
         <Icon name="clock" size={18} />
         <p><b>Your {check.docLabel} is being checked.</b><br />
-          <span className="meta-dim">Sent {when(check.submittedAt)}. Someone on the VOIDAJ team looks at it, usually within a day or two. Your Verified badge appears as soon as it’s approved.</span></p>
+          <span className="meta-dim">Sent {when(check.submittedAt)}. Someone on the VOIDAJ team looks at it, usually within a day or two. Your ID checked badge appears as soon as it’s approved.{check.reference ? ` Reference: ${check.reference}.` : ''}</span></p>
       </div>
     )
   }
-  if (check?.status === 'rejected' && !retry) {
+  if ((check?.status === 'rejected' || check?.status === 'expired') && !retry) {
     return (
       <div className="idv-status bad">
         <Icon name="info" size={18} />
-        <p><b>We couldn’t verify that ID.</b><br />
+        <p><b>{check.status === 'expired' ? 'Your ID check timed out.' : 'We couldn’t verify that ID.'}</b><br />
           <span className="meta-dim">“{check.reason}”</span></p>
         <button className="btn primary small" onClick={() => setRetry(true)}>Try again</button>
       </div>

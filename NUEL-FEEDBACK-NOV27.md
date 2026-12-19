@@ -253,6 +253,78 @@ These are on the `feat/events-on-map` branch (PR #20), and voidaj.com is built f
 | David | Phone: the "You" menu "covers the whole page" | On phones it's now a sheet from the bottom: your name (opens your profile), your things as tiles (ID, Communities, Jobs, Businesses, Services, Stash, Badges, Alerts), then Admin / Tour / Settings / Sign out. Tap outside to close. Computers keep the dropdown. |
 | 5:37 – 5:43 PM | "Suspending accounts ... take down something ... if I tap delete ... the email or username should be blacklisted ... I'm asking you how it works" | **Built:** In Admin → Members each person has **Suspend** (can't sign in, open sessions end, profile/posts/takes/open jobs hidden; Unsuspend brings it all back), **Ban** (removes the account and blocks its email and username from coming back) and **Remove** (as before). Admin → Safety → **Suspended & banned** lists them, with Unsuspend and Lift ban. Admins also get **Take down (admin)** on any post and any event. Admins can't be suspended or banned; every action is in the audit log. |
 
+
+# Dec 3 (5:51 PM – 6:33 PM)
+
+| Time | Nuel / David said | What changed / note |
+|---|---|---|
+| David | Continue with Apple asks to sign in to "Narrows" | Not code: Apple shows the name from the Apple Developer account's Services ID (APPLE_CLIENT_ID) / its primary App ID, which belongs to the Narrows project. Fix in developer.apple.com (steps given to David). |
+| David | The "© OpenFreeMap / OpenStreetMap" bar on the Home map: remove or hide it | Folded to a small (i) in the corner that opens the credit when tapped (the licence needs the credit somewhere). |
+| 5:57 PM | "If someone forgot password?" | Built: **Forgot password?** on sign-in → email a 6-digit code → set a new password (signs out other sessions). Same answer whether or not the email has an account. |
+| 5:59 – 6:09 PM | Sign-in: full photo background with the card overlaid | David explained the split layout works better on phones; Nuel: "Your way is better". Nothing to build. |
+| 6:03 PM | Video "Bug" (Home feed on a phone) | Can't play videos from here. **Ask Nuel what it shows.** |
+| 6:09 PM | Chats: search box circled; "It's that white bar in the middle" | Fixed: the input inside the search pill was painted white (the site-wide input style outranked it). That style is now a default every box can override; rescanned 20 pages light/dark. |
+| 6:09 PM | Create Business: "Where you are" circled; "It's in the line" | Fixed: Safari drew the section titles on the card's top border (fieldset legends). They're plain headings now. |
+| 6:19 PM | "Someone has to report it first ohh I see okay okay" | Answered by the suspend/ban reply. |
+| 6:21 PM | "Thinking of changing community to circle" | **Decision for Nuel/David:** rename "Community" to "Circle" everywhere? |
+| 6:31 PM | Create a badge: "this is a pro feature but I should still have it ... cool for now" | Badge creation is free for everyone now. When it becomes paid, admins/founders keep it free. |
+| 6:33 PM | Profile photo with the level number circled: "people can choose to be by their profile photo circle" | **To build:** let people pick which badge shows on their profile photo ring. |
+
+| David | "How can we make the pages seem less compact ... on mobile" | **Mobile pass, part 1 (phones only):** small icons and text links (Report, Save, Reply, See all, the reaction arrow…) get an invisible ~44px tap area; chips, tabs and small buttons are 40px tall; more space between cards; post text 16px; Report moved into each post's ⋯ menu; Spark/Take/Loom/Stash always fit across. Small tap targets: Home 84→20, Events 37→2, Quick Jobs 45→2, profile 19→5, Explore 20→9. No page scrolls sideways (16 checked). **Next:** fewer things at once on Home (fold rows into "See more"), sheets instead of small pop-ups. |
+
+| David | See recently viewed posts and posts you liked | New **Your activity** page (You menu → My Activity): **Recently viewed** (posts you opened) and **Sparked**. Only you see it. |
+| David | Feed: tell what you've seen from what's new, like Instagram | Home puts new posts first, then **"You're all caught up"**, then posts you've already seen (a post counts as seen after a second mostly on screen; remembered on this device). The order doesn't shift while you scroll. |
+| David | Notify me about posts I commented on, and communities | Notifications now include new takes on posts you took on (after your take) and new posts in communities you're in (Settings → Notifications → Communities turns that off). Phone push notifications wait for the app. |
+| David | Light mode by default | New visitors get light. Anyone who picked a theme keeps it. (The old setting was saved as "dark" for everyone, so it's ignored; only real choices count.) |
+| David | Home side column a bit skinnier | 260–320px (was 300–380px); job cards there put the price under the title so they stay readable. |
+| David | "Hot this week" — is it really the most popular? | It wasn't: it ignored Sparks and used an old vote score (every post showed 0). Now ranked by Sparks + 2×takes + 3×looms over posts from the last 7 days, and shows the spark count. Popular Posts the same. |
+| David | Terms/Privacy say "you/your" | Correct as is: "you" is the member, "we" is the company. Added a line to both saying "VOIDAJ, we, us, our" means VOIDAJ Digital Limited and "you" means the person using VOIDAJ. Still worth adding the RC number and registered address when you have them. |
+
+| David | Profile card cut off at the top (photo half hidden) | Caused by making side columns scroll on their own: the profile and business cards became their own scrolling box. They scroll with the page again; only Home's side column scrolls on its own. |
+
+| David | "What happened to the map?" on Home (profile city "Totonto, Canada") | The map only showed for an exact city match, so a typo meant a photo instead. Now a small typo finds the city ("Totonto" → Toronto, shown spelled right), and a city we don't know at all gets a map of the country. |
+
+## Dec 4 (Nuel, 10:05 AM – 5:48 PM). Read in full, not built yet
+
+| Time | Nuel said | Plan |
+|---|---|---|
+| 10:07 AM | "I will drop changes for wrap up" / "I am just one licence step away from letting you prepare the app" | Waiting on his changes and the Apple licence (app store build). |
+| 12:09 PM | Job page photo: "Rating a worker after service and rating someone who gives out the job after job" | **To build:** after a job is finished, the poster rates the worker and the worker rates the poster. |
+| 12:11 PM | You menu sheet: "jobs and services communities and circles that way you can add a spot for event so there are both 4 in a row" | Merge Jobs + Services into one tile, add Events, so both rows have 4. (My reading; confirm.) |
+| 12:14 PM | Map credit line circled: "Does that have to be there" | OpenStreetMap's licence requires it. It is already folded into a small "i". David told him it is removed/updated live Monday. |
+| 12:14 PM | Appearance settings: "At some point we will have multiple colour backgrounds" | Noted for later (more themes). |
+| 12:14 PM | Jobs "Applied" list: "Can we have a different view to this... i like all the details just the view is not sitting right" | **To build:** a tidier Applied/follow-up card layout. |
+| 1:08 PM | Home stories circle "Former": "So what's the idea behind deleted accounts again?" | David: Former was deleted, yes. A deleted account's story ring should not stay. Check. |
+| 1:08 PM | Post menu: "Can someone edit a post?" | **Built.** ⋯ menu → Edit post (your own posts only, not looms). Change words and photos; the post then says "· edited". |
+| 1:40 PM | (David) AI user guide idea | Later: an assistant that tells people how to do things and links to the page. |
+| 2:01 PM | Composer thumbnail circled: "Photo preview and edit" | **Built.** Photos in the post box and edit box show large (one photo nearly full size, tall screenshots whole; several in a grid), with remove and "Make first". Crop is not built. |
+| 2:05 PM | Home "See map" button circled: "Move this or give a different look" | **To build:** move or restyle the See map button. |
+| 2:06 PM | "I think it doesn't handle screenshot photos view properly" | **Built.** Tall photos (phone screenshots) now show whole in the feed instead of a square crop. Ordinary photos stay square; tap still opens full size. |
+| 3:35 PM | "Let people allow notifications from specific accounts" | **To build:** a bell on profiles: notify me when this person posts. |
+| 3:38 PM | "maybe on the last update before you go for exams delete all sample accounts" | **Needs David's go-ahead:** deleting sample accounts on the live site is permanent. |
+| 3:39 PM | "And send me the things you had for me for adverts" | Send him the advert files (ads/ folder). |
+| 4:08 / 4:29 PM | Purple and green VOIDAJ artwork. "Please refine and use where u see fit retain colours" | Brand backgrounds. David asked "what is this for?" and there is no answer yet. |
+
+## Dec 4 evening and Dec 5 (Nuel, 6:06 PM – 1:08 PM). Read in full, not built yet
+
+| Time | Nuel said | Notes / plan |
+|---|---|---|
+| 6:14 PM | "How about video uploads?" | Videos are limited to about 12 MB, shown square. Ask what he means (longer videos? upload progress?). |
+| 6:27 PM | **VOIDAJ username rules** (cut off at "Read more"): 3–20 characters; letters, numbers, `_` and `.`; no spaces; unique; case-insensitive; people can change it with sensible limits; block reserved names (VOIDAJ, official, impersonation, protected terms) | Today's rule is 3–30 characters (`HANDLE_RE`), so **tighten to 20**; reserved names exist (admin list). Check the change limit. **Need the rest of the message (Read more): please paste it.** |
+| 9:54 PM | Post with "Message" circled: "Remove messages and put follow" | **To build:** on posts and takes, replace the small "Message" link beside the name with Follow. |
+| 7:33 AM | On "idea behind deleted accounts": "All uploads should be taken down ... the only thing is the account will say former member if someone was previously chatting" | **Changes today's rule:** now deleting an account keeps posts and takes as "Former member". He wants posts, takes and uploads removed; only chats keep "Former member". Terms, Privacy and Settings text also say posts stay. **Needs your OK.** |
+| 9:24 AM | "I can't see where someone can delete a created circle or community" | **To build:** owner can delete a community (with a confirm). |
+| 9:25 AM | "You should be able to accept or decline a join request to a community also" | **To build:** communities where joining needs approval, with Accept / Decline for the owner. Today everyone joins instantly. |
+| 9:42 AM | "Notifications still not showing you got new" | **To check:** the unread dot/count on the bell. |
+| 10:34 / 10:47 AM | "And give a tour to around profiles" / "Would you like to go to you profiles or explore" | **To build:** the first-run tour ends by asking whether to go to your profile or Explore, and tours profiles. |
+| 11:07 AM | "And in business add the option for someone to sponsor" | **To build (unclear):** a "Sponsor this business" option. Ask: who pays whom? |
+| 11:59 AM | Guest page "Communities to join" (African Startup Network 18,452 members, Naija Devs, Balogun Makers): "We would need to take all this down" | **To build:** remove the sample communities and fake member counts from the sign-in page. |
+| 12:26 / 12:29 PM | Sign-in page photo (plumber): "We have to use our own photos now.... I'll send them if I can find some" / "So it relates to what it says." | Waiting for his photos. |
+| 1:05 PM | Explore → People: "List of people should be in categories" | **To build:** group people (by city, profession or badge?). Ask which categories. |
+| 1:08 PM | "Bug": a profile (Henrietta Akinyede) with the top of the profile looking cut off | Photo of a laptop screen. Need to reproduce; ask which screen size. |
+
+(Nuel's 7:14 AM "If I have money this week..." and his games message are about your pay, not VOIDAJ.)
+
 ## Founder Dashboard: not built yet (said on the page)
 
 - Appeals (suspending is built).
@@ -266,3 +338,40 @@ These are on the `feat/events-on-map` branch (PR #20), and voidaj.com is built f
 
 - 3:45 PM: David asked "the only one it does that for is fake posts, do u want me to take those out?" and Nuel said "Yes". Take the sample posts off the live site?
 - 2:33 PM "load orientation": newest first at the top of feeds (more as you scroll down), newest at the bottom in chats. Is that what he wants?
+
+
+## Dec 5 build round (David: "continue with the build")
+
+| What | Status |
+|---|---|
+| "Are you sure?" box for sign out, sign out other devices, leave community, unfollow | Built (`ConfirmHost.jsx`) |
+| Message on a post becomes Follow | Built (post page) |
+| Sample communities and suggestions hidden; "Be the first to start one" card | Built (only user-made communities show) |
+| Usernames 3–20 characters | Built (rest of Nuel's rules still needed) |
+| No nudity or slurs: text filter on posts, takes, DMs, group chats | Built for **text** (`server/content-filter.js`, extend with BLOCKED_WORDS). Photos and videos are NOT scanned: needs an image-moderation service |
+| Delivered / read ticks in DMs and job chats | Already there (grey ✓✓ delivered, blue read) |
+| Bell on profiles: notify me when this account posts | Built (`user_bells`) |
+| User guide: "Where do I find…?" | Built as an on-device guide at /guide (You menu). Not an LLM, so nothing is sent out |
+| Bigger photo preview before sending in DMs, community chat and community posts | Built (same preview as the feed). Editing a sent DM isn't built |
+| Admin delete acts as if the account was never there | Checked. Fixed gaps: their takes still showed, and their business, events, statuses, streams and ads stayed up. Now removed on admin delete and ban. Suspend/ban already tested (`suspend-ban.test.js`) |
+
+## Dec 5 evening (8:23 – 8:28 PM): verification spec and age tick box
+
+| Nuel's point | Status |
+|---|---|
+| Email verified at sign-up | Already there when RESEND_API_KEY is set: the account isn't made until the emailed code is entered |
+| ID only if you ask for Verified status (NIN, passport, driver's licence) | Already there (also voter's card) |
+| Reviewed securely; user sees pending / approved / rejected | Already there (admin-only review). Now also shows a reference number, and an "expired" state |
+| Don't keep ID images; keep only outcome, date, reference, status | Photos and name deleted the moment it's decided (already). **New:** while waiting they're stored encrypted (set `ID_PHOTO_KEY` on Vercel), and unreviewed ones are deleted after 14 days |
+| Restricted to authorised people | Admins only (already) |
+| Tell users why and how | Privacy page updated (encryption, 14 days, reference) |
+| Verified badge only after approval; admins can manage it | Already there (approve / reject / revoke) |
+| Third-party ID API later; phone OTP later | Not built (by design). The check is in one file (`server/id-checks.js`) so a provider can be swapped in |
+| "Just a tick box that I'm above 16" | **Built.** Sign-up, Google/Apple first sign-in all ask for a tick, not a date of birth. Privacy page updated |
+
+## Community owner tools (Dec 5 asks)
+
+| What | Status |
+|---|---|
+| Owner can delete a community | Built: Manage tab → Delete, with a confirm box |
+| Accept or decline join requests | Built: "Approve new members" when starting a community or in Manage; requests list with Accept / Decline; staff get a notification |

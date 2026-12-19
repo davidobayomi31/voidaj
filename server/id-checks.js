@@ -19,6 +19,34 @@ import { featureOn } from './countries.js'
 import * as guard from './guard.js'
 
 const now = () => Date.now()
+
+// Nuel, Dec 5: ID photos shouldn't sit in the database as plain images.
+// While a check waits, both photos are stored encrypted (AES-256-GCM) with
+// ID_PHOTO_KEY (set it on Vercel; falls back to a key derived from
+// JWT_SECRET). Reading the database alone shows only scrambled text.
+const KEY = crypto.createHash('sha256').update(String(process.env.ID_PHOTO_KEY || `id-photos:${process.env.JWT_SECRET || 'voidaj-dev-secret-change-me'}`)).digest()
+export function seal(text) {
+  const iv = crypto.randomBytes(12)
+  const c = crypto.createCipheriv('aes-256-gcm', KEY, iv)
+  const data = Buffer.concat([c.update(String(text), 'utf8'), c.final()])
+  return `enc:v1:${iv.toString('base64')}:${c.getAuthTag().toString('base64')}:${data.toString('base64')}`
+}
+export function unseal(stored) {
+  if (!stored || !String(stored).startsWith('enc:v1:')) return stored || null // older, unencrypted rows
+  try {
+    const [, , iv, tag, data] = String(stored).split(':')
+    const d = crypto.createDecipheriv('aes-256-gcm', KEY, Buffer.from(iv, 'base64'))
+    d.setAuthTag(Buffer.from(tag, 'base64'))
+    return Buffer.concat([d.update(Buffer.from(data, 'base64')), d.final()]).toString('utf8')
+  } catch { return null }
+}
+
+// Retention: a check nobody reviewed within 14 days is closed and its
+// photos deleted, so IDs never pile up. The member can send it again.
+export const RETENTION_MS = 14 * 24 * 3600 * 1000
+export const expireOldChecks = () => q.run(`UPDATE id_checks SET status = 'expired', document = NULL, selfie = NULL, legal_name = NULL,
+  reason = 'Not reviewed in time, so your photos were deleted. Please send them again.', reviewed_at = ?
+  WHERE status = 'pending' AND created_at < ?`, now(), now() - RETENTION_MS)
 const err = (res, code, msg) => res.status(code).json({ error: msg })
 
 export const DOC_TYPES = {
@@ -39,7 +67,7 @@ function photo(dataUrl, what) {
 
 // What the member sees about their own check.
 const mine = (c) => c && ({
-  id: c.id, status: c.status, docType: c.doc_type, docLabel: DOC_TYPES[c.doc_type] || c.doc_type,
+  id: c.id, reference: String(c.id).replace(/^idc-/, 'VJ-').toUpperCase(), status: c.status, docType: c.doc_type, docLabel: DOC_TYPES[c.doc_type] || c.doc_type,
   reason: c.reason || '', submittedAt: c.created_at, reviewedAt: c.reviewed_at,
 })
 
@@ -54,6 +82,7 @@ const requireAdmin = (req, res) => {
 
 export function idCheckRoutes(app) {
   app.get('/api/verification', requireAuth, async (req, res) => {
+    await expireOldChecks()
     res.json({ check: mine(await latestCheck(req.userId)), verified: !!req.userRow.id_verified, docTypes: DOC_TYPES })
   })
 
@@ -82,22 +111,23 @@ export function idCheckRoutes(app) {
 
     const id = `idc-${crypto.randomUUID().slice(0, 12)}`
     await q.run(`INSERT INTO id_checks (id, user_id, doc_type, legal_name, document, selfie, status, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`, id, u.id, docType, legalName, document, selfie, now())
+      VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`, id, u.id, docType, seal(legalName), seal(document), seal(selfie), now())
     res.json({ check: mine(await latestCheck(u.id)) })
   })
 
   // Waiting checks first, photos included only for waiting ones.
   app.get('/api/admin/verifications', requireAuth, async (req, res) => {
     if (!requireAdmin(req, res)) return
+    await expireOldChecks()
     const rows = await q.all(`SELECT * FROM id_checks ORDER BY (status = 'pending') DESC,
       CASE WHEN status = 'pending' THEN created_at END ASC, created_at DESC LIMIT 100`)
     res.json({
       checks: await Promise.all(rows.map(async (c) => {
         const who = await getUserById(c.user_id)
         return {
-          ...mine(c), legalName: c.status === 'pending' ? c.legal_name : '',
-          document: c.status === 'pending' ? c.document : null,
-          selfie: c.status === 'pending' ? c.selfie : null,
+          ...mine(c), legalName: c.status === 'pending' ? unseal(c.legal_name) || '' : '',
+          document: c.status === 'pending' ? unseal(c.document) : null,
+          selfie: c.status === 'pending' ? unseal(c.selfie) : null,
           user: who ? { ...publicUser(who), email: who.email || '', birthDate: who.birth_date || '' } : null,
           reviewer: c.reviewer_id ? publicUser(await getUserById(c.reviewer_id)) : null,
         }

@@ -56,6 +56,21 @@ export function codeEmail({ name, code, minutes = 30 }) {
   return { subject: `${code} is your VOIDAJ code`, text, html: layout({ preheader: `Your code is ${code}. It works for ${minutes} minutes.`, body }) }
 }
 
+// The code for resetting a forgotten password (Dec 3).
+export function resetEmail({ name, code, minutes = 30 }) {
+  const first = String(name || '').trim().split(/\s+/)[0] || 'there'
+  const spaced = `${code.slice(0, 3)} ${code.slice(3)}`
+  const body = `        <p style="margin:0 0 8px;font-size:22px;line-height:28px;font-weight:700;">Reset your password</p>
+        <p style="margin:0 0 24px;font-size:15px;line-height:23px;color:#44444d;">Hi ${esc(first)}, enter this code in VOIDAJ to choose a new password.</p>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+          <td align="center" style="background:#f4f4f6;border-radius:10px;padding:20px 12px;font-family:'SFMono-Regular',Menlo,Consolas,monospace;font-size:34px;line-height:40px;font-weight:700;letter-spacing:0.28em;color:#111114;">${esc(spaced)}</td>
+        </tr></table>
+        <p style="margin:20px 0 0;font-size:14px;line-height:21px;color:#44444d;">This code works for ${minutes} minutes and can be used once.</p>
+        <p style="margin:20px 0 0;padding-top:20px;border-top:1px solid #e6e6ea;font-size:13px;line-height:20px;color:#7a7a85;">Didn’t ask to reset your password? You can ignore this email; your password stays the same. Never share this code: VOIDAJ staff will never ask you for it.</p>`
+  const text = `Hi ${first},\n\nYour VOIDAJ password reset code is ${code}. It works for ${minutes} minutes and can be used once.\n\nDidn’t ask for this? Ignore this email; your password stays the same. Never share this code.\n\nVOIDAJ · hello@voidaj.com`
+  return { subject: `${code} is your VOIDAJ password reset code`, text, html: layout({ preheader: `Your reset code is ${code}.`, body }) }
+}
+
 // A plain notice: a heading, a few paragraphs, and an optional highlighted
 // box (a reason, a name). Used for the advert emails.
 const firstName = (name) => String(name || '').trim().split(/\s+/)[0] || 'there'

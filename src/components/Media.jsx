@@ -1,30 +1,40 @@
-// Photos, camera capture and voice messages — for community posts, DMs and
-// group chats. Limits follow what Instagram and Reddit do: up to 10 items,
-// JPG/PNG/WebP/HEIC photos up to 10MB each (shrunk in the browser before
-// upload), short camera videos and voice messages capped at a few minutes.
-// Everything is previewed, and can be removed, before it is sent.
+// Photos, GIFs, videos, the camera and voice messages: for posts, DMs and
+// group chats. Rules (Nuel, Dec 7, "initial upload functionality"):
+//   - up to 5 photos per post (JPG, PNG, WebP, HEIC), shrunk in the browser;
+//     previewed, reordered, cropped or removed before posting;
+//   - one video per post, up to 60 seconds (camera or gallery);
+//   - GIFs in posts and messages (not profile or cover pictures);
+//   - voice notes up to 3 minutes.
+// Files are uploaded when the post is sent (src/upload.js); the post keeps
+// only links, never the files (the Dec 18 egress fix).
+//
+// The camera (David, Dec 18): full screen like the phone's own camera, a big
+// shutter, Photo / Video switch, flip, flash where the phone allows, pinch to
+// zoom, and tap to focus: tapping a spot focuses and sets the brightness for
+// that spot. Phones whose browser exposes focus and exposure controls
+// (Chrome on Android) do it in the camera itself; elsewhere (iPhone Safari
+// keeps those to itself) the photo's brightness is set from the tapped spot.
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './Icons.jsx'
+import '../camera.css'
 
-export const MEDIA_MAX = 10
+export const MEDIA_MAX = 5
 const PHOTO_MAX_MB = 10
+const GIF_MAX_MB = 8
+const VIDEO_MAX_MB = 50
 const PHOTO_EDGE = 1600 // longest side after compression, in px
-const VIDEO_MAX_S = 30
+export const VIDEO_MAX_S = 60
 const VOICE_MAX_S = 180
-const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif'
+const PHOTO_TYPES = 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif'
 const PHOTO_OK = /^image\/(jpeg|png|webp|heic|heif)$/
+const VIDEO_OK = /^video\/(mp4|quicktime|webm)$/
 const isHeic = (f) => /heic|heif/i.test(f.type) || /\.hei[cf]$/i.test(f.name)
 
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
-const asDataUrl = (blob) => new Promise((resolve, reject) => {
-  const r = new FileReader()
-  r.onload = () => resolve(r.result)
-  r.onerror = () => reject(new Error('Couldn’t read that file.'))
-  r.readAsDataURL(blob)
-})
 // The first recording format this browser can produce.
 const pickType = (list) => list.find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || ''
+const blobItem = (kind, blob, extra = {}) => ({ kind, type: blob.type.split(';')[0], blob, src: URL.createObjectURL(blob), ...extra })
 
 async function decode(file) {
   if (window.createImageBitmap) {
@@ -43,14 +53,17 @@ async function decode(file) {
 
 // Draw onto a canvas no larger than PHOTO_EDGE and save as JPEG, the way
 // Instagram re-encodes uploads, so a 10MB phone photo lands at a few
-// hundred KB.
-function toJpeg(source, w, h) {
+// hundred KB. `opts.brightness` applies the tap-to-expose setting and
+// `opts.mirror` keeps a selfie the way it looked on screen.
+function toJpeg(source, w, h, opts = {}) {
   const k = Math.min(1, PHOTO_EDGE / Math.max(w, h))
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(w * k); canvas.height = Math.round(h * k)
   const ctx = canvas.getContext('2d')
   ctx.fillStyle = '#fff' // transparent PNGs get a white background, not black
   ctx.fillRect(0, 0, canvas.width, canvas.height)
+  if (opts.brightness && Math.abs(opts.brightness - 1) > 0.02) ctx.filter = `brightness(${opts.brightness.toFixed(2)})`
+  if (opts.mirror) { ctx.translate(canvas.width, 0); ctx.scale(-1, 1) }
   ctx.drawImage(source, 0, 0, canvas.width, canvas.height)
   for (const quality of [0.82, 0.68, 0.55]) {
     const src = canvas.toDataURL('image/jpeg', quality)
@@ -72,34 +85,92 @@ export async function compressPhoto(file) {
   return toJpeg(img, img.width || img.naturalWidth, img.height || img.naturalHeight)
 }
 
-// ── Camera: photo or short video, previewed before it's added ──────────
-function CameraCapture({ onAdd, onClose }) {
+// A GIF keeps its animation: it isn't re-encoded, only size-checked.
+async function prepareGif(file) {
+  if (file.size > GIF_MAX_MB * 1024 * 1024) throw new Error(`GIFs can be up to ${GIF_MAX_MB}MB.`)
+  const img = await decode(file).catch(() => null)
+  return blobItem('image', file, { width: img?.width || undefined, height: img?.height || undefined })
+}
+
+// A video from the gallery: up to 60 seconds and 50MB.
+async function prepareVideo(file) {
+  if (file.size > VIDEO_MAX_MB * 1024 * 1024) throw new Error(`Videos can be up to ${VIDEO_MAX_MB}MB.`)
+  const item = blobItem('video', file)
+  const meta = await new Promise((resolve) => {
+    const v = document.createElement('video')
+    v.preload = 'metadata'; v.muted = true; v.src = item.src
+    v.onloadedmetadata = () => resolve({ duration: v.duration, width: v.videoWidth, height: v.videoHeight })
+    v.onerror = () => resolve({})
+    setTimeout(() => resolve({}), 6000)
+  })
+  if (meta.duration && meta.duration > VIDEO_MAX_S + 0.5) {
+    URL.revokeObjectURL(item.src)
+    throw new Error(`Videos can be up to ${VIDEO_MAX_S} seconds. Trim it first, or record one here.`)
+  }
+  return { ...item, width: meta.width || undefined, height: meta.height || undefined, duration: meta.duration ? Math.round(meta.duration) : undefined }
+}
+
+// Average brightness (0–255) of a small square of the camera picture.
+function spotBrightness(video, nx, ny) {
+  try {
+    const size = 48
+    const c = document.createElement('canvas')
+    c.width = size; c.height = size
+    const sx = Math.max(0, nx * video.videoWidth - size * 2)
+    const sy = Math.max(0, ny * video.videoHeight - size * 2)
+    c.getContext('2d').drawImage(video, sx, sy, size * 4, size * 4, 0, 0, size, size)
+    const d = c.getContext('2d').getImageData(0, 0, size, size).data
+    let sum = 0
+    for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]
+    return sum / (d.length / 4)
+  } catch { return null }
+}
+
+// ── Camera ─────────────────────────────────────────────────────────────
+function CameraCapture({ onAdd, onClose, onPick, allowVideo = true }) {
   const videoRef = useRef(null)
+  const stageRef = useRef(null)
   const streamRef = useRef(null)
   const recRef = useRef(null)
+  const pinchRef = useRef(null)
   const [facing, setFacing] = useState('environment')
   const [mode, setMode] = useState('photo')
   const [recording, setRecording] = useState(false)
   const [seconds, setSeconds] = useState(0)
   const [shot, setShot] = useState(null)
   const [error, setError] = useState('')
+  const [caps, setCaps] = useState({})
+  const [focus, setFocus] = useState(null) // { x, y, key } in stage px, for the ring
+  const [exposure, setExposure] = useState(1) // software brightness, photos only
+  const [torch, setTorch] = useState(false)
+  const [zoom, setZoom] = useState(1)
+  const [flash, setFlash] = useState(false)
+  const track = () => streamRef.current?.getVideoTracks?.()[0]
 
+  // Start (or restart) the camera.
   useEffect(() => {
-    if (shot) return
-    if (!navigator.mediaDevices) { setError('This browser can’t use the camera.'); return }
+    if (shot) return undefined
+    if (!navigator.mediaDevices?.getUserMedia) { setError('This browser can’t use the camera. Use the gallery button instead.'); return undefined }
     let cancelled = false
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: facing }, audio: mode === 'video' })
-      .then((stream) => {
-        if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return }
-        streamRef.current = stream
-        if (videoRef.current) videoRef.current.srcObject = stream
-      })
-      .catch(() => setError('Camera access was blocked. Allow it in your browser settings to take photos here.'))
+    navigator.mediaDevices.getUserMedia({
+      video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: mode === 'video',
+    }).then((stream) => {
+      if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return }
+      streamRef.current = stream
+      if (videoRef.current) videoRef.current.srcObject = stream
+      const c = stream.getVideoTracks()[0]?.getCapabilities?.() || {}
+      setCaps(c)
+      setTorch(false); setExposure(1)
+      setZoom(c.zoom ? Math.max(c.zoom.min || 1, 1) : 1)
+      // Keep focusing on its own until someone taps.
+      if (c.focusMode?.includes('continuous')) stream.getVideoTracks()[0].applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {})
+    }).catch(() => setError('Camera access was blocked. Allow it in your browser settings, or use the gallery button.'))
     return () => { cancelled = true; streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null }
   }, [facing, mode, shot])
 
   useEffect(() => {
-    if (!recording) return
+    if (!recording) return undefined
     const started = Date.now()
     const t = setInterval(() => {
       const s = (Date.now() - started) / 1000
@@ -109,73 +180,304 @@ function CameraCapture({ onAdd, onClose }) {
     return () => clearInterval(t)
   }, [recording])
 
+  // Escape closes (on computers).
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape' && !recording) onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [recording, onClose])
+
+  // Tap to focus: where the picture is shown with object-fit: cover, work
+  // out which point of the camera frame was tapped.
+  const tapToFocus = (e) => {
+    const v = videoRef.current
+    const stage = stageRef.current
+    if (!v?.videoWidth || !stage || pinchRef.current?.moved) return
+    const r = stage.getBoundingClientRect()
+    const px = e.clientX - r.left
+    const py = e.clientY - r.top
+    const k = Math.max(r.width / v.videoWidth, r.height / v.videoHeight)
+    const dw = v.videoWidth * k
+    const dh = v.videoHeight * k
+    let nx = (px + (dw - r.width) / 2) / dw
+    const ny = (py + (dh - r.height) / 2) / dh
+    if (facing === 'user') nx = 1 - nx // the preview is mirrored
+    setFocus({ x: px, y: py, key: Date.now() })
+    const t = track()
+    const advanced = {}
+    if (caps.focusMode?.includes('single-shot') || caps.focusMode?.includes('manual')) {
+      advanced.pointsOfInterest = [{ x: nx, y: ny }]
+      advanced.focusMode = caps.focusMode.includes('single-shot') ? 'single-shot' : 'manual'
+    } else if (caps.focusMode) advanced.pointsOfInterest = [{ x: nx, y: ny }]
+    if (caps.exposureMode?.includes('continuous')) { advanced.pointsOfInterest = [{ x: nx, y: ny }]; advanced.exposureMode = 'continuous' }
+    if (t && Object.keys(advanced).length) {
+      t.applyConstraints({ advanced: [advanced] }).catch(() => {})
+      // Back to following the scene after a few seconds, like the phone camera.
+      if (advanced.focusMode && caps.focusMode?.includes('continuous')) {
+        setTimeout(() => track()?.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {}), 4000)
+      }
+    }
+    // Brightness for the tapped spot. With hardware exposure control the
+    // camera does it; otherwise photos get it set in the picture.
+    if (!caps.exposureMode && !caps.exposureCompensation && mode === 'photo') {
+      const lum = spotBrightness(v, nx, ny)
+      if (lum) setExposure(Math.min(1.8, Math.max(0.6, 120 / Math.max(lum, 8))))
+    }
+  }
+
+  // Slide on the sun next to the focus ring to make it brighter or darker.
+  const onExposureSlide = (value) => {
+    if (caps.exposureCompensation) {
+      track()?.applyConstraints({ advanced: [{ exposureCompensation: Number(value) }] }).catch(() => {})
+      setExposure(Number(value))
+    } else setExposure(Number(value))
+  }
+
+  const setHardwareZoom = (z) => {
+    if (!caps.zoom) return
+    const v = Math.min(caps.zoom.max, Math.max(caps.zoom.min, z))
+    setZoom(v)
+    track()?.applyConstraints({ advanced: [{ zoom: v }] }).catch(() => {})
+  }
+  const onTouchStart = (e) => {
+    if (e.touches.length === 2) {
+      const [a, b] = e.touches
+      pinchRef.current = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: zoom, moved: false }
+    }
+  }
+  const onTouchMove = (e) => {
+    if (e.touches.length !== 2 || !pinchRef.current || !caps.zoom) return
+    const [a, b] = e.touches
+    const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+    pinchRef.current.moved = true
+    setHardwareZoom(pinchRef.current.z * (d / pinchRef.current.d))
+  }
+  const onTouchEnd = () => { setTimeout(() => { pinchRef.current = null }, 50) }
+
+  const toggleTorch = () => {
+    const next = !torch
+    track()?.applyConstraints({ advanced: [{ torch: next }] }).then(() => setTorch(next)).catch(() => {})
+  }
+
   const takePhoto = () => {
     const v = videoRef.current
     if (!v?.videoWidth) return
-    setShot(toJpeg(v, v.videoWidth, v.videoHeight))
+    setFlash(true); setTimeout(() => setFlash(false), 180)
+    const software = !caps.exposureCompensation ? exposure : 1
+    setShot(toJpeg(v, v.videoWidth, v.videoHeight, { brightness: software, mirror: facing === 'user' }))
   }
 
   const startVideo = () => {
     const stream = streamRef.current
-    if (!stream || !window.MediaRecorder) { setError('This browser can’t record video.'); return }
-    const type = pickType(['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'])
-    const rec = new MediaRecorder(stream, { ...(type && { mimeType: type }), videoBitsPerSecond: 1_000_000 })
+    if (!stream || !window.MediaRecorder) { setError('This browser can’t record video. Use the gallery button instead.'); return }
+    const type = pickType(['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'])
+    const rec = new MediaRecorder(stream, { ...(type && { mimeType: type }), videoBitsPerSecond: 2_500_000 })
     const chunks = []
     const started = Date.now()
     rec.ondataavailable = (e) => e.data.size && chunks.push(e.data)
-    rec.onstop = async () => {
+    rec.onstop = () => {
       setRecording(false)
-      const blob = new Blob(chunks, { type: rec.mimeType || type || 'video/webm' })
+      const blob = new Blob(chunks, { type: (rec.mimeType || type || 'video/webm').split(';')[0] })
       const v = videoRef.current
-      setShot({
-        kind: 'video', type: blob.type.split(';')[0], src: await asDataUrl(blob),
-        width: v?.videoWidth, height: v?.videoHeight, duration: Math.min(VIDEO_MAX_S, (Date.now() - started) / 1000),
-      })
+      setShot(blobItem('video', blob, { width: v?.videoWidth, height: v?.videoHeight, duration: Math.round(Math.min(VIDEO_MAX_S, (Date.now() - started) / 1000)) }))
     }
     recRef.current = rec
-    rec.start()
+    rec.start(1000)
     setSeconds(0); setRecording(true)
   }
 
+  const useShot = () => { onAdd(shot); onClose() }
+  const softBrightness = mode === 'photo' && !caps.exposureCompensation && Math.abs(exposure - 1) > 0.02 ? `brightness(${exposure.toFixed(2)})` : undefined
+  const expRange = caps.exposureCompensation
+    ? { min: caps.exposureCompensation.min, max: caps.exposureCompensation.max, step: caps.exposureCompensation.step || 0.1 }
+    : { min: 0.6, max: 1.8, step: 0.02 }
+
   return (
-    <div className="modal-backdrop camera-backdrop" onClick={onClose}>
-      <div className="card modal-card camera-card" role="dialog" aria-label="Camera" onClick={(e) => e.stopPropagation()}>
-        <div className="side-card-head"><Icon name="camera" size={16} /> {shot ? 'Preview' : 'Camera'}</div>
-        {error ? <p className="meta-dim">{error}</p> : shot ? (
+    <div className="vcam" role="dialog" aria-label="Camera">
+      <div className="vcam-top">
+        <button type="button" className="vcam-round" onClick={onClose} disabled={recording} aria-label="Close camera"><Icon name="x" size={20} /></button>
+        {recording
+          ? <span className="vcam-timer"><span className="rec-dot" /> {clock(seconds)} / {clock(VIDEO_MAX_S)}</span>
+          : <span className="vcam-title">{shot ? 'Preview' : mode === 'photo' ? 'Photo' : `Video · up to ${VIDEO_MAX_S}s`}</span>}
+        {caps.torch && !shot
+          ? <button type="button" className={`vcam-round ${torch ? 'on' : ''}`} onClick={toggleTorch} aria-pressed={torch} aria-label={torch ? 'Turn the light off' : 'Turn the light on'}><Icon name="zap" size={18} /></button>
+          : <span className="vcam-round ghost" aria-hidden="true" />}
+      </div>
+
+      <div className="vcam-stage" ref={stageRef}>
+        {error ? (
+          <div className="vcam-error"><Icon name="camera" size={28} /><p>{error}</p>
+            {onPick && <button type="button" className="vcam-pill" onClick={() => { onPick(); onClose() }}><Icon name="image" size={16} /> Choose from gallery</button>}
+          </div>
+        ) : shot ? (
           shot.kind === 'image'
-            ? <img className="camera-view" src={shot.src} alt="Your photo" />
-            : <video className="camera-view" src={shot.src} controls playsInline />
+            ? <img className="vcam-view contain" src={shot.src} alt="Your photo" />
+            : <video className="vcam-view contain" src={shot.src} controls playsInline autoPlay loop />
         ) : (
-          <div className="camera-live">
-            <video ref={videoRef} className="camera-view" autoPlay playsInline muted />
-            {recording && <span className="rec-badge"><span className="rec-dot" /> {clock(seconds)} / {clock(VIDEO_MAX_S)}</span>}
+          <div className="vcam-live" onClick={tapToFocus} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
+            <video ref={videoRef} className={`vcam-view ${facing === 'user' ? 'mirror' : ''}`} autoPlay playsInline muted style={{ filter: softBrightness }} />
+            {focus && (
+              <span key={focus.key} className="vcam-focus" style={{ left: focus.x, top: focus.y }} onClick={(e) => e.stopPropagation()}>
+                <span className="vcam-focus-ring" />
+                {mode === 'photo' && (
+                  <label className="vcam-exposure" aria-label="Brightness">
+                    <Icon name="sun" size={14} />
+                    <input type="range" min={expRange.min} max={expRange.max} step={expRange.step} value={exposure}
+                      onChange={(e) => onExposureSlide(e.target.value)} onClick={(e) => e.stopPropagation()} />
+                  </label>
+                )}
+              </span>
+            )}
+            {caps.zoom && caps.zoom.max > 1 && (
+              <div className="vcam-zooms" onClick={(e) => e.stopPropagation()}>
+                {[1, 2, Math.min(5, caps.zoom.max)].filter((z, i, a) => z <= caps.zoom.max && a.indexOf(z) === i).map((z) => (
+                  <button key={z} type="button" className={Math.abs(zoom - z) < 0.15 ? 'on' : ''} onClick={() => setHardwareZoom(z)}>{z}×</button>
+                ))}
+              </div>
+            )}
+            {!focus && <span className="vcam-hint">Tap to focus</span>}
+            {flash && <span className="vcam-flash" />}
           </div>
         )}
-        {!error && !shot && (
-          <div className="camera-controls">
-            <div className="camera-modes" role="tablist">
+      </div>
+
+      {!error && !shot && (
+        <div className="vcam-bottom">
+          {allowVideo && (
+            <div className="vcam-modes" role="tablist" aria-label="Camera mode">
               {['photo', 'video'].map((m) => (
                 <button key={m} type="button" role="tab" aria-selected={mode === m} className={mode === m ? 'on' : ''}
-                  disabled={recording} onClick={() => setMode(m)}>{m === 'photo' ? 'Photo' : `Video · ${VIDEO_MAX_S}s`}</button>
+                  disabled={recording} onClick={() => { setMode(m); setFocus(null) }}>{m === 'photo' ? 'PHOTO' : 'VIDEO'}</button>
               ))}
             </div>
-            <button type="button" className={`shutter ${mode} ${recording ? 'recording' : ''}`}
+          )}
+          <div className="vcam-row">
+            {onPick
+              ? <button type="button" className="vcam-round big" disabled={recording} onClick={() => { onPick(); onClose() }} aria-label="Choose from gallery"><Icon name="image" size={20} /></button>
+              : <span className="vcam-round big ghost" aria-hidden="true" />}
+            <button type="button" className={`vcam-shutter ${mode} ${recording ? 'recording' : ''}`}
               aria-label={mode === 'photo' ? 'Take photo' : recording ? 'Stop recording' : 'Start recording'}
-              onClick={mode === 'photo' ? takePhoto : recording ? () => recRef.current?.stop() : startVideo} />
-            <button type="button" className="icon-btn subtle" disabled={recording} aria-label="Switch camera"
-              onClick={() => setFacing((f) => (f === 'user' ? 'environment' : 'user'))}><Icon name="shuffle" size={18} /></button>
+              onClick={mode === 'photo' ? takePhoto : recording ? () => recRef.current?.stop() : startVideo}><span /></button>
+            <button type="button" className="vcam-round big" disabled={recording} aria-label="Switch camera"
+              onClick={() => { setFocus(null); setFacing((f) => (f === 'user' ? 'environment' : 'user')) }}><Icon name="refresh" size={20} /></button>
           </div>
-        )}
-        <div className="composer-foot">
-          {shot ? (
-            <>
-              <button type="button" className="btn ghost small" onClick={() => setShot(null)}>Retake</button>
-              <button type="button" className="btn primary small" onClick={() => { onAdd(shot); onClose() }}>Use {shot.kind === 'image' ? 'photo' : 'video'}</button>
-            </>
-          ) : <button type="button" className="btn ghost small" onClick={onClose}>Cancel</button>}
+        </div>
+      )}
+      {shot && (
+        <div className="vcam-bottom">
+          <div className="vcam-row spread">
+            <button type="button" className="vcam-pill" onClick={() => setShot(null)}><Icon name="refresh" size={16} /> Retake</button>
+            <button type="button" className="vcam-pill primary" onClick={useShot}>Use {shot.kind === 'image' ? 'photo' : 'video'} <Icon name="check" size={16} /></button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ── Simple photo editor: crop to a shape, move, zoom, rotate ───────────
+const ASPECTS = [{ id: 'orig', label: 'Original' }, { id: '1', label: 'Square', v: 1 }, { id: '45', label: '4:5', v: 4 / 5 }, { id: '169', label: '16:9', v: 16 / 9 }]
+export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null }) {
+  const frameRef = useRef(null)
+  const dragRef = useRef(null)
+  const [img, setImg] = useState(null)
+  const [rot, setRot] = useState(0)
+  const [aspectId, setAspectId] = useState(fixedAspect ? 'fixed' : 'orig')
+  const [z, setZ] = useState(1)
+  const [off, setOff] = useState({ x: 0, y: 0 })
+  const [frame, setFrame] = useState({ w: 0, h: 0 })
+
+  useEffect(() => {
+    const im = new Image()
+    im.onload = () => setImg(im)
+    im.src = item.src
+  }, [item.src])
+
+  const iw = img?.naturalWidth || 1
+  const ih = img?.naturalHeight || 1
+  const W = rot % 180 ? ih : iw
+  const H = rot % 180 ? iw : ih
+  const A = fixedAspect || ASPECTS.find((a) => a.id === aspectId)?.v || W / H
+
+  // Fit the frame to the space available.
+  useEffect(() => {
+    const el = frameRef.current?.parentElement
+    if (!el) return undefined
+    const fit = () => {
+      const maxW = el.clientWidth - 24
+      const maxH = el.clientHeight - 24
+      const w = Math.min(maxW, maxH * A)
+      setFrame({ w, h: w / A })
+    }
+    fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [A, img])
+
+  const s = frame.w ? Math.max(frame.w / W, frame.h / H) * z : 0
+  const clamp = (o) => ({
+    x: Math.max(-(W * s - frame.w) / 2, Math.min((W * s - frame.w) / 2, o.x)),
+    y: Math.max(-(H * s - frame.h) / 2, Math.min((H * s - frame.h) / 2, o.y)),
+  })
+  useEffect(() => { setOff((o) => clamp(o)) }, [s, frame.w, frame.h]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const down = (e) => { dragRef.current = { x: e.clientX, y: e.clientY, o: off }; e.currentTarget.setPointerCapture?.(e.pointerId) }
+  const move = (e) => { const d = dragRef.current; if (d) setOff(clamp({ x: d.o.x + e.clientX - d.x, y: d.o.y + e.clientY - d.y })) }
+  const up = () => { dragRef.current = null }
+
+  const save = () => {
+    if (!img || !frame.w) return
+    const long = Math.min(PHOTO_EDGE, Math.max(W, H) / z)
+    const outW = Math.round(A >= 1 ? long : long * A)
+    const outH = Math.round(A >= 1 ? long / A : long)
+    const r = outW / frame.w
+    const c = document.createElement('canvas')
+    c.width = outW; c.height = outH
+    const ctx = c.getContext('2d')
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, outW, outH)
+    ctx.translate(outW / 2 + off.x * r, outH / 2 + off.y * r)
+    ctx.rotate((rot * Math.PI) / 180)
+    ctx.scale(s * r, s * r)
+    ctx.drawImage(img, -iw / 2, -ih / 2)
+    onDone({ kind: 'image', type: 'image/jpeg', src: c.toDataURL('image/jpeg', 0.85), width: outW, height: outH })
+  }
+
+  return createPortal(
+    <div className="vcam editor" role="dialog" aria-label="Edit photo">
+      <div className="vcam-top">
+        <button type="button" className="vcam-round" onClick={onClose} aria-label="Cancel"><Icon name="x" size={20} /></button>
+        <span className="vcam-title">Edit photo</span>
+        <button type="button" className="vcam-round" onClick={() => { setRot((r) => (r + 90) % 360); setOff({ x: 0, y: 0 }) }} aria-label="Rotate"><Icon name="refresh" size={18} /></button>
+      </div>
+      <div className="vcam-stage">
+        <div className="vedit-area">
+          <div ref={frameRef} className="vedit-frame" style={{ width: frame.w, height: frame.h }}
+            onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+            {img && (
+              <img src={item.src} alt="" draggable={false} style={{
+                width: iw, height: ih,
+                transform: `translate(-50%, -50%) translate(${off.x}px, ${off.y}px) rotate(${rot}deg) scale(${s})`,
+              }} />
+            )}
+            <span className="vedit-grid" aria-hidden="true" />
+          </div>
         </div>
       </div>
-    </div>
+      <div className="vcam-bottom">
+        {!fixedAspect && (
+          <div className="vcam-modes">
+            {ASPECTS.map((a) => <button key={a.id} type="button" className={aspectId === a.id ? 'on' : ''} onClick={() => { setAspectId(a.id); setOff({ x: 0, y: 0 }) }}>{a.label}</button>)}
+          </div>
+        )}
+        <label className="vedit-zoom"><Icon name="search" size={14} /><input type="range" min="1" max="3" step="0.01" value={z} onChange={(e) => setZ(Number(e.target.value))} aria-label="Zoom" /></label>
+        <div className="vcam-row spread">
+          <button type="button" className="vcam-pill" onClick={onClose}>Cancel</button>
+          <button type="button" className="vcam-pill primary" onClick={save}>Done <Icon name="check" size={16} /></button>
+        </div>
+      </div>
+    </div>,
+    document.body,
   )
 }
 
@@ -192,7 +494,7 @@ function VoiceRecorder({ onAdd, onClose }) {
   useEffect(() => () => { recRef.current?.state === 'recording' && recRef.current.stop(); stopStream() }, [])
 
   useEffect(() => {
-    if (!recording) return
+    if (!recording) return undefined
     const started = Date.now()
     const t = setInterval(() => {
       const s = (Date.now() - started) / 1000
@@ -213,10 +515,10 @@ function VoiceRecorder({ onAdd, onClose }) {
       const chunks = []
       const started = Date.now()
       rec.ondataavailable = (e) => e.data.size && chunks.push(e.data)
-      rec.onstop = async () => {
+      rec.onstop = () => {
         setRecording(false); stopStream()
-        const blob = new Blob(chunks, { type: rec.mimeType || type || 'audio/webm' })
-        setClip({ kind: 'audio', type: blob.type.split(';')[0], src: await asDataUrl(blob), duration: Math.min(VOICE_MAX_S, (Date.now() - started) / 1000) })
+        const blob = new Blob(chunks, { type: (rec.mimeType || type || 'audio/webm').split(';')[0] })
+        setClip(blobItem('audio', blob, { duration: Math.round(Math.min(VOICE_MAX_S, (Date.now() - started) / 1000)) }))
       }
       recRef.current = rec
       rec.start()
@@ -238,7 +540,7 @@ function VoiceRecorder({ onAdd, onClose }) {
               <Icon name={recording ? 'stop' : 'mic'} size={26} />
             </button>
             <span className="meta-dim">
-              {recording ? <><span className="rec-dot" /> {clock(seconds)} / {clock(VOICE_MAX_S)}</> : `Tap to record — up to ${VOICE_MAX_S / 60} minutes`}
+              {recording ? <><span className="rec-dot" /> {clock(seconds)} / {clock(VOICE_MAX_S)}</> : `Tap to record, up to ${VOICE_MAX_S / 60} minutes`}
             </span>
           </div>
         )}
@@ -255,93 +557,172 @@ function VoiceRecorder({ onAdd, onClose }) {
   )
 }
 
-// The three buttons a composer gets: upload photos, camera, voice.
-export function MediaButtons({ media, setMedia, className = '' }) {
+// The buttons a composer gets: photos/videos from the gallery, camera, voice.
+export function MediaButtons({ media, setMedia, className = '', max = MEDIA_MAX, allowVideo = true, allowVoice = true }) {
   const fileRef = useRef(null)
   const [open, setOpen] = useState(null) // camera | voice
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const room = MEDIA_MAX - media.length
-  const add = (item) => setMedia((m) => (m.length < MEDIA_MAX ? [...m, item] : m))
+  const room = max - media.length
+  const hasVideo = media.some((m) => m.kind === 'video')
+  const add = (item) => {
+    setError('')
+    setMedia((m) => {
+      if (m.length >= max) return m
+      if (item.kind === 'video' && m.some((x) => x.kind === 'video')) { setError('One video per post.'); return m }
+      return [...m, item]
+    })
+  }
+  const accept = `${PHOTO_TYPES},image/gif${allowVideo ? ',video/mp4,video/quicktime,video/webm' : ''}`
 
   const onFiles = async (e) => {
     const files = [...e.target.files]
     e.target.value = ''
     if (!files.length) return
     setError(''); setBusy(true)
-    if (files.length > room) setError(`Up to ${MEDIA_MAX} items — only the first ${room} were added.`)
+    if (files.length > room) setError(`Up to ${max} at a time: only the first ${room} were added.`)
+    let videoTaken = hasVideo
     for (const f of files.slice(0, room)) {
-      try { add(await compressPhoto(f)) } catch (err) { setError(err.message) }
+      try {
+        if (VIDEO_OK.test(f.type)) {
+          if (!allowVideo) throw new Error('Videos can’t be added here.')
+          if (videoTaken) throw new Error('One video per post.')
+          add(await prepareVideo(f)); videoTaken = true
+        } else if (f.type === 'image/gif') add(await prepareGif(f))
+        else add(await compressPhoto(f))
+      } catch (err) { setError(err.message) }
     }
     setBusy(false)
   }
 
   return (
     <span className={`media-buttons ${className}`}>
-      <input ref={fileRef} type="file" accept={PHOTO_ACCEPT} multiple hidden onChange={onFiles} />
+      <input ref={fileRef} type="file" accept={accept} multiple hidden onChange={onFiles} />
       <button type="button" className="icon-btn subtle" onClick={() => fileRef.current?.click()} disabled={busy || room <= 0}
-        aria-label="Add photos" title={`Add photos (up to ${MEDIA_MAX})`}><Icon name="image" size={18} /></button>
+        aria-label={allowVideo ? 'Add photos or a video' : 'Add photos'} title={`Add photos${allowVideo ? ' or a video' : ''} (up to ${max})`}><Icon name="image" size={18} /></button>
       <button type="button" className="icon-btn subtle" onClick={() => setOpen('camera')} disabled={room <= 0}
         aria-label="Take a photo or video" title="Camera"><Icon name="camera" size={18} /></button>
-      <button type="button" className="icon-btn subtle" onClick={() => setOpen('voice')} disabled={room <= 0}
-        aria-label="Record a voice message" title="Voice message"><Icon name="mic" size={18} /></button>
-      {busy && <span className="media-note">Preparing photos…</span>}
+      {allowVoice && (
+        <button type="button" className="icon-btn subtle" onClick={() => setOpen('voice')} disabled={room <= 0}
+          aria-label="Record a voice message" title="Voice message"><Icon name="mic" size={18} /></button>
+      )}
+      {busy && <span className="media-note">Preparing…</span>}
       {error && <span className="media-note error" role="alert">{error}</span>}
       {/* On the page itself, not inside the composer: a sheet that slides in
           (a CSS transform) would otherwise shrink these to its own size. */}
-      {open === 'camera' && createPortal(<CameraCapture onAdd={add} onClose={() => setOpen(null)} />, document.body)}
+      {open === 'camera' && createPortal(<CameraCapture onAdd={add} onClose={() => setOpen(null)} onPick={() => fileRef.current?.click()} allowVideo={allowVideo && !hasVideo} />, document.body)}
       {open === 'voice' && createPortal(<VoiceRecorder onAdd={add} onClose={() => setOpen(null)} />, document.body)}
     </span>
   )
 }
 
-// What's attached so far, each with a remove button.
-export function MediaTray({ media, setMedia }) {
+// What's attached so far: reorder, crop, or remove each one before posting.
+export function MediaTray({ media, setMedia, large = false, max = MEDIA_MAX }) {
+  const [editing, setEditing] = useState(null)
   if (!media.length) return null
+  const move = (i, d) => setMedia((list) => {
+    const j = i + d
+    if (j < 0 || j >= list.length) return list
+    const next = [...list]
+    ;[next[i], next[j]] = [next[j], next[i]]
+    return next
+  })
+  // Bigger previews in post boxes (Nuel, Dec 4: "Photo preview and edit"); one photo shows nearly full size.
   return (
-    <div className="media-tray">
+    <div className={`media-tray ${large ? 'large' : ''} ${media.length === 1 ? 'one' : ''}`}>
       {media.map((m, i) => (
-        <div key={i} className={`media-chip ${m.kind}`}>
+        <div key={m.src.slice(-40) + i} className={`media-chip ${m.kind}`}>
           {m.kind === 'image' && <img src={m.src} alt={`Attachment ${i + 1}`} />}
-          {m.kind === 'video' && <video src={m.src} muted playsInline />}
+          {m.kind === 'video' && <video src={m.src} poster={m.poster} muted playsInline preload="metadata" />}
+          {m.kind === 'video' && m.duration ? <span className="media-chip-time">{clock(m.duration)}</span> : null}
           {m.kind === 'audio' && <span className="media-chip-audio"><Icon name="mic" size={16} /> {clock(m.duration || 0)}</span>}
+          {large && media.length > 1 && (
+            <span className="media-chip-order">
+              <button type="button" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move earlier"><Icon name="chevron-left" size={14} /></button>
+              <button type="button" disabled={i === media.length - 1} onClick={() => move(i, 1)} aria-label="Move later"><Icon name="chevron-right" size={14} /></button>
+            </span>
+          )}
+          {m.kind === 'image' && m.type !== 'image/gif' && (
+            <button type="button" className="media-chip-edit" onClick={() => setEditing(i)} aria-label="Crop or rotate"><Icon name="edit" size={12} /> {large ? 'Edit' : ''}</button>
+          )}
           <button type="button" className="media-chip-x" onClick={() => setMedia((list) => list.filter((_, n) => n !== i))} aria-label="Remove attachment">
             <Icon name="x" size={12} />
           </button>
         </div>
       ))}
-      <span className="media-note">{media.length}/{MEDIA_MAX}</span>
+      <span className="media-note">{media.length}/{max}</span>
+      {editing != null && media[editing] && (
+        <PhotoEditor item={media[editing]} onClose={() => setEditing(null)}
+          onDone={(out) => { setMedia((list) => list.map((x, n) => (n === editing ? out : x))); setEditing(null) }} />
+      )}
     </div>
   )
 }
 
 // Showing attachments on a post or in a message. Several photos scroll
-// sideways one at a time, like an Instagram carousel.
+// sideways one at a time, like an Instagram carousel, with arrows on
+// computers (Nuel, Dec 10: "There is no slide for computers").
 export function MediaView({ media, compact = false }) {
+  const stripRef = useRef(null)
   const [zoom, setZoom] = useState(null)
+  const [at, setAt] = useState(0)
   if (!media?.length) return null
   const images = media.filter((m) => m.kind === 'image')
   const others = media.filter((m) => m.kind !== 'image')
+  const go = (d) => {
+    const el = stripRef.current
+    if (!el) return
+    const next = Math.max(0, Math.min(images.length - 1, at + d))
+    el.scrollTo({ left: el.children[next]?.offsetLeft - el.offsetLeft || 0, behavior: 'smooth' })
+  }
+  const onScroll = () => {
+    const el = stripRef.current
+    if (!el) return
+    const w = el.children[0]?.offsetWidth || el.clientWidth
+    setAt(Math.round(el.scrollLeft / (w + 8)))
+  }
   return (
     <div className={`media-view ${compact ? 'compact' : ''}`}>
       {images.length > 0 && (
-        <div className={`media-strip ${images.length > 1 ? 'many' : ''}`}>
-          {images.map((m, i) => (
-            <button key={i} type="button" className="media-photo" onClick={() => setZoom(m.src)} aria-label={`Open photo ${i + 1} of ${images.length}`}>
-              <img src={m.src} alt="" loading="lazy" />
-              {images.length > 1 && <span className="media-count">{i + 1}/{images.length}</span>}
-            </button>
-          ))}
+        <div className="media-carousel">
+          <div ref={stripRef} className={`media-strip ${images.length > 1 ? 'many' : ''}`} onScroll={images.length > 1 ? onScroll : undefined}>
+            {images.map((m, i) => (
+              <button key={i} type="button" className="media-photo" onClick={() => setZoom(i)} aria-label={`Open photo ${i + 1} of ${images.length}`}
+                style={m.width && m.height && images.length === 1 ? { aspectRatio: `${m.width} / ${m.height}` } : undefined}>
+                <img src={m.src} alt="" loading="lazy" decoding="async" width={m.width || undefined} height={m.height || undefined}
+                  data-tall={(m.height && m.width ? m.height / m.width > 1.3 : undefined) || undefined}
+                  onLoad={(e) => { const im = e.currentTarget; if (im.naturalHeight / im.naturalWidth > 1.3) im.dataset.tall = 'true' }} />
+                {images.length > 1 && <span className="media-count">{i + 1}/{images.length}</span>}
+              </button>
+            ))}
+          </div>
+          {images.length > 1 && (
+            <>
+              <button type="button" className="media-arrow prev" onClick={() => go(-1)} disabled={at === 0} aria-label="Previous photo"><Icon name="chevron-left" size={18} /></button>
+              <button type="button" className="media-arrow next" onClick={() => go(1)} disabled={at >= images.length - 1} aria-label="Next photo"><Icon name="chevron-right" size={18} /></button>
+              <span className="media-dots" aria-hidden="true">{images.map((_, i) => <i key={i} className={i === at ? 'on' : ''} />)}</span>
+            </>
+          )}
         </div>
       )}
-      {zoom && (
+      {zoom != null && images[zoom] && (
         <div className="modal-backdrop media-zoom" onClick={() => setZoom(null)} role="dialog" aria-label="Photo">
-          <img src={zoom} alt="" />
+          <img src={images[zoom].src} alt="" />
+          {images.length > 1 && (
+            <>
+              <button type="button" className="media-arrow prev" disabled={zoom === 0} onClick={(e) => { e.stopPropagation(); setZoom(zoom - 1) }} aria-label="Previous photo"><Icon name="chevron-left" size={20} /></button>
+              <button type="button" className="media-arrow next" disabled={zoom >= images.length - 1} onClick={(e) => { e.stopPropagation(); setZoom(zoom + 1) }} aria-label="Next photo"><Icon name="chevron-right" size={20} /></button>
+            </>
+          )}
         </div>
       )}
       {others.map((m, i) => (m.kind === 'video'
-        ? <video key={i} className="media-video" src={m.src} controls playsInline preload="metadata" />
-        : <audio key={i} className="media-audio" src={m.src} controls preload="metadata" />))}
+        // A cover picture shows until play, and nothing downloads before
+        // that (Nuel, Dec 7: videos showed as a black box). Older videos
+        // with no cover show their first frame (#t=0.1).
+        ? <video key={i} className="media-video" src={m.poster ? m.src : `${m.src}#t=0.1`} poster={m.poster} controls playsInline
+            preload={m.poster ? 'none' : 'metadata'} width={m.width || undefined} height={m.height || undefined} />
+        : <audio key={i} className="media-audio" src={m.src} controls preload="none" />))}
     </div>
   )
 }

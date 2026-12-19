@@ -4,6 +4,7 @@
 import { Link } from 'react-router-dom'
 import { CONTACT_EMAIL } from '../contact.js'
 import { COMPANY, COMPANY_COUNTRY } from '../company.js'
+import { SOCIAL } from '../social.js'
 import { LegalPage, Section } from '../components/LegalPage.jsx'
 
 export default function About() {
@@ -22,6 +23,11 @@ export default function About() {
           <li>For anything else, email us at <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.</li>
         </ul>
       </Section>
+      {SOCIAL.length > 0 && (
+        <Section title="Follow VOIDAJ">
+          <ul>{SOCIAL.map((x) => <li key={x.id}>{x.label}: <a href={x.url} target="_blank" rel="noopener noreferrer">{x.handle}</a></li>)}</ul>
+        </Section>
+      )}
     </LegalPage>
   )
 }

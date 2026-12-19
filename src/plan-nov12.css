@@ -388,8 +388,9 @@
 .biz-preview-name b { font-size: 22px; letter-spacing: -0.01em; }
 .biz-preview-name em { font-style: normal; font-size: 13px; opacity: .85; }
 .biz-sec { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 18px; border-radius: 20px; min-width: 0; }
-.biz-sec legend { float: left; width: 100%; display: flex; align-items: center; gap: 7px; padding: 0; margin-bottom: 4px; font-weight: 700; font-size: 15px; }
-.biz-sec legend + * { clear: both; }
+/* A plain heading, not a fieldset legend: Safari drew the legend on the
+   card's top border (Nuel, Dec 3: "Where you are ... it's in the line"). */
+.biz-sec-title { display: flex; align-items: center; gap: 7px; margin: 0 0 4px; font-weight: 700; font-size: 15px; }
 .biz-savebar { position: sticky; bottom: 12px; z-index: 5; display: flex; justify-content: flex-end; align-items: center; gap: 10px; padding: 10px 12px;
   border-radius: 18px; border: 1px solid var(--border); background: color-mix(in srgb, var(--bg) 85%, transparent); backdrop-filter: blur(12px); }
 .biz-savebar .danger { margin-right: auto; }
@@ -1102,8 +1103,10 @@ button.fd-card:not(.adm-lead) { color: var(--text); }
    own. Only where they sit beside the content; on phones they stack. */
 @media (min-width: 1240px) {
   /* design.css had let Home's column scroll with the page; it stays put now, under the top bar. */
-  .home-aside, .pf2-side, .biz-hero { position: sticky; top: calc(var(--topbar-h, 56px) + 12px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: transparent transparent; max-height: calc(100vh - var(--topbar-h, 56px) - 24px); padding: 4px 6px 16px; margin: -4px -6px 0; }
-  .home-aside:hover, .pf2-side:hover, .biz-hero:hover { scrollbar-color: var(--border-strong, rgba(127,127,127,.4)) transparent; }
+  .home-aside { position: sticky; top: calc(var(--topbar-h, 56px) + 12px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: transparent transparent; max-height: calc(100vh - var(--topbar-h, 56px) - 24px); padding: 4px 6px 16px; margin: -4px -6px 0; }
+  .home-aside:hover { scrollbar-color: var(--border-strong, rgba(127,127,127,.4)) transparent; }
+  /* The profile and business cards scroll with the page, as before: as their
+     own scrolling box their top (the photo) got cut off (David, Dec 3). */
 }
 @media (min-width: 981px) {
   .space-side, .community-side, .mod-side, .settings-nav { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: transparent transparent; max-height: calc(100vh - 100px); padding: 4px 6px 16px; margin-left: -6px; margin-right: -6px; }
@@ -1182,3 +1185,137 @@ body.sheet-open { overflow: hidden; }
 .adm-card-acts { display: inline-flex; gap: 4px; }
 .adm-suspended { display: inline-block; margin-top: 3px; padding: 1px 8px; border-radius: 99px; font-size: 11px; font-weight: 700; background: rgba(245, 158, 11, .16); color: #B45309; }
 :root[data-mode="dark"] .adm-suspended { color: #FCD34D; }
+/* Forgot password (Dec 3). */
+.auth-forgot { align-self: flex-end; margin-top: -6px; font-size: 13.5px; }
+.auth-sub { margin: 4px 0 0; font-size: 18px; font-weight: 700; }
+
+/* ── Phones: easier to tap, more room to breathe (David, Dec 3: "on mobile
+   view everything looks more compact ... how can we make the pages seem
+   less compact"). Measured first: on Home 84 of 172 tappable things were
+   under 36px. Small icons and text links keep their look but get an
+   invisible ~44px tap area; chips, tabs and small buttons are 40px tall;
+   cards get more space and post text is 16px. Computers are unchanged. */
+@media (max-width: 699px) {
+  /* Invisible tap area around small icons and text links. */
+  .report-btn, .fav-btn, .eg-more, .ev-interest, .take-like, .take-dislike, .link-btn,
+  .row-head a, .footer-links a, .story-plus, .stories-arrow, .post-actions-btn, .comment-actions button, .name-link {
+    position: relative;
+  }
+  .report-btn::after, .fav-btn::after, .eg-more::after, .ev-interest::after, .take-like::after, .take-dislike::after, .link-btn::after,
+  .row-head a::after, .footer-links a::after, .story-plus::after, .stories-arrow::after, .post-actions-btn::after, .comment-actions button::after {
+    content: ''; position: absolute; inset: -10px -6px; min-height: 44px;
+  }
+  /* Chips, tabs and small buttons: 40px tall. */
+  .btn.small, .seg button, .chip-row button, .fc-audience button, .goal-chip, .cat-chips button, .reach-chips button,
+  .composer-quick a, .composer-quick button, .feed-tabs button, .dm-filters button, .xp-types button, .ev-row .ev-mini {
+    min-height: 40px;
+  }
+  .btn.small { padding-left: 14px; padding-right: 14px; }
+  /* More room between things, and easier-to-read posts. */
+  .feed-list, .home-main, .home-body { gap: 18px; }
+  .feed-post { padding: 16px 16px 10px; gap: 12px; }
+  .fp-text p { font-size: 16px; line-height: 1.55; }
+  .comment-text { font-size: 15.5px; line-height: 1.55; }
+  .comment-actions { gap: 18px; margin-top: 6px; }
+  .page { padding-left: 16px; padding-right: 16px; }
+  .section, .home-row { margin-top: 8px; }
+  /* Report moves into each post's ⋯ menu on phones (components/PostActions.jsx). */
+  .fp-head > .report-wrap:not(.post-actions) { display: none; }
+}
+/* Report inside the post ⋯ menu shows on phones only (it's beside the name on computers). */
+.post-actions-report { display: none; }
+@media (max-width: 699px) {
+  .post-actions-report { display: block; }
+  .post-actions-report .report-btn { width: 100%; padding: 8px; justify-content: flex-start; font-size: 13.5px; }
+  .post-actions-report .report-menu { position: static; box-shadow: none; border: 0; padding: 0; min-width: 0; }
+}
+/* Spark / Take / Loom / Stash always fit across a phone (they overflowed by
+   14px once posts got more padding). */
+@media (max-width: 699px) {
+  .eg-bar { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  .eg-act { padding: 0 6px; gap: 5px; min-width: 0; height: 42px; }
+  .eg-spark { min-width: 0; }
+}
+
+/* "You're all caught up" between new posts and ones you've seen (Dec 3). */
+.feed-caught-up { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 22px 16px; text-align: center; border-top: 1px solid var(--border-soft, var(--border)); border-bottom: 1px solid var(--border-soft, var(--border)); }
+.feed-caught-up-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: linear-gradient(135deg, #3B82F6, #8B5CF6); color: #fff; margin-bottom: 4px; }
+.feed-caught-up b { font-size: 16px; }
+.feed-caught-up em { font-style: normal; font-size: 13.5px; color: var(--text-dim); max-width: 320px; }
+
+/* A narrower side column on Home, so the feed gets more room (David, Dec 3:
+   "make this bar a bit skinnier"). Was 300–380px (28%). */
+@media (min-width: 1240px) {
+  .home-body { grid-template-columns: minmax(0, 1fr) clamp(260px, 23%, 320px) !important; }
+  .home-side-card { padding: 12px; }
+  .home-side-card .row-head h2 { font-size: 15px; }
+  /* Job rows: photo and details on top, price and save underneath, so the
+     narrower column doesn't squeeze the title. */
+  .home-side-card .job-row { flex-wrap: wrap; row-gap: 8px; }
+  .home-side-card .job-row-main { flex: 1 1 0; min-width: 0; }
+  .home-side-card .job-row-side { flex: 1 0 100%; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
+}
+
+/* Post edit + bigger photo previews (Nuel, Dec 4) */
+.media-tray.large { flex-wrap: wrap; overflow: visible; gap: 10px; }
+.media-tray.large .media-chip { width: calc(50% - 5px); height: 150px; }
+.media-tray.large.one .media-chip { width: 100%; height: auto; max-height: 340px; }
+.media-tray.large.one .media-chip img, .media-tray.large.one .media-chip video { height: auto; max-height: 340px; object-fit: contain; background: var(--surface-2); }
+.media-tray.large .media-chip.audio { width: auto; height: 44px; }
+.media-tray.large .media-chip-x { top: 8px; right: 8px; width: 28px; height: 28px; }
+.media-chip-first { position: absolute; left: 8px; bottom: 8px; border: 0; border-radius: 999px; padding: 4px 10px; font-size: 12px; background: rgba(0,0,0,.65); color: #fff; cursor: pointer; }
+.edit-post { max-width: 520px; display: grid; }
+.edit-post h3 { margin: 0; }
+.edit-post textarea { width: 100%; }
+
+/* Tall photos such as phone screenshots show whole, not cropped square
+   (Nuel, Dec 4: "it doesn't handle screenshot photos view properly").
+   Square stays for ordinary photos; tap still opens full size. */
+.feed-post .media-view:not(.compact) .media-photo img[data-tall] {
+  aspect-ratio: auto; max-height: 560px; height: auto; object-fit: contain; background: var(--surface-2);
+}
+
+/* Shared "are you sure?" box */
+.confirm-backdrop { z-index: 400; }
+.confirm-card { text-align: left; }
+.confirm-card h3 { margin: 0; font-size: 17px; }
+.confirm-card p { margin: 0; font-size: 14px; line-height: 1.45; }
+.confirm-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+.confirm-actions .btn { min-height: 42px; }
+@media (max-width: 560px) { .confirm-actions { flex-direction: column-reverse; } .confirm-actions .btn { width: 100%; } }
+
+/* Bell on a profile */
+.bell-btn { padding: 0 12px; }
+.bell-btn.on { color: var(--brand); border-color: var(--brand); background: var(--brand-soft); }
+.bell-btn.on svg { fill: currentColor; }
+
+/* Guide: Where do I find…? */
+.guide-list { display: grid; gap: 10px; margin-top: 14px; }
+.guide-item { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.guide-item p { margin: 4px 0 0; font-size: 13.5px; }
+.guide-item .btn { flex: none; }
+@media (max-width: 560px) { .guide-item { flex-direction: column; align-items: stretch; } }
+
+/* Community owner tools: join requests, approval switch, delete */
+.owner-tools { display: grid; gap: 12px; margin-bottom: 14px; }
+.owner-tools-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.owner-tools h3 { margin: 0; font-size: 15px; display: flex; gap: 6px; align-items: center; }
+.owner-tools p { margin: 0; }
+.request-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.request-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.request-list .people-row { display: flex; align-items: center; gap: 10px; min-width: 0; color: inherit; text-decoration: none; }
+.request-list .people-row span { display: grid; min-width: 0; }
+.request-list em { font-style: normal; font-size: 12px; color: var(--text-dim); }
+.request-actions { display: flex; gap: 6px; flex: none; }
+.owner-danger { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.owner-danger span { display: grid; }
+.owner-danger em { font-style: normal; font-size: 12px; color: var(--text-dim); }
+.approval-check { margin: 4px 0 8px; }
+
+/* "I'm 16 or older" tick box (Nuel, Dec 5) */
+.auth-age-tick { padding: 12px 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font-size: 14px; margin-bottom: 10px; cursor: pointer; }
+.auth-age-tick input, .age-tick input { width: 18px; height: 18px; accent-color: var(--brand); }
+.age-tick { font-size: 15px; padding: 6px 0; }
+/* The first hero photo is there from the first paint, with no fade-in
+   (a 1.4s fade from nothing delayed LCP; Dec 18). */
+.hero-slides .hero-slide.first.on { transition: none; }

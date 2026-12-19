@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react'
 import { VjMark } from './VoidajMark.jsx'
 
-const MIN_MS = 700
+const MIN_MS = 300 // was 700; every extra moment here is added to LCP (Dec 18)
 const FADE_MS = 350
 
 export default function LoadingScreen({ ready }) {

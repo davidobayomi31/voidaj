@@ -272,7 +272,7 @@ export default function Onboarding() {
                   {MESSAGES.map((x) => <Choice key={x.id} icon={x.id === 'everyone' ? 'message-circle' : 'user-check'} label={x.label} on={a.messages === x.id} onClick={() => set('messages', x.id)} />)}
                 </div>
                 <div className="ob-safety">
-                  <span><Icon name="badge-check" size={15} /> Want the Verified tick? Send your ID in <b>Settings → Verification</b> whenever you’re ready.</span>
+                  <span><Icon name="badge-check" size={15} /> Want the ID checked badge (it shows people you’re real)? Send your ID in <b>Settings → Verification</b> whenever you’re ready.</span>
                   <span><Icon name="flag" size={15} /> See something wrong? Every post, person and event has <b>Report</b>.</span>
                   <span><Icon name="book" size={15} /> We all follow the <Link to="/terms">VOIDAJ Charter</Link>.</span>
                 </div>

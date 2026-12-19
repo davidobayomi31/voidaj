@@ -446,6 +446,41 @@ ALTER TABLE ads ADD COLUMN IF NOT EXISTS logo TEXT DEFAULT '';
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS cover TEXT DEFAULT '';
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS review_note TEXT DEFAULT '';
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS reviewed_at BIGINT;
+-- An advert's run ends by itself (Nuel, Dec 6: "I thought they stay for given time then go down?").
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS ends_at BIGINT;
+-- Jobs that need more than one person (Nuel, Dec 11). Each hire is its own
+-- job (own agreement and payment); the open places carry on in a copy that
+-- shares group_id with the first.
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS workers_needed INTEGER DEFAULT 1;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS group_id TEXT;
+-- Dec 18: tickets, notices, verification requests, policies, admin codes,
+-- Keep Active (server/dec18.js).
+ALTER TABLE support_requests ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'open';
+ALTER TABLE support_requests ADD COLUMN IF NOT EXISTS media TEXT DEFAULT '[]';
+ALTER TABLE support_requests ADD COLUMN IF NOT EXISTS reply TEXT DEFAULT '';
+ALTER TABLE support_requests ADD COLUMN IF NOT EXISTS fixed_at BIGINT;
+CREATE TABLE IF NOT EXISTS notices (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL, body TEXT DEFAULT '', link TEXT DEFAULT '',
+  created_at BIGINT, read_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS idx_notices_user ON notices(user_id, created_at);
+CREATE TABLE IF NOT EXISTS verification_requests (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, type TEXT NOT NULL, target_id TEXT DEFAULT '', profession TEXT DEFAULT '',
+  why TEXT DEFAULT '', links TEXT DEFAULT '[]', document TEXT DEFAULT '', status TEXT DEFAULT 'pending', note TEXT DEFAULT '',
+  created_at BIGINT, decided_at BIGINT, decided_by TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_vreq_status ON verification_requests(status, created_at);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS verified_kinds TEXT DEFAULT '[]';
+ALTER TABLE communities ADD COLUMN IF NOT EXISTS verified INTEGER DEFAULT 0;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS verified INTEGER DEFAULT 0;
+CREATE TABLE IF NOT EXISTS policies (
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT DEFAULT '', version INTEGER DEFAULT 1, updated_at BIGINT, updated_by TEXT
+);
+CREATE TABLE IF NOT EXISTS admin_codes (
+  user_id TEXT PRIMARY KEY, code_hash TEXT, expires_at BIGINT, tries INTEGER DEFAULT 0
+);
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS active_until BIGINT;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS expiry_noticed INTEGER DEFAULT 0;
 -- The unpaid "Pay and go live" button used to switch any ad on. Anything
 -- that was switched on that way and never reviewed is left as it was; new
 -- requests start as 'pending' with active = 0.
@@ -523,6 +558,25 @@ UPDATE jobs SET remote = 1 WHERE category IN ('tech-support', 'tutoring') AND re
 -- event"). JSON: { kind, id, title, sub, image, link }.
 ALTER TABLE dm_messages ADD COLUMN IF NOT EXISTS context TEXT DEFAULT '';
 
+-- The bell on a profile (Nuel, Dec 5): get a notification whenever that
+-- one account posts, without having to follow them.
+-- Communities that approve new members (Nuel, Dec 5: "accept or decline a
+-- join request"). A request waits here until the staff answer it.
+ALTER TABLE communities ADD COLUMN IF NOT EXISTS needs_approval INTEGER DEFAULT 0;
+CREATE TABLE IF NOT EXISTS join_requests (
+  user_id TEXT NOT NULL,
+  community_id TEXT NOT NULL,
+  created_at BIGINT,
+  PRIMARY KEY (user_id, community_id)
+);
+
+CREATE TABLE IF NOT EXISTS user_bells (
+  user_id TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  created_at BIGINT,
+  PRIMARY KEY (user_id, target_id)
+);
+
 -- The VOIDAJ engagement system (Nuel's mockup v2.0, Nov 2):
 --   Spark  — a reaction, one per person per post, of five kinds.
 --   Loom   — spreading a post: a new post that carries the original.
@@ -539,6 +593,7 @@ INSERT INTO post_sparks (post_id, user_id, kind, created_at)
   SELECT target_id, user_id, 'spark', 0 FROM votes WHERE target_type = 'post' AND value = 1
   ON CONFLICT DO NOTHING;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS loom_of TEXT;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS edited_at BIGINT;
 CREATE INDEX IF NOT EXISTS idx_posts_loom ON posts(loom_of);
 
 -- Badges a member made themselves (Badging → Create).
@@ -686,6 +741,8 @@ ALTER TABLE jobs ADD COLUMN IF NOT EXISTS exchange TEXT DEFAULT '';
 -- else; the minimum is 16 for now (Nuel, Nov 10).
 ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_date TEXT;
+-- Nuel, Dec 5: a tick box ("I'm 16 or older") instead of a date of birth.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS age_confirmed_at BIGINT;
 CREATE INDEX IF NOT EXISTS users_referred_by ON users (referred_by);
 
 -- Nov 12 plan (PLAN-NOTES-AND-GLOBAL.md). Security: attempt limits, email
@@ -1127,6 +1184,26 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_at BIGINT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_reason TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_by TEXT;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS removed_at BIGINT;
+-- Forgot password (Dec 3): a separate emailed code.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_code TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_code_expires BIGINT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_code_tries INTEGER DEFAULT 0;
+-- Posts you opened, for "Recently viewed" (Dec 3). One row per person and post.
+CREATE TABLE IF NOT EXISTS post_views (
+  user_id TEXT NOT NULL,
+  post_id TEXT NOT NULL,
+  viewed_at BIGINT NOT NULL,
+  PRIMARY KEY (user_id, post_id)
+);
+CREATE INDEX IF NOT EXISTS post_views_recent ON post_views (user_id, viewed_at);
+-- Uploads into the images table arrive in pieces (server/storage.js): the
+-- size it will be, and whether every piece has arrived. Videos and voice
+-- notes are kept here too when no Supabase Storage bucket is set up.
+ALTER TABLE images ADD COLUMN IF NOT EXISTS size BIGINT;
+ALTER TABLE images ADD COLUMN IF NOT EXISTS complete INTEGER DEFAULT 1;
+-- Developers (DEV_EMAILS, or given by a founder) see the money pages too
+-- (David, Dec 18: "let dev also see the money tab").
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_dev INTEGER DEFAULT 0;
 CREATE TABLE IF NOT EXISTS banned_emails (
   email TEXT PRIMARY KEY,
   user_name TEXT DEFAULT '',
@@ -1388,6 +1465,9 @@ export function publicUser(row) {
     // Only shown when the owner chose to show it.
     gender: row.gender_public ? (row.gender || '') : '',
     idVerified: !!row.id_verified,
+    // Badges given when a verification request is approved (dec18.js):
+    // 'account', 'business', 'pro:<trade>'. Join date gives the years badge.
+    verifiedKinds: json(row.verified_kinds), joinedAt: row.created_at ? Number(row.created_at) : null,
     // Country follows the same "hidden" location setting as city.
     country: row.privacy === 'hidden' ? null : (row.country || 'NG'),
   }
@@ -1450,7 +1530,7 @@ export async function selfUser(row) {
     // give a date of birth up front). Accounts that existed before this
     // went live on 19 Nov 2026 are never asked at sign-in, and neither are
     // sample accounts.
-    needsAge: !row.birth_date && !row.is_seed && num(row.created_at) >= AGE_ASKED_FROM,
+    needsAge: !row.birth_date && !row.age_confirmed_at && !row.is_seed && num(row.created_at) >= AGE_ASKED_FROM,
     country: row.country || 'NG',
     features: featuresFor(row.country || 'NG'),
     emailConfirmed: !!row.email_confirmed_at || !!row.is_seed,
@@ -1498,8 +1578,10 @@ export async function serializePost(row, viewerId, { nested = false } = {}) {
   const author = publicUser(authorRow) || { id: row.author_id, name: 'Unknown', color: '#888' }
   const community = row.community_id ? await q.get('SELECT id, name, accent, cover FROM communities WHERE id = ?', row.community_id) : null
   return {
+    activeUntil: row.active_until ? Number(row.active_until) : null, archived: Number(row.hidden) === 3,
     id: row.id, communityId: row.community_id, title: row.title, body: row.body,
     audience: row.audience || 'community', city: row.city || '',
+    editedAt: row.edited_at ? Number(row.edited_at) : null,
     community: community ? { id: community.id, name: community.name, accent: community.accent, cover: community.cover || '' } : null,
     media: json(row.media), pinned: !!row.pinned, hidden: !!row.hidden, author,
     score: row.base_score + score,
@@ -1518,7 +1600,7 @@ export async function serializeComment(row, viewerId) {
   ])
   const author = publicUser(authorRow) || { id: row.author_id, name: 'Unknown', color: '#888' }
   return {
-    id: row.id, postId: row.post_id, parentId: row.parent_id, body: row.body,
+    id: row.id, postId: row.post_id, parentId: row.parent_id, body: row.hidden ? '' : row.body,
     hidden: !!row.hidden, author,
     score: row.base_score + score,
     myVote: mine,
@@ -1528,7 +1610,10 @@ export async function serializeComment(row, viewerId) {
 
 // Build a threaded comment tree, each level sorted best-voted first.
 export async function threadForPost(postId, viewerId) {
-  const rows = await q.all('SELECT * FROM comments WHERE post_id = ? ORDER BY created_at ASC', postId)
+  // A removed or deleted account's takes aren't shown at all: it's as if
+  // they were never there (replies under them move up a level).
+  const rows = await q.all(`SELECT c.* FROM comments c JOIN users u ON u.id = c.author_id
+    WHERE c.post_id = ? AND u.deleted_at IS NULL ORDER BY c.created_at ASC`, postId)
   const blocked = viewerId
     ? new Set((await q.all('SELECT blocked_id AS id FROM user_blocks WHERE blocker_id = ? UNION SELECT blocker_id AS id FROM user_blocks WHERE blocked_id = ?', viewerId, viewerId)).map((r) => r.id))
     : new Set()
@@ -1555,7 +1640,7 @@ export async function threadForPost(postId, viewerId) {
 }
 
 export async function serializeCommunity(row, viewerId) {
-  const [membership, agg, liveRow, mine] = await Promise.all([
+  const [membership, agg, liveRow, mine, requested] = await Promise.all([
     viewerId
       ? q.get('SELECT role FROM memberships WHERE user_id = ? AND community_id = ?', viewerId, row.id)
       : Promise.resolve(null),
@@ -1564,16 +1649,20 @@ export async function serializeCommunity(row, viewerId) {
     viewerId
       ? q.get('SELECT stars, review FROM ratings WHERE user_id = ? AND community_id = ?', viewerId, row.id)
       : Promise.resolve(null),
+    viewerId
+      ? q.get('SELECT 1 FROM join_requests WHERE user_id = ? AND community_id = ?', viewerId, row.id)
+      : Promise.resolve(null),
   ])
   return {
     expiresAt: row.expires_at == null ? null : Number(row.expires_at), ended: row.expires_at != null && Number(row.expires_at) <= Date.now(),
     id: row.id, name: row.name, tagline: row.tagline, description: row.description,
     scope: row.scope, city: row.city, accent: row.accent, icon: row.icon, cover: row.cover || '',
-    tags: json(row.tags), rules: json(row.rules), modRules: json(row.mod_rules), memberCount: row.member_count,
+    tags: json(row.tags), rules: json(row.rules), modRules: json(row.mod_rules), memberCount: row.member_count, userMade: !!row.created_by,
     category: row.category || null, country: row.country || 'NG',
     createdBy: row.created_by ?? null,
     trending: !!row.trending,
     joined: !!membership, role: membership?.role ?? null,
+    needsApproval: !!row.needs_approval, requested: !membership && !!requested,
     rating: { avg: Math.round(agg.avg * 10) / 10, count: agg.n, mine: mine?.stars ?? 0 },
     live: liveRow.n > 0,
   }
@@ -1604,6 +1693,7 @@ export async function serializeJob(row, viewerId) {
     kind: row.kind === 'service' ? 'service' : 'job', opportunity: row.opportunity || 'paid',
     arrangement: row.arrangement || (row.remote ? 'remote' : 'local'), exchange: row.exchange || '',
     country: row.country || 'NG', currency: row.currency || 'NGN', workerId: row.worker_id || null, statusAt: row.status_at || row.created_at,
+    workersNeeded: Math.max(1, Number(row.workers_needed) || 1), groupId: row.group_id || null,
     status: row.status, poster, interested: countRow.n, offerCount: offerRow.n,
     iInterested: !!mineRow, myOffer: mineRow?.offer || '', myOfferNote: mineRow?.offer_note || '',
     offers: offers ? offers.map((o) => ({ user: publicUser(o), offer: o.offer || '', note: o.offer_note || '', ago: timeAgo(o.offered_at) })) : undefined,
@@ -1673,7 +1763,7 @@ export function serializeAd(row) {
     ctaLabel: row.cta_label, accent: row.accent, emoji: row.emoji,
     city: row.city || 'Lagos', reach: row.reach || 'local',
     logo: row.logo || '', cover: row.cover || '', link: row.link || '', status: row.status || 'live',
-    active: !!row.active, ownerId: row.owner_id, createdAt: row.created_at,
+    active: !!row.active, ownerId: row.owner_id, createdAt: row.created_at, endsAt: row.ends_at ? Number(row.ends_at) : null,
   }
 }
 

@@ -4,6 +4,7 @@
 // Payments (coming soon), Appearance, Security, Preferences, Help &
 // Support, Terms & Policies and Data.
 import { useEffect, useState } from 'react'
+import { askConfirm } from '../components/ConfirmHost.jsx'
 import { Link, NavLink, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
@@ -16,12 +17,14 @@ import { CONTACT_EMAIL } from '../contact.js'
 import { COUNTRIES, flagOf, countryName } from '../countries.js'
 import { VERIFICATION_IS_REAL } from '../verification.js'
 import { IdVerify } from '../components/IdVerify.jsx'
+import { ReportProblem, VerificationRequest, ArchivedPosts } from '../components/Dec18.jsx'
+import { BlueCheck } from '../components/Badges.jsx'
 
 const SECTIONS = [
   { id: 'account', icon: 'user', tone: 'blue', label: 'Account', sub: 'Name, username, email, phone, password' },
   { id: 'privacy', icon: 'eye', tone: 'violet', label: 'Privacy', sub: 'Who sees your location and can message you' },
   { id: 'notifications', icon: 'bell', tone: 'orange', label: 'Notifications', sub: 'What you hear about, and how' },
-  { id: 'verification', icon: 'badge-check', tone: 'green', label: 'Verification', sub: 'Identity and the Verified tick' },
+  { id: 'verification', icon: 'badge-check', tone: 'green', label: 'Verification', sub: 'ID check and the blue Verified check' },
   { id: 'payments', icon: 'wallet', tone: 'teal', label: 'Payments', sub: 'Get paid for jobs, your card for hiring' },
   { id: 'appearance', icon: 'moon', tone: 'indigo', label: 'Appearance', sub: 'Light or dark mode' },
   { id: 'security', icon: 'lock', tone: 'red', label: 'Security', sub: 'Sign-ins and devices' },
@@ -75,8 +78,16 @@ function Verification() {
   const { user } = useApp()
   return (
     <>
-      <Block title="Identity"
-        sub="The Verified tick on your profile and VOIDAJ ID, and access to verified-only jobs.">
+      <div className="verify-explain">
+        <p><Icon name="badge-check" size={16} className="id-check" /> <b>ID checked</b> means the VOIDAJ team checked your photo ID and a selfie: you’re a real person. It protects people from scams and is what verified-only jobs ask for.</p>
+        <p><BlueCheck size={17} /> <b>Verified</b> is the blue check, like Instagram’s: an authentic, notable account, business, community or event. You ask for it below; no ID is needed, and it isn’t a scam check.</p>
+      </div>
+      <Block title="Get the blue check (Verified)"
+        sub="Ask the VOIDAJ team to verify your account, business, trade (Verified Pro), community or event.">
+        <VerificationRequest />
+      </Block>
+      <Block title="ID check: prove you’re a real person"
+        sub="The green ID checked badge on your profile and VOIDAJ ID, and access to verified-only jobs.">
         <IdVerify />
       </Block>
       <Block title="Email" sub={user.email || ''}>
@@ -544,7 +555,7 @@ function Security() {
           </ul>
         )}
         <div className="settings-actions">
-          <button className="btn ghost small" disabled={out.busy} onClick={() => out.run(api.logoutOthers, 'Signed out of every other device')}>
+          <button className="btn ghost small" disabled={out.busy} onClick={async () => { if (await askConfirm({ title: 'Sign out other devices?', body: 'Every other phone and computer signed in to your account will be signed out. This one stays.', confirm: 'Sign them out', danger: true })) out.run(api.logoutOthers, 'Signed out of every other device') }}>
             <Icon name="log-out" size={14} /> Sign out other devices
           </button>
           {out.note}
@@ -605,8 +616,8 @@ function Notifications() {
 // ── Appearance ───────────────────────────────────────────────────────
 const THEME_OPTIONS = [
   { id: 'system', icon: 'monitor', label: 'System', sub: 'Match this device' },
-  { id: 'light', icon: 'sun', label: 'Light', sub: 'Always light' },
-  { id: 'dark', icon: 'moon', label: 'Dark', sub: 'Always dark (default)' },
+  { id: 'light', icon: 'sun', label: 'Light', sub: 'Always light (default)' },
+  { id: 'dark', icon: 'moon', label: 'Dark', sub: 'Always dark' },
 ]
 
 function ThemeBlock() {
@@ -715,23 +726,8 @@ function Help() {
         </div>
       </Block>
 
-      <Block title="Report a problem" sub="Something broken, confusing or missing? Tell us.">
-        <form className="settings-form" onSubmit={submit}>
-          <Field label="What kind of thing is it?">
-            <select className="job-select" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
-              <option value="problem">Something isn’t working</option>
-              <option value="question">I have a question</option>
-              <option value="idea">I have an idea</option>
-            </select>
-          </Field>
-          <Field label="Details">
-            <textarea rows={4} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} placeholder="What happened, and what did you expect?" required />
-          </Field>
-          <div className="settings-actions">
-            <button className="btn primary small" disabled={send.busy || form.body.trim().length < 5}>Send</button>
-            {send.note}
-          </div>
-        </form>
+      <Block title="Report a problem" sub="Something broken, confusing or missing? Tell us, with a screenshot or a voice note if it’s easier.">
+        <ReportProblem />
       </Block>
 
       <Block title="Support contact email" sub="Prefer email? Write to us and a person will reply.">
@@ -768,6 +764,9 @@ function Data() {
 
   return (
     <>
+      <Block title="Archived posts" sub="Public posts leave the feed after 90 days and wait here. Bring any back for another 90 days.">
+        <ArchivedPosts />
+      </Block>
       <Block title="Download your data" sub="A copy of everything Voidaj holds about you — profile, communities, posts, comments, messages, jobs and sign-ins — as one JSON file.">
         <a className="btn ghost small" href={api.exportUrl} download><Icon name="arrow-down" size={14} /> Download my data</a>
       </Block>

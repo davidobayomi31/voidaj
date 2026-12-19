@@ -7,6 +7,10 @@ describe('places beyond Nigeria', () => {
     expect(findCity('  SUDBURY ', 'CA')).toMatchObject({ country: 'CA' })
     expect(findCity('Lagos')).toMatchObject({ country: 'NG' })
     expect(findCity('Nowhereville')).toBeNull()
+    // Small typos still find the city (Dec 3), the member's country first.
+    expect(findCity('Totonto', 'CA')).toMatchObject({ name: 'Toronto', country: 'CA' })
+    expect(findCity('Lagso', 'NG')).toMatchObject({ name: 'Lagos' })
+    expect(findCity('Abj')).toBeNull()
     expect(findCity('')).toBeNull()
   })
 

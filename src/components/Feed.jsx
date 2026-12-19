@@ -12,11 +12,13 @@ import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
 import { Avatar } from './bits.jsx'
 import { EngageBar, RichText } from './Engage.jsx'
+import { LinkCard } from './LinkCard.jsx'
 import { MediaButtons, MediaTray, MediaView } from './Media.jsx'
 import { ReportButton } from './ReportButton.jsx'
 import { PostActions } from './PostActions.jsx'
 import { findCommunity } from '../communities.js'
 import { showVerifiedTick } from '../verification.js'
+import { NameBadges } from './Badges.jsx'
 
 export const AUDIENCES = [
   { id: 'public', icon: 'globe', label: 'Public', sub: 'Anyone on VOIDAJ' },
@@ -38,13 +40,18 @@ function LoomedPost({ post }) {
       <span className="fp-loomed-who"><Avatar user={post.author} size={22} /> <b>{post.author.name}</b> <em>· {post.ago} ago</em></span>
       {post.title && <strong>{post.title}</strong>}
       {post.body && <p><RichText text={post.body} /></p>}
+      {post.body && <LinkCard text={post.body} />}
       <MediaView media={post.media} />
     </Link>
   )
 }
 
-export function FeedPost({ post, onLoomed }) {
+export function FeedPost({ post: first, onLoomed }) {
   const navigate = useNavigate()
+  const { user: me } = useApp()
+  // After an edit the card shows the saved version straight away.
+  const [edited, setEdited] = useState(null)
+  const post = edited || first
   // 'hidden' is the member's own hide (with Undo); 'deleted' is the author's delete.
   const [gone, setGone] = useState('')
   const c = post.community ?? findCommunity(post.communityId)
@@ -67,23 +74,24 @@ export function FeedPost({ post, onLoomed }) {
     navigate(`/post/${post.id}`)
   }
   return (
-    <article className="card feed-post tappable" onClick={open}>
+    <article className="card feed-post tappable" onClick={open} data-post-id={post.id}>
       {loomed && <div className="fp-loom-tag"><Icon name="shuffle" size={13} /> {post.author.name.split(' ')[0]} loomed this</div>}
       <header className="fp-head">
         <Link to={`/profile/${post.author.id}`} className="fp-who">
           <Avatar user={post.author} size={42} />
           <span>
-            <b>{post.author.name}{showVerifiedTick() && post.author.idVerified && <Icon name="badge-check" size={14} className="fp-tick" />}</b>
-            <em>{post.ago} ago · <Audience post={{ ...post, community: c }} /></em>
+            <b>{post.author.name}<NameBadges user={post.author} /></b>
+            <em>{post.ago} ago{post.editedAt ? ' · edited' : ''} · <Audience post={{ ...post, community: c }} />{post.activeUntil && post.author.id === me?.id ? <> · <span title="Public posts stay up for 90 days, then move to your archive (Settings → Data)">{Math.max(0, Math.ceil((post.activeUntil - Date.now()) / 86400000))} days left</span></> : null}</em>
           </span>
         </Link>
         <ReportButton targetType="post" targetId={post.id} />
-        <PostActions post={post} onDeleted={() => setGone('deleted')} onHidden={() => setGone('hidden')} />
+        <PostActions post={post} onEdited={setEdited} onDeleted={() => setGone('deleted')} onHidden={() => setGone('hidden')} />
       </header>
       {(post.body || (post.title && !loomed)) && (
         <div className="fp-text">
           {post.title && !loomed && <Link to={`/post/${post.id}`}><strong>{post.title}</strong></Link>}
           {post.body && <p><RichText text={post.body} /></p>}
+          {post.body && <LinkCard text={post.body} />}
         </div>
       )}
       <MediaView media={post.media} />
@@ -174,7 +182,8 @@ export function FeedComposer({ onPosted, onCancel, start = false, defaultAudienc
             placeholder={audience === 'city' ? `Tell ${city} what’s happening… use #tags and @names` : audience === 'community' ? 'Start the discussion…' : 'Share with everyone… use #tags and @names'} />
         </div>
       </div>
-      <MediaTray media={media} setMedia={setMedia} />
+      <MediaTray media={media} setMedia={setMedia} large />
+      {audience !== 'community' && <p className="meta-dim fc-lifespan"><Icon name="clock" size={12} /> Active for 90 days, then it moves to your archive, where you can bring it back.</p>}
       {error && <p className="auth-error">{error}</p>}
       <div className="composer-foot">
         <MediaButtons media={media} setMedia={setMedia} />

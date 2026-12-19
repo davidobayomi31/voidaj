@@ -58,11 +58,47 @@ export const KNOWN_CITIES = [...NG, ...WORLD]
 
 // A city we can put on the map. A country code narrows it down when two
 // countries share a name (there's a London in Canada, too).
+//
+// A small typo still finds the city (David, Dec 3: a profile city of
+// "Totonto" lost the Home map): one letter off for short names, two for
+// names of 7 letters or more, the member's own country first.
 export function findCity(name, country) {
   const n = key(name)
   if (!n) return null
   const same = KNOWN_CITIES.filter((c) => key(c.name) === n)
-  return same.find((c) => c.country === country) || same[0] || null
+  if (same.length) return same.find((c) => c.country === country) || same[0]
+  if (n.length < 4) return null
+  const room = n.length >= 7 ? 2 : 1
+  let best = null
+  for (const c of KNOWN_CITIES) {
+    const k = key(c.name)
+    if (Math.abs(k.length - n.length) > room) continue
+    const d = editDistance(n, k, room)
+    if (d > room) continue
+    const score = d * 2 + (c.country === country ? 0 : 1)
+    if (!best || score < best.score) best = { c, score }
+  }
+  return best ? best.c : null
+}
+
+// Letters to add, remove, change or swap (two side by side) to turn one
+// word into another; stops early once it's past `max`.
+function editDistance(a, b, max = 2) {
+  let prev2 = null
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i]
+    let low = i
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+      if (prev2 && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cur[j] = Math.min(cur[j], prev2[j - 2] + 1)
+      low = Math.min(low, cur[j])
+    }
+    if (low > max) return max + 1
+    prev2 = prev
+    prev = cur
+  }
+  return prev[b.length]
 }
 
 export const cities = (country) => KNOWN_CITIES.filter((c) => c.country === country)

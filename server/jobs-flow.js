@@ -174,9 +174,21 @@ export function jobFlowRoutes(app) {
         amount = EXCLUDED.amount, fee = EXCLUDED.fee, currency = EXCLUDED.currency, upfront = EXCLUDED.upfront, change_rounds = 0`,
     job.id, req.userId, app_.user_id, price, terms, now(), amount, fee, amount == null ? null : String(job.currency || 'NGN').toUpperCase(), upfront)
     await q.run("UPDATE job_interests SET status = 'hired', status_at = ? WHERE job_id = ? AND user_id = ?", now(), job.id, app_.user_id)
-    // Everyone else still waiting hears it went to someone else.
-    await q.run("UPDATE job_interests SET status = 'declined', status_at = ? WHERE job_id = ? AND user_id <> ? AND status IN ('applied', 'shortlisted', 'talking')",
-      now(), job.id, app_.user_id)
+    const needed = Math.max(1, Number(job.workers_needed) || 1)
+    if (needed > 1) {
+      // More places to fill: this hire keeps the job, and the open places
+      // carry on in a copy of it, with everyone else who applied.
+      const copyId = `j-${crypto.randomBytes(6).toString('hex')}`
+      const cols = Object.keys(job).filter((k) => !['id', 'worker_id', 'status', 'status_at', 'workers_needed', 'group_id'].includes(k))
+      await q.run(`INSERT INTO jobs (id, ${cols.join(', ')}, status, status_at, workers_needed, group_id) VALUES (?, ${cols.map(() => '?').join(', ')}, 'open', ?, ?, ?)`,
+        copyId, ...cols.map((k) => job[k]), now(), needed - 1, job.group_id || job.id)
+      await q.run('UPDATE jobs SET workers_needed = 1, group_id = ? WHERE id = ?', job.group_id || job.id, job.id)
+      await q.run("UPDATE job_interests SET job_id = ? WHERE job_id = ? AND user_id <> ? AND status IN ('applied', 'shortlisted', 'talking')", copyId, job.id, app_.user_id)
+    } else {
+      // Everyone else still waiting hears it went to someone else.
+      await q.run("UPDATE job_interests SET status = 'declined', status_at = ? WHERE job_id = ? AND user_id <> ? AND status IN ('applied', 'shortlisted', 'talking')",
+        now(), job.id, app_.user_id)
+    }
     for (const f of flags) await raiseFlag(f)
     await logEvent(req, job.id, 'hired', upfront ? `${price}, ${money(upfront)} up front` : price)
     res.json(await flowFor(await reload(job.id), req.userId))
