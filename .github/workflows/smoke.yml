@@ -1,0 +1,35 @@
+# After every merge to main, wait for Vercel to finish deploying, then run the
+# read-only live checks in scripts/smoke-prod.mjs (site loads, database up,
+# payments switched on, webhook and cron locked, new routes mounted). A red run
+# means the deploy is up but something is wrong with it. Also: Actions tab →
+# Post-deploy smoke → Run workflow.
+name: Post-deploy smoke
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  smoke:
+    name: Live checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Wait until the new version is live
+        if: github.event_name == 'push'
+        run: |
+          for i in $(seq 1 30); do
+            live=$(curl -s https://voidaj.com/api/health | grep -o '"commit":"[a-z0-9]*"' | cut -d'"' -f4)
+            echo "live: $live  wanted: ${GITHUB_SHA::7}"
+            [ "$live" = "${GITHUB_SHA::7}" ] && exit 0
+            sleep 20
+          done
+          echo "The new version never went live" && exit 1
+      - run: node scripts/smoke-prod.mjs https://voidaj.com

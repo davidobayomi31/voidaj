@@ -16,6 +16,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:api": "vitest run --project api",
+    "smoke:prod": "node scripts/smoke-prod.mjs",
     "test:web": "vitest run --project web",
     "test:coverage": "vitest run --coverage"
   },
