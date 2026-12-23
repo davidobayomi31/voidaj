@@ -25,5 +25,51 @@ await check('policies are public', async () => expectStatus(await get('/api/poli
 await check('year data needs sign-in', async () => expectStatus(await get('/api/me/year'), 401))
 await check('admin tools need sign-in', async () => expectStatus(await get('/api/admin/tickets'), 401))
 
+// ── Feed and posting (David, Dec 23: both have broken after deploys) ──
+const feedShape = (posts) => {
+  if (!Array.isArray(posts)) throw new Error('no posts list')
+  const bad = posts.find((p) => typeof p?.id !== 'string' || typeof p?.author?.name !== 'string' || !Array.isArray(p?.media))
+  if (bad) throw new Error(`a post is missing fields Home needs: ${JSON.stringify(bad).slice(0, 200)}`)
+  return `${posts.length} posts`
+}
+await check('feed loads for guests', async () => { const r = await get('/api/feed'); expectStatus(r, 200); return feedShape((await r.json()).posts) })
+await check('Following tab answers for guests', async () => { const r = await get('/api/feed?tab=following'); expectStatus(r, 200); feedShape((await r.json()).posts) })
+await check('statuses load for guests', async () => { const r = await get('/api/statuses'); expectStatus(r, 200); if (!Array.isArray((await r.json()).groups)) throw new Error('no groups') })
+await check('home page route serves the app', async () => expectStatus(await get('/home'), 200))
+await check('sharing a status needs sign-in', async () => expectStatus(await get('/api/statuses', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }), 401))
+
+// Signed-in checks, only when a test account is set (GitHub → Settings →
+// Secrets and variables → Actions: VOIDAJ_SMOKE_EMAIL and VOIDAJ_SMOKE_PASSWORD,
+// an ordinary account made for this, never an admin). Nothing is posted: an
+// empty status is sent, which a signed-in member gets a 400 for ("Add a photo
+// or write something.") and a signed-out one a 401 ("Sign in to do that.").
+// So a red check here is exactly the "signed in but can't post" bug.
+const SMOKE_EMAIL = process.env.SMOKE_EMAIL
+const SMOKE_PASSWORD = process.env.SMOKE_PASSWORD
+if (SMOKE_EMAIL && SMOKE_PASSWORD) {
+  let cookie = ''
+  const json = { 'content-type': 'application/json' }
+  const asMember = (path, init = {}) => get(path, { ...init, headers: { ...(init.headers || {}), cookie } })
+  await check('test account signs in', async () => {
+    const r = await get('/api/auth/login', { method: 'POST', headers: json, body: JSON.stringify({ email: SMOKE_EMAIL, password: SMOKE_PASSWORD }) })
+    expectStatus(r, 200)
+    cookie = (r.headers.getSetCookie?.() || []).map((c) => c.split(';')[0]).join('; ')
+    if (!cookie.includes('is_token=')) throw new Error('no session cookie came back')
+  })
+  if (cookie) {
+    await check('signed-in member is seen as signed in', async () => { const j = await (await asMember('/api/auth/me')).json(); if (!j.user?.id) throw new Error('/api/auth/me says signed out') })
+    await check('feed loads for a signed-in member', async () => { const r = await asMember('/api/feed'); expectStatus(r, 200); return feedShape((await r.json()).posts) })
+    await check('signed-in member gets past the sign-in check when posting a status', async () => {
+      const r = await asMember('/api/statuses', { method: 'POST', headers: json, body: '{}' })
+      if (r.status === 401) throw new Error('got 401 "Sign in to do that." while signed in')
+      expectStatus(r, 400)
+    })
+    await check('still signed in afterwards', async () => { const j = await (await asMember('/api/auth/me')).json(); if (!j.user?.id) throw new Error('the session was dropped') })
+    await asMember('/api/auth/logout', { method: 'POST' }).catch(() => {})
+  }
+} else {
+  console.log('skip  signed-in checks (set VOIDAJ_SMOKE_EMAIL and VOIDAJ_SMOKE_PASSWORD to turn them on)')
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll live checks passed')
 process.exit(failed ? 1 : 0)

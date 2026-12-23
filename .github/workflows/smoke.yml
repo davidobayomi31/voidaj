@@ -1,4 +1,4 @@
-# After every merge to main, wait for Vercel to finish deploying, then run the
+# After every merge to main (and every 6 hours), wait for Vercel to finish deploying, then run the
 # read-only live checks in scripts/smoke-prod.mjs (site loads, database up,
 # payments switched on, webhook and cron locked, new routes mounted). A red run
 # means the deploy is up but something is wrong with it. Also: Actions tab →
@@ -8,6 +8,10 @@ name: Post-deploy smoke
 on:
   push:
     branches: [main]
+  # Also every 6 hours, so a feed that breaks between deploys (bad data, an
+  # expired key) shows up as a red run too.
+  schedule:
+    - cron: '17 */6 * * *'
   workflow_dispatch:
 
 permissions: {}
@@ -33,3 +37,8 @@ jobs:
           done
           echo "The new version never went live" && exit 1
       - run: node scripts/smoke-prod.mjs https://voidaj.com
+        env:
+          # Optional: an ordinary test account for the signed-in feed and
+          # posting checks. Without these two secrets those checks are skipped.
+          SMOKE_EMAIL: ${{ secrets.VOIDAJ_SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.VOIDAJ_SMOKE_PASSWORD }}
