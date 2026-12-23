@@ -16,6 +16,7 @@ import {
   AdsPromotions, Finance, Geographic, SafetyStats, Platform, ReportsExports, DashboardSettings, SiteReports, Bans,
 } from '../components/FounderDashboard.jsx'
 import { TwoStepGate, AdminTickets, AdminVerification, AdminPolicies, AdminLimits } from '../components/Dec18.jsx'
+import AdminUnlocks from '../components/AdminUnlocks.jsx'
 import { NameBadges } from '../components/Badges.jsx'
 
 const DAY = 24 * 3600 * 1000
@@ -62,7 +63,7 @@ const SECTIONS = [
   { id: 'platform', group: 'System', icon: 'trending-up', label: 'Platform Performance', short: 'Platform', blurb: 'Errors, storage and alerts.' },
   { id: 'reports', group: 'System', icon: 'file-text', label: 'Reports & Exports', short: 'Exports', blurb: 'Download the numbers as spreadsheets.', stats: true },
   { id: 'settings', group: 'System', icon: 'settings', label: 'Dashboard Settings', short: 'Settings', blurb: 'Who can see what, the audit log, and company accounts.',
-    tools: [['access', 'Access & audit log'], ['policies', 'Policies'], ['limits', 'Limits'], ['accounts', 'Company accounts']] },
+    tools: [['access', 'Access & audit log'], ['policies', 'Policies'], ['limits', 'Limits'], ['unlocks', 'Referral unlocks'], ['accounts', 'Company accounts']] },
 ]
 // Old links (?tab=members and so on) still land in the right place.
 const OLD_TABS = { members: ['users', 'members'], usernames: ['users', 'usernames'], analytics: ['users', 'trends'], ids: ['safety', 'ids'], disputes: ['safety', 'disputes'], accounts: ['settings', 'accounts'] }
@@ -229,7 +230,7 @@ function AdminPage() {
         : tab === 'safety' ? (tool === 'tickets' ? <AdminTickets /> : tool === 'verify' ? <AdminVerification /> : tool === 'reports' ? <SiteReports /> : tool === 'bans' ? <Bans /> : tool === 'ids' ? <AdminIdChecks /> : tool === 'disputes' ? <AdminDisputes /> : <SafetyStats state={stats} />)
         : tab === 'platform' ? <Platform />
         : tab === 'reports' ? <ReportsExports filters={filters} founder={!!stats.data?.seesMoney} label={stats.data?.period.label} />
-        : tab === 'settings' ? (tool === 'accounts' ? <AdminAccounts /> : tool === 'policies' ? <AdminPolicies founder={!!stats.data?.founder} /> : tool === 'limits' ? <AdminLimits /> : <DashboardSettings />)
+        : tab === 'settings' ? (tool === 'accounts' ? <AdminAccounts /> : tool === 'policies' ? <AdminPolicies founder={!!stats.data?.founder} /> : tool === 'limits' ? <AdminLimits /> : tool === 'unlocks' ? <AdminUnlocks /> : <DashboardSettings />)
         : <>
 
       <div className="admin-tools">

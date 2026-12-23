@@ -38,6 +38,9 @@ export const myReferrals = () => req('/me/referrals')
 export const unlockTiers = () => req('/unlocks')
 export const myUnlocks = () => req('/me/unlocks')
 export const setCustomTitle = (title) => req('/me/custom-title', { method: 'PUT', body: { title } })
+// Admin: which unlocks are locked. `locks` is { id: true (locked) | false (open) }.
+export const adminUnlocks = () => req('/admin/unlocks')
+export const setAdminUnlocks = (locks) => req('/admin/unlocks', { method: 'PUT', body: { locks } })
 export const login = (body) => req('/auth/login', { method: 'POST', body }).then((d) => d.user)
 // Forgot password: email a code, then set a new password with it (Dec 3).
 export const forgotPassword = (email) => req('/auth/forgot', { method: 'POST', body: { email } })

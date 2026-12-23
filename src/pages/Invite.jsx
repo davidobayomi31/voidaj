@@ -22,11 +22,13 @@ export function tierState(tier, d) {
   return { label: `${togo} to go`, on: false }
 }
 
-function Ladder({ tiers, d }) {
+// `anyLocked` false means an admin has every lock switched off (the
+// default while VOIDAJ is new): nothing shows as locked.
+function Ladder({ tiers, d, anyLocked }) {
   return (
     <ol className="unlock-ladder">
       {tiers.map((t) => {
-        const st = tierState(t, d)
+        const st = anyLocked ? tierState(t, d) : { label: 'Open to everyone', on: true }
         const isNext = d?.next?.tier === t.tier
         return (
           <li key={t.tier} className={`card unlock-tier ${st.on ? 'on' : ''} ${isNext ? 'next' : ''}`}>
@@ -42,7 +44,7 @@ function Ladder({ tiers, d }) {
               {t.unlocks.map((u) => (
                 <li key={u.id}>
                   <Icon name={UNLOCK_ICON[u.id] || 'star'} size={16} />
-                  <span><b>{u.name}</b><em>{u.blurb}</em></span>
+                  <span><b>{u.name}</b><em>{u.blurb}</em>{anyLocked && u.open && <em className="unlock-open">Open to everyone for now</em>}</span>
                 </li>
               ))}
             </ul>
@@ -113,8 +115,9 @@ export default function Invite() {
   const navigate = useNavigate()
   const { data: d } = useUnlocks()
   const [table, setTable] = useState(null)
-  useEffect(() => { if (!user) api.unlockTiers().then((r) => setTable(r.tiers)).catch(() => {}) }, [user?.id])
-  const tiers = d?.tiers || table
+  useEffect(() => { if (!user) api.unlockTiers().then(setTable).catch(() => {}) }, [user?.id])
+  const tiers = d?.tiers || table?.tiers
+  const anyLocked = d ? d.anyLocked : !!table?.anyLocked
 
   return (
     <div className="page unlock-page">
@@ -124,6 +127,12 @@ export default function Invite() {
         <p className="meta-dim">Bring friends to VOIDAJ to unlock extras. Posting, chat, jobs, events and joining communities are always open to everyone.</p>
       </header>
 
+      {(d || table) && !anyLocked && (
+        <div className="unlock-note" role="note">
+          <Icon name="check" size={15} />
+          <span><b>Everything is open to everyone right now</b> while VOIDAJ is new. Your active friends still count, so you keep your place on the ladder, and Community Pillars still get the gold ring.</span>
+        </div>
+      )}
       {loading && <p className="meta-dim">Loading…</p>}
       {!loading && !user && (
         <div className="card feed-empty">
@@ -143,7 +152,7 @@ export default function Invite() {
       {tiers && (
         <section className="bd-section">
           <h2 className="unlock-h">What you unlock</h2>
-          <Ladder tiers={tiers} d={d} />
+          <Ladder tiers={tiers} d={d} anyLocked={anyLocked} />
         </section>
       )}
 

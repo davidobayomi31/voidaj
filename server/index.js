@@ -873,7 +873,7 @@ adminSafetyRoutes(app, { q, requireAuth, requireAdmin, err, audit, eraseAccount,
 // The Founder Dashboard's numbers, money, exports and access (Dec 3).
 founderRoutes(app, { q, requireAuth, requireAdmin, err, publicUser })
 // Referral unlocks: the tiers, where you stand, and the custom title.
-unlockRoutes(app, { requireAuth, err, publicUser })
+unlockRoutes(app, { requireAuth, requireAdmin, err, publicUser, audit })
 
 // Growth and usage numbers for the Admin → Analytics tab.
 app.get('/api/admin/analytics', requireAuth, requireAdmin, async (_req, res) => {

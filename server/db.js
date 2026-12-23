@@ -762,6 +762,15 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS unlock_tier INTEGER DEFAULT 0;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_title TEXT DEFAULT '';
 -- Neighbour's disappearing messages: when a direct message is deleted.
 ALTER TABLE dm_messages ADD COLUMN IF NOT EXISTS expires_at BIGINT;
+-- Which referral unlocks are actually locked (David, Dec 23: "we're just
+-- new", so they start open). One row per unlock; no row means open to
+-- everyone. Admins switch them in Dashboard Settings -> Referral unlocks.
+CREATE TABLE IF NOT EXISTS unlock_settings (
+  id TEXT PRIMARY KEY,
+  locked INTEGER DEFAULT 0,
+  updated_by TEXT,
+  updated_at BIGINT
+);
 
 -- Nov 12 plan (PLAN-NOTES-AND-GLOBAL.md). Security: attempt limits, email
 -- confirmation codes, blocking. Accounts that existed before email codes

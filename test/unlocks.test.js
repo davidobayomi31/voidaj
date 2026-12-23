@@ -1,16 +1,20 @@
 // Referral unlocks (David, Dec 23; server/unlocks.js): extras that open at
 // 5, 15, 30 and 50 active friends, or at the matching citizen level.
-// Every other test file runs with REFERRAL_LOCKS=off; this one turns the
-// locks on.
+// Every other test file runs with REFERRAL_LOCKS=off; this one turns that
+// off and switches every lock on, as an admin would (they start off).
 import crypto from 'crypto'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { app, request, signUp } from './helpers.js'
 import q from '../server/db.js'
-import { tierFor, UNLOCK_TIERS, UNLOCK_IDS, lockedMessage } from '../server/unlocks.js'
+import { tierFor, UNLOCK_TIERS, UNLOCK_IDS, LOCKABLE_IDS, lockedMessage } from '../server/unlocks.js'
 
 const DAY = 24 * 60 * 60 * 1000
 let before
 let communityId
+let admin
+
+const allLocks = (on) => Object.fromEntries(LOCKABLE_IDS.map((id) => [id, on]))
+const setLocks = (locks) => admin.agent.put('/api/admin/unlocks').send({ locks })
 
 beforeAll(async () => {
   before = process.env.REFERRAL_LOCKS
@@ -19,8 +23,14 @@ beforeAll(async () => {
   const { agent } = await signUp('Community Maker')
   communityId = (await agent.post('/api/communities').send({ name: `Friends ${crypto.randomUUID().slice(0, 6)}` })).body.community.id
   process.env.REFERRAL_LOCKS = 'on'
+  admin = await signUp('Switch Admin')
+  await q.run('UPDATE users SET is_admin = 1 WHERE id = ?', admin.user.id)
+  await setLocks(allLocks(true)).expect(200)
 })
-afterAll(() => { process.env.REFERRAL_LOCKS = before })
+afterAll(async () => {
+  await q.run('DELETE FROM unlock_settings')
+  process.env.REFERRAL_LOCKS = before
+})
 afterEach(() => { delete process.env.REQUIRE_EMAIL_CONFIRM })
 
 // Friends straight into the database, so a test can have 50 of them.
@@ -70,6 +80,65 @@ describe('the tiers', () => {
     const m = lockedMessage('start-community')
     expect(m.locked).toMatchObject({ tier: 3, tierName: 'Local Voice', friends: 30 })
     expect(m.error).toMatch(/30 active friends/)
+  })
+})
+
+describe('the admin switch', () => {
+  afterAll(async () => { await setLocks(allLocks(true)) })
+
+  it('starts with every lock off, so everything is open to everyone', async () => {
+    const saved = await q.all('SELECT * FROM unlock_settings')
+    await q.run('DELETE FROM unlock_settings')
+    try {
+      const { agent } = await signUp('Day One Member')
+      const u = await unlocks(agent)
+      expect(u.anyLocked).toBe(false)
+      expect(u.tier).toBe(0)
+      expect(u.unlocked).toEqual(LOCKABLE_IDS) // everything but the rewards
+      expect(u.tiers[2].unlocks.find((x) => x.id === 'start-community').open).toBe(true)
+      expect((await agent.post('/api/communities').send({ name: 'Day One Club' })).status).toBe(200)
+      expect((await agent.put('/api/me/custom-title').send({ title: 'Early bird' })).status).toBe(200)
+      expect((await request(app).get('/api/unlocks')).body.anyLocked).toBe(false)
+      // The gold ring is a reward, not a lock: still Community Pillars only.
+      expect((await agent.get('/api/auth/me')).body.user.ring).toBeUndefined()
+      const sw = (await admin.agent.get('/api/admin/unlocks')).body
+      expect(sw.switches.map((x) => x.id)).toEqual(LOCKABLE_IDS)
+      expect(sw.switches.every((x) => x.locked === false)).toBe(true)
+    } finally {
+      for (const r of saved) await q.run('INSERT INTO unlock_settings (id, locked, updated_by, updated_at) VALUES (?, ?, ?, ?)', r.id, r.locked, r.updated_by, r.updated_at)
+    }
+  })
+
+  it('switches one lock at a time', async () => {
+    const { agent } = await signUp('Partly Locked')
+    await setLocks({ ...allLocks(false), 'start-community': true }).expect(200)
+    const u = await unlocks(agent)
+    expect(u.anyLocked).toBe(true)
+    expect(u.unlocked).not.toContain('start-community')
+    expect(u.unlocked).toContain('live-first')
+    expect((await agent.post('/api/communities').send({ name: 'Still Locked Club' })).status).toBe(403)
+    await agent.post(`/api/communities/${communityId}/join`).expect(200)
+    const live = await agent.post(`/api/communities/${communityId}/live/start`).send({ title: 'Open mic' })
+    expect(live.status).toBe(200)
+    await agent.post(`/api/live/${live.body.stream.id}/stop`).expect(200)
+  })
+
+  it('switches them all back off at once', async () => {
+    const { agent } = await signUp('All Open')
+    const res = await setLocks(allLocks(false))
+    expect(res.status).toBe(200)
+    expect(res.body.switches.every((x) => !x.locked)).toBe(true)
+    expect((await agent.post('/api/communities').send({ name: 'Open Again Club' })).status).toBe(200)
+  })
+
+  it('is for admins only, and records who switched what', async () => {
+    const { agent } = await signUp('Not An Admin')
+    expect((await agent.get('/api/admin/unlocks')).status).toBe(403)
+    expect((await agent.put('/api/admin/unlocks').send({ locks: { 'start-community': false } })).status).toBe(403)
+    expect((await setLocks({ 'gold-ring': true })).status).toBe(400) // a reward has no switch
+    await setLocks({ 'live-first': true }).expect(200)
+    const row = await q.get("SELECT * FROM admin_audit WHERE action = 'unlocks.switched' AND user_id = ? ORDER BY at DESC LIMIT 1", admin.user.id)
+    expect(row.detail).toBe('live-first locked')
   })
 })
 

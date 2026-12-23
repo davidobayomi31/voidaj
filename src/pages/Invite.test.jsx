@@ -14,7 +14,8 @@ const { TIERS } = vi.hoisted(() => ({ TIERS: [
 ] }))
 
 vi.mock('../state.jsx', () => ({ useApp: () => ({ user: null, loading: false }) }))
-vi.mock('../api.js', () => ({ unlockTiers: () => Promise.resolve({ tiers: TIERS }), myUnlocks: () => Promise.resolve(null) }))
+const { table } = vi.hoisted(() => ({ table: { anyLocked: true } }))
+vi.mock('../api.js', () => ({ unlockTiers: () => Promise.resolve({ tiers: TIERS, anyLocked: table.anyLocked }), myUnlocks: () => Promise.resolve(null) }))
 
 describe('Invite & Unlock', () => {
   it('shows every tier and what it unlocks, signed out too', async () => {
@@ -23,6 +24,15 @@ describe('Invite & Unlock', () => {
     for (const t of TIERS) expect(screen.getByText(t.name)).toBeInTheDocument()
     expect(screen.getByText(/30 active friends, or reach Local Voice/)).toBeInTheDocument()
     expect(screen.getByText('Sign up to get your invite link')).toBeInTheDocument()
+  })
+
+  it('shows no locks while an admin has them all switched off', async () => {
+    table.anyLocked = false
+    try {
+      render(<MemoryRouter><Invite /></MemoryRouter>)
+      expect(await screen.findByText('Everything is open to everyone right now')).toBeInTheDocument()
+      expect(screen.getAllByText('Open to everyone')).toHaveLength(4)
+    } finally { table.anyLocked = true }
   })
 
   it('labels each tier as unlocked or how many to go', () => {

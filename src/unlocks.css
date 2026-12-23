@@ -31,6 +31,7 @@
 .unlock-list li svg { flex: none; margin-top: 2px; color: var(--brand); }
 .unlock-list li span { display: flex; flex-direction: column; }
 .unlock-list li em { font-style: normal; color: var(--text-dim); font-size: 13px; }
+.unlock-list li em.unlock-open { color: #22C55E; font-weight: 600; }
 
 .unlock-title-form { display: flex; gap: 8px; }
 .unlock-title-form input { flex: 1; min-width: 0; }
