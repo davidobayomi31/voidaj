@@ -56,15 +56,19 @@ function CommentNode({ comment, depth, onReplied, onRefresh }) {
   const [replying, setReplying] = useState(false)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  // Errors here (posting too fast, a blocked word, "You just said that",
+  // the post was deleted, no connection) used to be swallowed: the button
+  // came back on and nothing said why the reply didn't appear.
+  const [sendError, setSendError] = useState('')
 
   const submit = async (e) => {
     e.preventDefault()
     if (!text.trim() || busy) return
-    setBusy(true)
+    setBusy(true); setSendError('')
     try {
       const res = await api.addComment(comment.postId, { body: text, parentId: comment.id })
       setText(''); setReplying(false); onReplied(res)
-    } catch { /* ignore */ }
+    } catch (err) { setSendError(err.message || 'Your reply didn’t go through. Try again.') }
     setBusy(false)
   }
 
@@ -92,7 +96,7 @@ function CommentNode({ comment, depth, onReplied, onRefresh }) {
                 </button>
                 <ReportButton targetType="comment" targetId={comment.id} />
                 {user && comment.author?.id === user.id && (
-                  <button className="link-btn" onClick={() => { if (window.confirm('Delete this take?')) api.deleteComment(comment.id).then(() => onRefresh?.()).catch(() => {}) }}>
+                  <button className="link-btn" onClick={() => { if (window.confirm('Delete this take?')) api.deleteComment(comment.id).then(() => onRefresh?.()).catch((err) => setSendError(err.message || 'Couldn’t delete that. Try again.')) }}>
                     <Icon name="trash" size={13} /> Delete
                   </button>
                 )}
@@ -103,6 +107,7 @@ function CommentNode({ comment, depth, onReplied, onRefresh }) {
                   <button className="btn primary small" disabled={!text.trim() || busy}>Reply</button>
                 </form>
               )}
+              {sendError && <p className="auth-error" role="alert">{sendError}</p>}
             </>
           )}
           {comment.replies?.length > 0 && (
@@ -139,6 +144,7 @@ export default function Thread() {
   const [error, setError] = useState(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  const [sendError, setSendError] = useState('')
 
   useEffect(() => {
     setData(null); setError(null)
@@ -156,9 +162,9 @@ export default function Thread() {
   const addTopComment = async (e) => {
     e.preventDefault()
     if (!text.trim() || busy) return
-    setBusy(true)
+    setBusy(true); setSendError('')
     try { const res = await api.addComment(post.id, { body: text }); setText(''); setData(res) }
-    catch { /* ignore */ }
+    catch (err) { setSendError(err.message || 'Your take didn’t go through. Try again.') }
     setBusy(false)
   }
 
@@ -212,6 +218,7 @@ export default function Thread() {
           <form className="card composer thread-composer" onSubmit={addTopComment}>
             <TakeBox value={text} onChange={(e) => setText(e.target.value)} placeholder="Share your take…" aria-label="Share your take" />
             <button className="btn primary small" disabled={!text.trim() || busy}>Post take</button>
+            {sendError && <p className="auth-error" role="alert">{sendError}</p>}
           </form>
         ) : (
           <div className="card sign-in-nudge">

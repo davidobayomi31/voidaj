@@ -3,13 +3,31 @@
 // /api/* to http://localhost:8787 in dev (see vite.config.js).
 import { prepareMedia } from './upload.js'
 
+// What the person sees when the server answers with something that isn't one
+// of our JSON errors: no connection at all, or an error page from Vercel
+// (too big, timed out, overloaded). These used to show as the browser's own
+// "Failed to fetch" / "Load failed", or a bare "Something went wrong."
+export function plainHttpError(status) {
+  if (status === 413) return 'That’s too big to send. Try a smaller photo or a shorter video.'
+  if (status === 504 || status === 408) return 'The server took too long to answer. Check whether it went through before trying again.'
+  if (status === 429) return 'You’re going a bit fast. Wait a moment and try again.'
+  if (status >= 500) return 'VOIDAJ is having trouble right now. Try again in a minute.'
+  return 'Something went wrong.'
+}
+export const OFFLINE_MESSAGE = 'You seem to be offline. Check your connection and try again.'
+
 async function req(path, opts = {}) {
-  const res = await fetch('/api' + path, {
-    method: opts.method || 'GET',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'same-origin',
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  })
+  let res
+  try {
+    res = await fetch('/api' + path, {
+      method: opts.method || 'GET',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    })
+  } catch {
+    throw Object.assign(new Error(OFFLINE_MESSAGE), { code: 'offline', status: 0 })
+  }
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
     // The admin code ran out: the dashboard asks for a new one.
@@ -18,7 +36,7 @@ async function req(path, opts = {}) {
     // week away, or signed out from another device): the app checks again
     // and shows the signed-out screens (src/state.jsx).
     if (data.code === 'signed_out' && typeof window !== 'undefined') window.dispatchEvent(new Event('voidaj:signed-out'))
-    throw Object.assign(new Error(data.error || 'Something went wrong.'), { code: data.code, status: res.status })
+    throw Object.assign(new Error(data.error || plainHttpError(res.status)), { code: data.code, status: res.status })
   }
   return data
 }

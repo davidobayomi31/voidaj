@@ -92,9 +92,17 @@ async function prepareGif(file) {
   return blobItem('image', file, { width: img?.width || undefined, height: img?.height || undefined })
 }
 
-// A video from the gallery: up to 60 seconds and 50MB.
+// What the server takes: 50MB with cloud storage, 25MB without. The picker
+// used to allow 50MB everywhere, so a 30MB video failed only at Post.
+let serverVideoMax = null
+const videoMaxBytes = () => serverVideoMax || (serverVideoMax = fetch('/api/media/limits', { credentials: 'same-origin' })
+  .then((r) => (r.ok ? r.json() : {})).then((d) => d.videoMaxBytes || VIDEO_MAX_MB * 1024 * 1024)
+  .catch(() => { serverVideoMax = null; return VIDEO_MAX_MB * 1024 * 1024 }))
+
+// A video from the gallery: up to 60 seconds and 50MB (25MB without cloud storage).
 async function prepareVideo(file) {
-  if (file.size > VIDEO_MAX_MB * 1024 * 1024) throw new Error(`Videos can be up to ${VIDEO_MAX_MB}MB.`)
+  const max = await videoMaxBytes()
+  if (file.size > max) throw new Error(`Videos can be up to ${Math.round(max / 1024 / 1024)}MB. Trim it or pick a shorter one.`)
   const item = blobItem('video', file)
   const meta = await new Promise((resolve) => {
     const v = document.createElement('video')
@@ -558,10 +566,13 @@ function VoiceRecorder({ onAdd, onClose }) {
 }
 
 // The buttons a composer gets: photos/videos from the gallery, camera, voice.
-export function MediaButtons({ media, setMedia, className = '', max = MEDIA_MAX, allowVideo = true, allowVoice = true }) {
+export function MediaButtons({ media, setMedia, className = '', max = MEDIA_MAX, allowVideo = true, allowVoice = true, onBusy }) {
   const fileRef = useRef(null)
   const [open, setOpen] = useState(null) // camera | voice
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusyState] = useState(false)
+  // The composer hears about it too, so Post waits until photos are ready
+  // (pressing it while "Preparing…" posted without them).
+  const setBusy = (b) => { setBusyState(b); onBusy?.(b) }
   const [error, setError] = useState('')
   const room = max - media.length
   const hasVideo = media.some((m) => m.kind === 'video')
@@ -588,7 +599,8 @@ export function MediaButtons({ media, setMedia, className = '', max = MEDIA_MAX,
           if (!allowVideo) throw new Error('Videos can’t be added here.')
           if (videoTaken) throw new Error('One video per post.')
           add(await prepareVideo(f)); videoTaken = true
-        } else if (f.type === 'image/gif') add(await prepareGif(f))
+        } else if (/^video\//.test(f.type)) throw new Error('Videos must be MP4, MOV or WebM.')
+        else if (f.type === 'image/gif') add(await prepareGif(f))
         else add(await compressPhoto(f))
       } catch (err) { setError(err.message) }
     }

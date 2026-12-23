@@ -85,6 +85,7 @@ export default function Onboarding() {
   const [i, setI] = useState(0)
   const [done, setDone] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [saveError, setSaveError] = useState('')
   const [a, setA] = useState({
     intents: [], type: 'individual', gender: '', country: '', city: '', area: '', privacy: 'city-only',
     interests: [], said: '', part: [], skills: [], messages: 'everyone', username: '',
@@ -117,13 +118,17 @@ export default function Onboarding() {
   // Free text adds to the tapped interests.
   const tags = useMemo(() => [...new Set([...a.interests, ...extractTags(a.said)])], [a.interests, a.said])
 
+  // A failed save used to be ignored: the reveal showed, "Enter VOIDAJ" went
+  // to Home, and Home (seeing onboarding not done) sent them straight back
+  // here to start over. Now a failed save says so and stays on this step;
+  // if only the new username was the problem (taken a moment ago), it saves
+  // the rest with the username made at sign-up.
   const finishSteps = async () => {
-    setBusy(true)
-    try {
-      await saveProfile({
+    setBusy(true); setSaveError('')
+    const save = (withHandle) => saveProfile({
         city: a.city.trim(), country: a.country, area: a.area.trim(), privacy: a.privacy, profileType: a.type,
         ...(a.gender ? { gender: a.gender, genderPublic: false } : {}),
-        ...(a.username.trim() && uname.ok === true && a.username.trim().toLowerCase() !== current.toLowerCase() ? { handle: a.username.trim().toLowerCase() } : {}),
+        ...(withHandle && a.username.trim() && uname.ok === true && a.username.trim().toLowerCase() !== current.toLowerCase() ? { handle: a.username.trim().toLowerCase() } : {}),
         interests: tags,
         goals: INTENTS.filter((x) => a.intents.includes(x.id)).map((x) => x.label),
         ...(a.part.includes('offer') ? { jobSkills: a.skills } : {}),
@@ -131,9 +136,13 @@ export default function Onboarding() {
         ...(a.said.trim() && !profile?.bio ? { bio: a.said.trim().slice(0, 200) } : {}),
         onboarded: true,
       })
-    } catch { /* the reveal still shows; settings can be fixed later */ }
+    try {
+      try { await save(true) } catch (e) { if (e.status && e.status < 500 && e.code !== 'offline') await save(false); else throw e }
+      setDone(true)
+    } catch (e) {
+      setSaveError(e.message || 'We couldn’t save that. Try again.')
+    }
     setBusy(false)
-    setDone(true)
   }
   const next = () => (i < STEPS.length - 1 ? setI(i + 1) : finishSteps())
   const skip = () => {
@@ -279,6 +288,7 @@ export default function Onboarding() {
               </>
             )}
 
+            {saveError && <p className="auth-error" role="alert">{saveError}</p>}
             <div className="ob-nav">
               {i > 0 ? <button type="button" className="btn ghost" onClick={() => setI(i - 1)}><Icon name="back" size={15} /> Back</button> : <span />}
               <span className="ob-nav-right">

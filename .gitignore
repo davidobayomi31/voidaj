@@ -17,3 +17,6 @@ coverage/
 
 # Ad studio: ElevenLabs clips are kept per ad in ads/voice/<ad>/; the cache is local
 ads/voice/_cache/
+# Browser tests (npm run test:e2e)
+playwright-report/
+test-results/

@@ -1,0 +1,67 @@
+# The same browser tests' safe subset (tagged @live in e2e/) against each
+# Vercel preview, once Vercel says the preview is ready. "Safe" means they
+# make no accounts and no posts, because a preview may use the live
+# database. The signed-in check uses an existing test account:
+#   Settings → Secrets and variables → Actions → Secrets:
+#     VOIDAJ_SMOKE_EMAIL, VOIDAJ_SMOKE_PASSWORD  (same ones smoke.yml uses)
+# If previews sit behind Vercel's login (Vercel → Settings → Deployment
+# Protection), also add VERCEL_AUTOMATION_BYPASS_SECRET, made under
+# "Protection Bypass for Automation". Without it this job says so and stops
+# without failing.
+name: Preview browser checks
+
+on:
+  deployment_status:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    name: Preview browser checks
+    if: github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Preview'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      E2E_BASE_URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+      E2E_EMAIL: ${{ secrets.VOIDAJ_SMOKE_EMAIL }}
+      E2E_PASSWORD: ${{ secrets.VOIDAJ_SMOKE_PASSWORD }}
+      VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+      CI: 'true'
+    steps:
+      - name: Can the tests reach the preview?
+        id: reach
+        run: |
+          echo "Preview: $E2E_BASE_URL"
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 \
+            ${VERCEL_AUTOMATION_BYPASS_SECRET:+-H "x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET"} \
+            "$E2E_BASE_URL/api/health")
+          echo "GET /api/health → $code"
+          if [ "$code" = "401" ] || [ "$code" = "403" ]; then
+            echo "::notice::This preview is behind Vercel's login. Add VERCEL_AUTOMATION_BYPASS_SECRET to run browser checks on previews."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.reach.outputs.ok == 'true'
+        with:
+          ref: ${{ github.event.deployment.sha }}
+      - uses: actions/setup-node@v4
+        if: steps.reach.outputs.ok == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.reach.outputs.ok == 'true'
+        run: npm ci
+      - if: steps.reach.outputs.ok == 'true'
+        run: npx playwright install --with-deps chromium webkit
+      - name: Run the @live browser tests against the preview
+        if: steps.reach.outputs.ok == 'true'
+        run: npx playwright test
+      - if: ${{ !cancelled() && steps.reach.outputs.ok == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-preview
+          path: playwright-report/
+          retention-days: 14
