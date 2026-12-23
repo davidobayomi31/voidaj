@@ -633,6 +633,7 @@ export default function Profile() {
         <div className="pf2-id">
           <h1>{user.name}{hasBlueCheck(user) && <BlueCheck size={22} />} {isMe && <span className="you-badge">You</span>}</h1>
           <div className="pf-handle">{picked ? `@${picked.handle}` : user.handle}</div>
+          {user.customTitle && !picked && <span className="custom-title-chip" title="Custom title, a referral unlock"><Icon name="star" size={12} /> {user.customTitle}</span>}
           {(picked?.headline || user.title) && <p className="pf-headline">{picked ? picked.headline || user.title : user.title}</p>}
           {user.bio && !picked && <p className="pf2-bio">{user.bio}</p>}
           <div className="pf-meta">
@@ -716,6 +717,7 @@ export default function Profile() {
           <div className="pf-quick">
             <Link to="/saved"><Icon name="bookmark" size={17} /> My Stash</Link>
             <Link to="/badges"><Icon name="award" size={17} /> My Badges</Link>
+            <Link to="/invite"><Icon name="user-plus" size={17} /> Invite &amp; unlock</Link>
             <Link to="/id"><Icon name="badge-check" size={17} /> VOIDAJ ID</Link>
           </div>
         )}

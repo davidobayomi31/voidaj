@@ -36,6 +36,7 @@ const EventDetail = lazy(() => import('./pages/EventDetail.jsx'))
 const EventManage = lazy(() => import('./pages/EventManage.jsx'))
 const Tag = lazy(() => import('./pages/Tag.jsx'))
 const Badges = lazy(() => import('./pages/Badges.jsx'))
+const Invite = lazy(() => import('./pages/Invite.jsx'))
 const Business = lazy(() => import('./pages/Business.jsx'))
 const Businesses = lazy(() => import('./pages/Businesses.jsx'))
 const BusinessNew = lazy(() => import('./pages/BusinessNew.jsx'))
@@ -598,6 +599,8 @@ export default function App() {
               <Route path="/event/:id/manage" element={<EventManage />} />
               <Route path="/tag/:tag" element={<Tag />} />
               <Route path="/badges" element={<Badges />} />
+              <Route path="/invite" element={<Invite />} />
+              <Route path="/unlocks" element={<Navigate to="/invite" replace />} />
               <Route path="/businesses" element={<Businesses />} />
               <Route path="/business/new" element={<BusinessNew />} />
               <Route path="/business/:id/edit" element={<BusinessNew />} />

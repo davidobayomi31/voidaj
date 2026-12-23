@@ -16,6 +16,7 @@ import './nov12.css'
 import './plan-nov12.css'
 // Photos and videos: one file, imported last so nothing overrides it.
 import './media.css'
+import './unlocks.css'
 
 // Counts visits for the Vercel dashboard (no cookies, nobody identified). See the Privacy page.
 inject()
