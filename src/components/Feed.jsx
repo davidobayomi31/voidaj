@@ -112,6 +112,7 @@ export function FeedComposer({ onPosted, onCancel, start = false, defaultAudienc
   const [body, setBody] = useState('')
   const [media, setMedia] = useState([])
   const [busy, setBusy] = useState(false)
+  const [preparing, setPreparing] = useState(false)
   const [error, setError] = useState('')
   const city = profile.city || 'your city'
   const mine = profile.communities.map(findCommunity).filter(Boolean)
@@ -119,7 +120,7 @@ export function FeedComposer({ onPosted, onCancel, start = false, defaultAudienc
   const canPost = audience === 'community' ? title.trim() && communityId : (body.trim() || title.trim() || media.length)
   const submit = async (e) => {
     e.preventDefault()
-    if (!canPost || busy) return
+    if (!canPost || busy || preparing) return
     setBusy(true); setError('')
     try {
       const post = await api.createPost({ audience, communityId: audience === 'community' ? communityId : undefined, title, body, media })
@@ -184,12 +185,12 @@ export function FeedComposer({ onPosted, onCancel, start = false, defaultAudienc
       </div>
       <MediaTray media={media} setMedia={setMedia} large />
       {audience !== 'community' && <p className="meta-dim fc-lifespan"><Icon name="clock" size={12} /> Active for 90 days, then it moves to your archive, where you can bring it back.</p>}
-      {error && <p className="auth-error">{error}</p>}
+      {error && <p className="auth-error" role="alert">{error}</p>}
       <div className="composer-foot">
-        <MediaButtons media={media} setMedia={setMedia} />
+        <MediaButtons media={media} setMedia={setMedia} onBusy={setPreparing} />
         <span className="fc-spacer" />
         <button type="button" className="btn ghost small" onClick={() => (onCancel ? onCancel() : setOpen(false))}>Cancel</button>
-        <button className="btn primary small" disabled={!canPost || busy}>{busy ? 'Posting…' : 'Post'}</button>
+        <button className="btn primary small" disabled={!canPost || busy || preparing}>{busy ? 'Posting…' : 'Post'}</button>
       </div>
     </form>
   )

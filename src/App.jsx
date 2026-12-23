@@ -287,6 +287,9 @@ function ProfileMenu({ inSide = false, inBar = false }) {
     { to: '/services?view=mine', icon: 'hand-coins', label: 'My Services', short: 'Services' },
     { to: '/notifications', icon: 'bell', label: 'Notifications', short: 'Alerts', badge: attention },
   ]
+  // Sign out closes the menu before asking: on a phone the account sheet
+  // stayed open on top of the "Sign out of VOIDAJ?" box, so its Sign out
+  // button couldn't be tapped (found by e2e/account.spec.js, Dec 23).
   const extra = [
     user.moderatorOf?.length > 0 && <Link key="mod" role="menuitem" to="/mod"><Icon name="shield" size={16} /> Moderation</Link>,
     user.isAdmin && <Link key="admin" role="menuitem" to="/admin"><Icon name="lock" size={16} /> Admin</Link>,
@@ -294,7 +297,7 @@ function ProfileMenu({ inSide = false, inBar = false }) {
     <Link key="guide" role="menuitem" to="/guide" onClick={() => setOpen(false)}><Icon name="search" size={16} /> Where do I find…?</Link>,
     <button key="tour" type="button" role="menuitem" onClick={() => { setOpen(false); startTour() }}><Icon name="compass" size={16} /> Take the tour</button>,
     <Link key="settings" role="menuitem" to="/settings"><Icon name="settings" size={16} /> Settings</Link>,
-    <button key="out" type="button" role="menuitem" className="danger" onClick={async () => { if (await askConfirm({ title: 'Sign out of VOIDAJ?', body: 'You’ll need your password or a sign-in code to come back.', confirm: 'Sign out', danger: true })) { setOpen(false); logout() } }}><Icon name="log-out" size={16} /> Sign out</button>,
+    <button key="out" type="button" role="menuitem" className="danger" onClick={async () => { setOpen(false); if (await askConfirm({ title: 'Sign out of VOIDAJ?', body: 'You’ll need your password or a sign-in code to come back.', confirm: 'Sign out', danger: true })) logout() }}><Icon name="log-out" size={16} /> Sign out</button>,
   ].filter(Boolean)
   const count = (n) => n > 0 && <b className="bar-badge menu-badge">{n > 9 ? '9+' : n}</b>
 

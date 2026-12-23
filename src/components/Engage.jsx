@@ -14,6 +14,7 @@ import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
 import { Avatar } from './bits.jsx'
+import { toast } from './Toast.jsx'
 import { findCommunity } from '../communities.js'
 import { useFavorites, stashOf, stash, removeFavorite, STASH_COLLECTIONS } from '../favorites.js'
 
@@ -46,6 +47,7 @@ function SparkButton({ post, onChange }) {
   const [picker, setPicker] = useState(false)
   const [pop, setPop] = useState(false)
   const hold = useRef(null)
+  const sendNo = useRef(0)
   const wrap = useRef(null)
   useEffect(() => { if (post.sparks) setState(post.sparks) }, [post.sparks])
   useEffect(() => {
@@ -59,6 +61,10 @@ function SparkButton({ post, onChange }) {
     if (!user) return navigate('/auth')
     setPicker(false)
     const next = state.mine === kind ? null : kind
+    // Undo the optimistic count if the server says no or can't be reached,
+    // and ignore an answer to an older tap that lands after a newer one.
+    const before = state
+    const n = ++sendNo.current
     setState((s) => {
       const byKind = { ...s.byKind }
       if (s.mine) byKind[s.mine] = Math.max(0, (byKind[s.mine] || 1) - 1)
@@ -66,7 +72,12 @@ function SparkButton({ post, onChange }) {
       return { total: s.total + (next ? 1 : 0) - (s.mine ? 1 : 0), byKind, mine: next }
     })
     if (next) { setPop(true); setTimeout(() => setPop(false), 400) }
-    try { const p = await api.spark(post.id, next); setState(p.sparks); onChange?.(p) } catch { /* keep the optimistic count */ }
+    try {
+      const p = await api.spark(post.id, next)
+      if (n === sendNo.current) { setState(p.sparks); onChange?.(p) }
+    } catch (e) {
+      if (n === sendNo.current) { setState(before); toast(e.message || 'That didn’t go through. Try again.', 'x') }
+    }
   }
   const down = () => { hold.current = setTimeout(() => { hold.current = 'held'; setPicker(true) }, 420) }
   const up = () => {

@@ -18,6 +18,10 @@ export const limitsOn = () => process.env.RATE_LIMITS !== 'off'
 
 export const LIMITS = {
   login: { max: 10, windowMs: 15 * 60 * 1000 },
+  // Per network address. Many people share one address on mobile networks
+  // and campus Wi-Fi, so 10 wrong tries from anyone there used to lock out
+  // everyone there, right password or not. One account still gets 10.
+  loginIp: { max: 40, windowMs: 15 * 60 * 1000 },
   register: { max: 5, windowMs: 60 * 60 * 1000 },
   emailCode: { max: 5, windowMs: 60 * 60 * 1000 },
   write: { max: 20, windowMs: 60 * 1000 },
@@ -52,7 +56,7 @@ const WAIT = 'Too many tries. Please wait a few minutes and try again.'
 // accounts from one place gets far. A successful sign-in clears its email.
 export async function loginBlocked(req, email) {
   const ip = ipOf(req)
-  return (await over(`login:ip:${ip}`, LIMITS.login)) || (await over(`login:email:${String(email).toLowerCase()}`, LIMITS.login))
+  return (await over(`login:ip:${ip}`, LIMITS.loginIp)) || (await over(`login:email:${String(email).toLowerCase()}`, LIMITS.login))
 }
 export async function loginFailed(req, email) {
   if (!limitsOn()) return
@@ -65,6 +69,11 @@ export const loginSucceeded = (email) => clear(`login:email:${String(email).toLo
 // "website" field is never shown to people, so only bots fill it in.
 export async function registerGuard(req, res) {
   if (String(req.body?.website || '').trim()) { err(res, 400, 'Something went wrong. Please try again.'); return false }
+  // Typing the emailed code isn't a new sign-up: it used to count as one, so
+  // the third person on the same Wi-Fi in an hour got "Too many new accounts
+  // from here" on the code step, after the email had already arrived. Wrong
+  // codes are limited by the pending sign-up's own 5 tries.
+  if (req.body?.code) return true
   const key = `register:ip:${ipOf(req)}`
   if (await over(key, LIMITS.register)) { err(res, 429, 'Too many new accounts from here. Please try again later.'); return false }
   if (limitsOn()) await record(key)
@@ -249,4 +258,7 @@ export async function checkSignupCode(email, code) {
   }
   return { ok: true, pending: row }
 }
+// A sign-up still waiting for its code, so sign-in can say "finish creating
+// your account" instead of "wrong email or password".
+export const pendingSignup = (email) => q.get('SELECT email FROM pending_signups WHERE email = ? AND code_expires > ?', String(email || '').trim().toLowerCase(), now() - 24 * 60 * 60 * 1000)
 export const clearSignup = (email) => q.run('DELETE FROM pending_signups WHERE email = ?', email)
