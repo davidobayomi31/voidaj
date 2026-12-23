@@ -18,6 +18,8 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './Icons.jsx'
 import '../camera.css'
+import { PHOTO_FILTERS, filterById, cssFilter, applyFilter } from '../photoFilters.js'
+import { useUnlocks, LockedNoteFor } from '../unlocks.jsx'
 
 export const MEDIA_MAX = 5
 const PHOTO_MAX_MB = 10
@@ -386,6 +388,11 @@ export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null 
   const [z, setZ] = useState(1)
   const [off, setOff] = useState({ x: 0, y: 0 })
   const [frame, setFrame] = useState({ w: 0, h: 0 })
+  // Filters: four for everyone, four more with Resident (a referral unlock).
+  const [filterId, setFilterId] = useState('none')
+  const [showLock, setShowLock] = useState(false)
+  const unlocks = useUnlocks()
+  const steps = filterById(filterId).steps
 
   useEffect(() => {
     const im = new Image()
@@ -440,6 +447,11 @@ export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null 
     ctx.rotate((rot * Math.PI) / 180)
     ctx.scale(s * r, s * r)
     ctx.drawImage(img, -iw / 2, -ih / 2)
+    if (steps.length) {
+      const px = ctx.getImageData(0, 0, outW, outH)
+      applyFilter(px.data, steps)
+      ctx.putImageData(px, 0, 0)
+    }
     onDone({ kind: 'image', type: 'image/jpeg', src: c.toDataURL('image/jpeg', 0.85), width: outW, height: outH })
   }
 
@@ -458,6 +470,7 @@ export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null 
               <img src={item.src} alt="" draggable={false} style={{
                 width: iw, height: ih,
                 transform: `translate(-50%, -50%) translate(${off.x}px, ${off.y}px) rotate(${rot}deg) scale(${s})`,
+                filter: cssFilter(steps),
               }} />
             )}
             <span className="vedit-grid" aria-hidden="true" />
@@ -465,6 +478,21 @@ export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null 
         </div>
       </div>
       <div className="vcam-bottom">
+        <div className="vedit-filters" role="radiogroup" aria-label="Filter">
+          {PHOTO_FILTERS.map((f) => {
+            const locked = f.unlock && !unlocks.has(f.unlock)
+            return (
+              <button key={f.id} type="button" role="radio" aria-checked={filterId === f.id}
+                className={`vedit-filter ${filterId === f.id ? 'on' : ''} ${locked ? 'locked' : ''}`}
+                aria-label={locked ? `${f.name}, locked` : f.name}
+                onClick={() => (locked ? setShowLock(true) : (setFilterId(f.id), setShowLock(false)))}>
+                <span className="thumb"><img src={item.src} alt="" draggable={false} style={{ filter: cssFilter(f.steps) }} />{locked && <Icon name="lock" size={16} />}</span>
+                {f.name}
+              </button>
+            )
+          })}
+        </div>
+        {showLock && <LockedNoteFor data={unlocks.data} id="photo-filters" compact />}
         {!fixedAspect && (
           <div className="vcam-modes">
             {ASPECTS.map((a) => <button key={a.id} type="button" className={aspectId === a.id ? 'on' : ''} onClick={() => { setAspectId(a.id); setOff({ x: 0, y: 0 }) }}>{a.label}</button>)}

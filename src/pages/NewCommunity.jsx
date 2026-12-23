@@ -1,5 +1,6 @@
 // Start a community. Whoever starts it owns it and moderates it; the
-// shared Charter is always one of its rules.
+// shared Charter is always one of its rules. Starting one is a referral
+// unlock (Local Voice, /invite); joining is open to everyone.
 import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useApp } from '../state.jsx'
@@ -9,6 +10,7 @@ import { CHARTER } from '../data/seed.js'
 import { Icon } from '../components/Icons.jsx'
 import { CoverPicker } from '../components/CoverPicker.jsx'
 import { CategorySelect } from '../components/Categories.jsx'
+import { useUnlocks, LockedNoteFor, nextStepText } from '../unlocks.jsx'
 
 const ICONS = ['community', 'users', 'briefcase', 'camera', 'code', 'store', 'leaf', 'book', 'megaphone', 'heart', 'globe', 'star', 'wrench', 'smile']
 const ACCENTS = ['#C0342A', '#1F5FA8', '#1B7F3B', '#6B3FA0', '#B45309', '#0F6E6E', '#8A5D0B', '#A8306A']
@@ -25,8 +27,28 @@ export default function NewCommunity() {
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
   const pick = (k, v) => setForm((f) => ({ ...f, [k]: v }))
 
+  const unlocks = useUnlocks()
+
   if (loading) return <div className="page"><p className="meta-dim" style={{ marginTop: 40 }}>Loading…</p></div>
   if (!user) return <Navigate to="/auth" replace />
+  if (unlocks.ready && !unlocks.has('start-community')) {
+    return (
+      <div className="page new-community">
+        <section className="new-community-head">
+          <h1>Start a community</h1>
+          <p className="section-sub">You can join any community now. Starting your own is something you unlock.</p>
+        </section>
+        <div className="card new-community-form">
+          <LockedNoteFor data={unlocks.data} id="start-community" />
+          <p className="meta-dim">You have {unlocks.data.friends} active {unlocks.data.friends === 1 ? 'friend' : 'friends'}: {nextStepText(unlocks.data)}.</p>
+          <div className="composer-foot">
+            <button type="button" className="btn ghost small" onClick={() => navigate('/communities')}>Find a community</button>
+            <button type="button" className="btn primary small" onClick={() => navigate('/invite')}><Icon name="user-plus" size={14} /> Invite friends</button>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   const submit = async (e) => {
     e.preventDefault()

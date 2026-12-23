@@ -54,6 +54,10 @@ export default defineConfig({
             // which the live site hides (server/samples.js). test/samples.test.js
             // switches them off for itself.
             SHOW_SAMPLES: 'on',
+            // Most tests start communities with brand-new accounts; the
+            // referral locks (server/unlocks.js) would stop them.
+            // test/unlocks.test.js switches them back on for itself.
+            REFERRAL_LOCKS: 'off',
             RESEND_API_KEY: '',
             // A real Paystack key in .env would switch payments on everywhere;
             // test/payments.test.js sets its own fake one.

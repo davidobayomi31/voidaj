@@ -18,7 +18,8 @@ async function req(path, opts = {}) {
     // week away, or signed out from another device): the app checks again
     // and shows the signed-out screens (src/state.jsx).
     if (data.code === 'signed_out' && typeof window !== 'undefined') window.dispatchEvent(new Event('voidaj:signed-out'))
-    throw Object.assign(new Error(data.error || 'Something went wrong.'), { code: data.code, status: res.status })
+    // `locked` says which referral unlock a refused request needs (server/unlocks.js).
+    throw Object.assign(new Error(data.error || 'Something went wrong.'), { code: data.code, status: res.status, locked: data.locked })
   }
   return data
 }
@@ -32,6 +33,14 @@ export const resendSignupCode = (email) => req('/auth/register/resend', { method
 // `age` is { over16: true } (the tick box) or an older date-of-birth string.
 export const setAge = (age, ref, country) => req('/me/age', { method: 'PUT', body: { ...(typeof age === 'string' ? { birthDate: age } : age), ref, country } }).then((d) => d.user)
 export const myReferrals = () => req('/me/referrals')
+// Referral unlocks (server/unlocks.js): the tiers, where you stand, and the
+// custom title Resident unlocks.
+export const unlockTiers = () => req('/unlocks')
+export const myUnlocks = () => req('/me/unlocks')
+export const setCustomTitle = (title) => req('/me/custom-title', { method: 'PUT', body: { title } })
+// Admin: which unlocks are locked. `locks` is { id: true (locked) | false (open) }.
+export const adminUnlocks = () => req('/admin/unlocks')
+export const setAdminUnlocks = (locks) => req('/admin/unlocks', { method: 'PUT', body: { locks } })
 export const login = (body) => req('/auth/login', { method: 'POST', body }).then((d) => d.user)
 // Forgot password: email a code, then set a new password with it (Dec 3).
 export const forgotPassword = (email) => req('/auth/forgot', { method: 'POST', body: { email } })
@@ -190,7 +199,8 @@ export const getVoice = (handle) => req(`/v/${encodeURIComponent(handle)}`)
 // Direct messages
 export const listConversations = () => req('/messages').then((d) => d.conversations)
 export const getThread = (userId) => req(`/messages/${userId}`)
-export const sendMessage = async (userId, body, media = [], context = null) => req(`/messages/${userId}`, { method: 'POST', body: { body, media: await prepareMedia(media, 'message'), context } }).then((d) => d.message)
+// `disappear` (a referral unlock) deletes the message a day after it's sent.
+export const sendMessage = async (userId, body, media = [], context = null, { disappear = false } = {}) => req(`/messages/${userId}`, { method: 'POST', body: { body, media: await prepareMedia(media, 'message'), context, ...(disappear ? { disappear: true } : {}) } }).then((d) => d.message)
 
 // Group chats
 export const listChats = () => req('/chats').then((d) => d.chats)

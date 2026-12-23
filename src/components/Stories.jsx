@@ -11,6 +11,7 @@ import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
 import { Avatar } from './bits.jsx'
 import { compressPhoto } from './Media.jsx'
+import { useUnlocks, LockedNoteFor } from '../unlocks.jsx'
 
 const BACKGROUNDS = [
   'linear-gradient(135deg, #3B82F6, #8B5CF6)',
@@ -18,6 +19,14 @@ const BACKGROUNDS = [
   'linear-gradient(135deg, #F97316, #EC4899)',
   'linear-gradient(135deg, #0B1F3B, #2563EB)',
   'linear-gradient(135deg, #7C3AED, #EC4899)',
+]
+// Status extras (Neighbour, a referral unlock): four more backgrounds and
+// a status that stays up for 48 hours.
+const EXTRA_BACKGROUNDS = [
+  'linear-gradient(135deg, #D4A017, #F97316)',
+  'linear-gradient(135deg, #111827, #6B7280)',
+  'linear-gradient(135deg, #14B8A6, #A3E635)',
+  'linear-gradient(135deg, #BE123C, #7C3AED)',
 ]
 const STEP_MS = 5000
 // Quick reactions on someone's status (Nuel, Nov 27).
@@ -246,6 +255,10 @@ function AddStatus({ onClose, onPosted }) {
   const [bg, setBg] = useState(BACKGROUNDS[0])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const unlocks = useUnlocks()
+  const extras = unlocks.has('status-extras')
+  const [keepFor, setKeepFor] = useState(24)
+  const [showLock, setShowLock] = useState(false)
 
   const pick = async (e) => {
     const f = e.target.files?.[0]
@@ -257,7 +270,7 @@ function AddStatus({ onClose, onPosted }) {
   const share = async () => {
     if (busy || (!image && !text.trim())) return
     setBusy(true); setError('')
-    try { await api.postStatus({ image, text, bg: image ? '' : bg }); onPosted() }
+    try { await api.postStatus({ image, text, bg: image ? '' : bg, ...(extras && keepFor === 48 ? { keepFor: 48 } : {}) }); onPosted() }
     catch (err) { setError(err.message) }
     setBusy(false)
   }
@@ -265,7 +278,7 @@ function AddStatus({ onClose, onPosted }) {
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="card modal-card status-composer" onClick={(e) => e.stopPropagation()}>
-        <div className="side-card-head"><Icon name="plus-circle" size={16} /> New status <span className="meta-dim">· disappears after 24 hours</span></div>
+        <div className="side-card-head"><Icon name="plus-circle" size={16} /> New status <span className="meta-dim">· disappears after {extras ? keepFor : 24} hours</span></div>
         <div className="status-preview" style={image ? undefined : { background: bg }}>
           {image && <img src={image} alt="" />}
           <textarea value={text} onChange={(e) => setText(e.target.value.slice(0, 240))} rows={image ? 2 : 4}
@@ -278,9 +291,25 @@ function AddStatus({ onClose, onPosted }) {
           {!image && (
             <span className="status-swatches" role="radiogroup" aria-label="Background">
               {BACKGROUNDS.map((b) => <button key={b} type="button" role="radio" aria-checked={bg === b} className={bg === b ? 'on' : ''} style={{ background: b }} onClick={() => setBg(b)} />)}
+              {EXTRA_BACKGROUNDS.map((b) => (
+                <button key={b} type="button" role="radio" aria-checked={bg === b} aria-label={extras ? 'Extra background' : 'Extra background, locked'}
+                  className={`${bg === b ? 'on' : ''} ${extras ? '' : 'locked'}`} style={{ background: b, opacity: extras ? 1 : 0.45 }}
+                  onClick={() => (extras ? setBg(b) : setShowLock(true))} />
+              ))}
             </span>
           )}
         </div>
+        <div className="status-tools">
+          <span className="seg small" role="radiogroup" aria-label="How long it stays up">
+            {[24, 48].map((h) => (
+              <button key={h} type="button" role="radio" aria-checked={(extras ? keepFor : 24) === h} className={(extras ? keepFor : 24) === h ? 'on' : ''}
+                onClick={() => (h === 24 || extras ? setKeepFor(h) : setShowLock(true))}>
+                {h === 48 && !extras && <Icon name="lock" size={11} />} {h} hours
+              </button>
+            ))}
+          </span>
+        </div>
+        {showLock && !extras && <LockedNoteFor data={unlocks.data} id="status-extras" compact />}
         {error && <p className="auth-error">{error}</p>}
         <div className="composer-foot">
           <button type="button" className="btn ghost small" onClick={onClose}>Cancel</button>
