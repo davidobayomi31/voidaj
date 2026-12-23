@@ -91,6 +91,7 @@ describe('auth', () => {
   it('blocks protected routes without a session and ignores a forged token', async () => {
     const anonymous = await request(app).post('/api/communities').send({ name: 'Nope' })
     expect(anonymous.status).toBe(401)
+    expect(anonymous.body.code).toBe('signed_out')
 
     const forged = await request(app).get('/api/auth/me').set('Cookie', 'is_token=eyJhbGciOiJIUzI1NiJ9.e30.forged')
     expect(forged.status).toBe(200)

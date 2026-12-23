@@ -31,6 +31,24 @@ describe('api client', () => {
     await expect(api.login({ email: 'x', password: 'y' })).rejects.toThrow('Wrong email or password.')
   })
 
+  it('announces when the server says the session has ended', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(reply(401, { error: 'Sign in to do that.', code: 'signed_out' }))
+    const heard = vi.fn()
+    window.addEventListener('voidaj:signed-out', heard)
+    await expect(api.me()).rejects.toThrow('Sign in to do that.')
+    window.removeEventListener('voidaj:signed-out', heard)
+    expect(heard).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not announce a sign-out for a wrong password', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(reply(401, { error: 'Wrong email or password.' }))
+    const heard = vi.fn()
+    window.addEventListener('voidaj:signed-out', heard)
+    await expect(api.login({ email: 'x', password: 'y' })).rejects.toThrow('Wrong email or password.')
+    window.removeEventListener('voidaj:signed-out', heard)
+    expect(heard).not.toHaveBeenCalled()
+  })
+
   it('falls back to a friendly message when the error has no body', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(reply(502))
     await expect(api.me()).rejects.toThrow('Something went wrong.')
