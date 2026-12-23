@@ -14,6 +14,8 @@ export function CoverPicker({ value, onChange, kind, onBusy, label = 'Cover phot
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const shown = preview || value
+  // The profile photo circle said "Add a cover photo" (Nuel, Dec 20).
+  const addText = kind === 'avatar' ? 'Add a photo' : 'Add a cover photo'
 
   const pick = async (e) => {
     const file = e.target.files?.[0]
@@ -35,11 +37,11 @@ export function CoverPicker({ value, onChange, kind, onBusy, label = 'Cover phot
     <div className="cover-picker">
       <span className="cover-picker-label">{label}</span>
       <button type="button" className={`cover-picker-frame ${shown ? 'has-photo' : ''}`} onClick={() => input.current?.click()} disabled={busy}
-        aria-label={shown ? 'Change cover photo' : 'Add a cover photo'}>
+        aria-label={shown ? `Change ${label.toLowerCase()}` : addText}>
         {shown && <img src={shown} alt="" />}
         <span className="cover-picker-cta">
           <Icon name={busy ? 'clock' : 'image'} size={18} />
-          {busy ? 'Uploading…' : shown ? 'Change photo' : 'Add a cover photo'}
+          {busy ? 'Uploading…' : shown ? 'Change photo' : addText}
         </span>
       </button>
       <input ref={input} type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" hidden onChange={pick} />

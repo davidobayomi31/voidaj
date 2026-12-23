@@ -40,6 +40,7 @@ const PATHS = {
   zap: <><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" /></>,
   'arrow-up': <><path d="M12 19V5m-7 7 7-7 7 7" /></>,
   'arrow-down': <><path d="M12 5v14m7-7-7 7-7-7" /></>,
+  'arrow-left': <><path d="M19 12H5m6 6-6-6 6-6" /></>,
   flag: <><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><path d="M4 22v-7" /></>,
   'log-out': <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5M21 12H9" /></>,
   mail: <><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-10 6L2 7" /></>,

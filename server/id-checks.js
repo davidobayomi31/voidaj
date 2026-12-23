@@ -14,7 +14,6 @@
 import crypto from 'crypto'
 import q, { publicUser, getUserById, transaction } from './db.js'
 import { requireAuth } from './auth.js'
-import { readImage } from './storage.js'
 import { featureOn } from './countries.js'
 import * as guard from './guard.js'
 
@@ -50,18 +49,22 @@ export const expireOldChecks = () => q.run(`UPDATE id_checks SET status = 'expir
 const err = (res, code, msg) => res.status(code).json({ error: msg })
 
 export const DOC_TYPES = {
+  // Nuel, Dec 20: ID documents are paused. A short face video turning
+  // up, down, left and right is checked by a person instead.
+  liveness: 'Liveness check',
   nin: 'NIN slip or card',
   passport: 'International passport',
   drivers: 'Driver’s licence',
   voters: 'Voter’s card',
 }
-const MAX_PHOTO = 2 * 1024 * 1024 // per photo, after the browser shrinks it
-
-function photo(dataUrl, what) {
-  let img
-  try { img = readImage(dataUrl) } catch (e) { throw new Error(`${what}: ${e.message}`) }
-  if (img.bytes.length > MAX_PHOTO) throw new Error(`${what} is too large. Try a smaller photo.`)
-  if (img.bytes.length < 8 * 1024) throw new Error(`${what} is too small to read. Take a clearer photo.`)
+// The liveness video: webm or mp4, a few seconds long.
+const MAX_VIDEO = 8 * 1024 * 1024
+function livenessVideo(dataUrl) {
+  const m = /^data:(video\/(?:webm|mp4|quicktime))(?:;[^,]*?)?;base64,([A-Za-z0-9+/=]+)$/i.exec(String(dataUrl || ''))
+  if (!m) throw new Error('Record the short video first.')
+  const n = Math.floor(m[2].length * 3 / 4)
+  if (n > MAX_VIDEO) throw new Error('That video is too long. Keep it to about 8 seconds.')
+  if (n < 20 * 1024) throw new Error('That video is too short. Try again.')
   return dataUrl
 }
 
@@ -99,19 +102,16 @@ export function idCheckRoutes(app) {
 
     const b = req.body || {}
     const docType = String(b.docType || '')
-    if (!DOC_TYPES[docType]) return err(res, 400, 'Choose which kind of ID this is.')
+    if (docType !== 'liveness') return err(res, 400, 'ID photos are paused. Use the liveness check instead.')
     const legalName = String(b.legalName || '').trim().replace(/\s+/g, ' ').slice(0, 100)
-    if (legalName.length < 3) return err(res, 400, 'Type your full name exactly as it is on the ID.')
+    if (legalName.length < 3) return err(res, 400, 'Type your full name.')
     if (!b.consent) return err(res, 400, 'Tick the box to agree to the check.')
-    let document, selfie
-    try {
-      document = photo(b.document, 'The ID photo')
-      selfie = photo(b.selfie, 'The selfie')
-    } catch (e) { return err(res, 400, e.message) }
+    let document = null, selfie
+    try { selfie = livenessVideo(b.video) } catch (e) { return err(res, 400, e.message) }
 
     const id = `idc-${crypto.randomUUID().slice(0, 12)}`
     await q.run(`INSERT INTO id_checks (id, user_id, doc_type, legal_name, document, selfie, status, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`, id, u.id, docType, seal(legalName), seal(document), seal(selfie), now())
+      VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`, id, u.id, docType, seal(legalName), document, seal(selfie), now())
     res.json({ check: mine(await latestCheck(u.id)) })
   })
 

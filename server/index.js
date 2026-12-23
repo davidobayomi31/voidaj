@@ -7,7 +7,7 @@ import path from 'path'
 import fs from 'fs'
 import { fileURLToPath } from 'url'
 import q, {
-  init, selfUser, publicUser, ACTIVE_WINDOW_MS, getUserByEmail, getUserById,
+  init, selfUser, publicUser, ACTIVE_WINDOW_MS, getUserByEmail, getUserByLogin, getUserById,
   serializeCommunity, serializePost, threadForPost,
   serializeJob, serializeChat, serializeChatMessage, serializeDm,
   serializeAd, serializeLive, serializeEvent, SPARK_KINDS, journey, parseJson, mediaLabel, timeAgo,
@@ -317,10 +317,10 @@ app.get('/api/me/referrals', requireAuth, async (req, res) => {
 app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body || {}
   if (await guard.loginBlocked(req, email || '')) return err(res, 429, 'Too many tries. Please wait a few minutes and try again.')
-  const row = await getUserByEmail(email || '')
+  const row = await getUserByLogin(email || '')
   if (!row || row.is_seed || row.deleted_at || !checkPassword(password || '', row.password_hash)) {
     await guard.loginFailed(req, email || '')
-    return err(res, 401, 'Wrong email or password.')
+    return err(res, 401, 'Wrong email, username or password.')
   }
   if (row.suspended_at) return err(res, 403, 'This account is suspended. If you think this is a mistake, email hello@voidaj.com.')
   await guard.loginSucceeded(email)
@@ -713,6 +713,16 @@ async function eraseAccount(id) {
       'DELETE FROM payout_changes WHERE user_id = ?',
       // Photos of work and evidence they added to jobs (server/job-safety.js).
       'DELETE FROM job_photos WHERE user_id = ?',
+      // What they put up for others to see goes with them (Nuel, Dec 20:
+      // "I deleted an account but the things posted by them still shows").
+      'DELETE FROM business_listings WHERE business_id IN (SELECT id FROM businesses WHERE owner_id = ?)',
+      'DELETE FROM business_follows WHERE business_id IN (SELECT id FROM businesses WHERE owner_id = ?)',
+      'DELETE FROM business_reviews WHERE business_id IN (SELECT id FROM businesses WHERE owner_id = ?)',
+      'DELETE FROM business_promotions WHERE business_id IN (SELECT id FROM businesses WHERE owner_id = ?)',
+      'DELETE FROM businesses WHERE owner_id = ?',
+      'DELETE FROM ads WHERE owner_id = ?',
+      'DELETE FROM statuses WHERE user_id = ?',
+      'UPDATE posts SET hidden = 1 WHERE author_id = ?',
     ]) await t.run(sql, ...Array((sql.match(/\?/g) || []).length).fill(id))
     await t.run("UPDATE jobs SET status = 'closed' WHERE poster_id = ?", id)
     await t.run('DELETE FROM service_photos WHERE job_id IN (SELECT id FROM jobs WHERE poster_id = ?)', id)
@@ -1030,10 +1040,10 @@ app.post('/api/uploads', requireAuth, async (req, res) => {
 // notes). start → then either a direct upload to Supabase Storage through
 // the signed link it returns, or pieces of at most 3 MB to /chunk → finish.
 // The post or message then carries only the link (server/storage.js).
-const MEDIA_FOLDERS = { post: 'posts', message: 'messages', chat: 'chats', status: 'statuses', ticket: 'tickets', verification: 'verification' }
+const MEDIA_FOLDERS = { post: 'posts', message: 'messages', chat: 'chats', status: 'statuses', ticket: 'tickets', verification: 'verification', ad: 'ads' }
 app.post('/api/media/uploads', requireAuth, async (req, res) => {
   try {
-    res.json(await startUpload({ type: req.body?.type, size: req.body?.size, folder: MEDIA_FOLDERS[req.body?.for] || 'posts', ownerId: req.userId }))
+    res.json(await startUpload({ type: req.body?.type, size: req.body?.size, folder: MEDIA_FOLDERS[req.body?.for] || 'posts', ownerId: req.userId, fallback: !!req.body?.fallback }))
   } catch (e) { err(res, 400, e.message) }
 })
 app.post('/api/media/uploads/:id/chunk', requireAuth, async (req, res) => {
@@ -2587,8 +2597,8 @@ app.get('/api/messages', requireAuth, async (req, res) => {
   const conversations = (await Promise.all(rows.map(async (r) => {
     const other = publicUser(await getUserById(r.other_id))
     const last = await q.get(`SELECT body, media, created_at FROM dm_messages
-      WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)
-      ORDER BY created_at DESC LIMIT 1`, req.userId, r.other_id, r.other_id, req.userId)
+      WHERE ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)) AND (expires_at IS NULL OR expires_at > ?)
+      ORDER BY created_at DESC LIMIT 1`, req.userId, r.other_id, r.other_id, req.userId, now())
     const unread = (await q.get('SELECT COUNT(*) AS n FROM dm_messages WHERE from_id = ? AND to_id = ? AND read = 0', r.other_id, req.userId)).n
     // The most recent thing the conversation was about, and whether you've
     // ever written back (if not, it's a request).
@@ -2605,18 +2615,33 @@ app.get('/api/messages', requireAuth, async (req, res) => {
   res.json({ conversations })
 })
 
+// Disappearing messages: one timer per pair of people (Nuel, Dec 20).
+const VANISH_CHOICES = [0, 24 * 3600, 7 * 24 * 3600, 90 * 24 * 3600]
+const pairOf = (x, y) => (x < y ? [x, y] : [y, x])
+const vanishFor = async (x, y) => Number((await q.get('SELECT seconds FROM dm_vanish WHERE a_id = ? AND b_id = ?', ...pairOf(x, y)))?.seconds || 0)
+app.post('/api/messages/:userId/vanish', requireAuth, async (req, res) => {
+  const other = await getUserById(req.params.userId)
+  if (!other) return err(res, 404, 'Person not found.')
+  const seconds = Number(req.body?.seconds)
+  if (!VANISH_CHOICES.includes(seconds)) return err(res, 400, 'Choose Off, 24 hours, 7 days or 90 days.')
+  const [a, b] = pairOf(req.userId, other.id)
+  await q.run(`INSERT INTO dm_vanish (a_id, b_id, seconds, set_by, set_at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (a_id, b_id) DO UPDATE SET seconds = EXCLUDED.seconds, set_by = EXCLUDED.set_by, set_at = EXCLUDED.set_at`, a, b, seconds, req.userId, now())
+  res.json({ vanish: seconds })
+})
+
 app.get('/api/messages/:userId', requireAuth, async (req, res) => {
   const other = await getUserById(req.params.userId)
   if (!other) return err(res, 404, 'Person not found.')
   await q.run('UPDATE dm_messages SET read = 1 WHERE from_id = ? AND to_id = ?', other.id, req.userId)
   // The latest 200: an open chat asks again every few seconds, and sending
   // the whole history each time was needless traffic (egress, Dec 18).
-  const rows = (await q.all(`SELECT * FROM dm_messages WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?) ORDER BY created_at DESC LIMIT 200`, req.userId, other.id, other.id, req.userId)).reverse()
+  const rows = (await q.all(`SELECT * FROM dm_messages WHERE ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)) AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at DESC LIMIT 200`, req.userId, other.id, other.id, req.userId, now())).reverse()
   const [byMe, byThem] = await Promise.all([
     q.get('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', req.userId, other.id),
     q.get('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', other.id, req.userId),
   ])
-  res.json({ other: publicUser(other), messages: rows.map(serializeDm), blocked: !!byMe, blockedYou: !!byThem })
+  res.json({ other: publicUser(other), messages: rows.map(serializeDm), blocked: !!byMe, blockedYou: !!byThem, vanish: await vanishFor(req.userId, other.id) })
 })
 
 app.post('/api/messages/:userId', requireAuth, async (req, res) => {
@@ -2651,8 +2676,9 @@ app.post('/api/messages/:userId', requireAuth, async (req, res) => {
     }
   }
   const id = uid('dm')
-  await q.run('INSERT INTO dm_messages (id, from_id, to_id, body, media, context, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    id, req.userId, other.id, body, JSON.stringify(media), context ? JSON.stringify(context) : '', now())
+  const vanish = await vanishFor(req.userId, other.id)
+  await q.run('INSERT INTO dm_messages (id, from_id, to_id, body, media, context, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    id, req.userId, other.id, body, JSON.stringify(media), context ? JSON.stringify(context) : '', now(), vanish ? now() + vanish * 1000 : null)
   await countEnquiry(context)
   res.json({ message: serializeDm(await q.get('SELECT * FROM dm_messages WHERE id = ?', id)) })
 })

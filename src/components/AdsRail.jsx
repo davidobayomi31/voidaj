@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
+import { uploadBlob } from '../upload.js'
 import { Icon } from './Icons.jsx'
 import { compressPhoto } from './Media.jsx'
 import { ADS_CLICKABLE } from '../features.js'
@@ -109,6 +110,8 @@ function AdCard({ ad, active, onExample, still }) {
   const body = (
     <>
       <span className="ad2-cover" style={cover ? { '--img': `url(${cover})` } : undefined}>
+        {/* A short silent video loops in place of the photo (Nuel, Dec 20). */}
+        {ad.video && <video className="ad2-video" src={ad.video} muted loop autoPlay playsInline preload="metadata" aria-hidden="true" />}
         <span className="ad2-tag">Advert</span>
       </span>
       <span className="ad2-body">
@@ -150,13 +153,45 @@ function ImagePick({ label, hint, value, onChange, round }) {
   )
 }
 
+// A short video for the ad: 15 seconds at most, played without sound.
+const AD_VIDEO_SECONDS = 15
+function VideoPick({ value, onChange, onBusy }) {
+  const [state, setState] = useState('')
+  const pick = async (e) => {
+    const f = e.target.files?.[0]
+    e.target.value = ''
+    if (!f) return
+    const seconds = await new Promise((resolve) => {
+      const v = document.createElement('video')
+      v.preload = 'metadata'
+      v.onloadedmetadata = () => { resolve(v.duration); URL.revokeObjectURL(v.src) }
+      v.onerror = () => resolve(0)
+      v.src = URL.createObjectURL(f)
+    })
+    if (seconds > AD_VIDEO_SECONDS + 0.5) { setState(`Keep it to ${AD_VIDEO_SECONDS} seconds or less.`); return }
+    setState('Uploading…'); onBusy(true)
+    try { onChange(await uploadBlob(f, f.type, 'ad')); setState('') } catch (err) { setState(err.message) }
+    onBusy(false)
+  }
+  return (
+    <div className="adform-video">
+      <label className="btn ghost small">
+        <Icon name="video" size={14} /> {value ? 'Change video' : 'Add a short video (optional)'}
+        <input type="file" accept="video/mp4,video/webm,video/quicktime" hidden onChange={pick} />
+      </label>
+      {value && <button type="button" className="link-btn" onClick={() => onChange('')}>Remove</button>}
+      <span className="meta-dim">{state || `Up to ${AD_VIDEO_SECONDS} seconds. It plays without sound.`}</span>
+    </div>
+  )
+}
+
 // "Post an advert": a request that the VOIDAJ team reviews before it goes
 // live (server/ads.js). Nothing is charged here.
 function AdvertiseForm({ onClose }) {
   const { user } = useApp()
   const [form, setForm] = useState({
     businessName: '', tagline: '', ctaLabel: 'Learn more', accent: ACCENTS[1],
-    contactEmail: user?.email || '', phone: '', link: '', logo: '', cover: '',
+    contactEmail: user?.email || '', phone: '', link: '', logo: '', cover: '', video: '',
   })
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -190,6 +225,7 @@ function AdvertiseForm({ onClose }) {
               <ImagePick round label="Logo" hint="Square works best" value={form.logo} onChange={set('logo')} />
               <ImagePick label="Cover photo" hint="Shows at the top of your ad" value={form.cover} onChange={set('cover')} />
             </div>
+            <VideoPick value={form.video} onChange={set('video')} onBusy={setBusy} />
             <input className="composer-title" value={form.businessName} onChange={set('businessName')} placeholder="Business name" maxLength={60} required autoFocus />
             <input className="job-input" value={form.tagline} onChange={set('tagline')} placeholder="One-line tagline" maxLength={90} />
             <div className="job-form-row">

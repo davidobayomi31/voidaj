@@ -302,8 +302,12 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
       {place && (
         <button type="button" className="hero-x-reveal" aria-pressed={clear} onClick={() => setClear((c) => !c)}
           aria-label={clear ? 'Bring the panel back' : 'See the map clearly'}>
-          <Icon name="chevron-down" size={18} /><span>{clear ? 'Back' : 'See map'}</span>
+          <Icon name={clear ? 'chevron-down' : 'map'} size={17} /><span>{clear ? 'Back' : 'See map'}</span>
         </button>
+      )}
+      {/* Nuel, Dec 20: people update their location from the map itself. */}
+      {place && clear && user && (
+        <Link to="/settings/preferences" className="hero-x-locate"><Icon name="map-pin" size={15} /> Update my location</Link>
       )}
       <div className="hero-x-body">
         <span className="hero-x-eyebrow">

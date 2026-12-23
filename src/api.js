@@ -186,6 +186,7 @@ export const getVoice = (handle) => req(`/v/${encodeURIComponent(handle)}`)
 // Direct messages
 export const listConversations = () => req('/messages').then((d) => d.conversations)
 export const getThread = (userId) => req(`/messages/${userId}`)
+export const setVanish = (userId, seconds) => req(`/messages/${userId}/vanish`, { method: 'POST', body: { seconds } }).then((d) => d.vanish)
 export const sendMessage = async (userId, body, media = [], context = null) => req(`/messages/${userId}`, { method: 'POST', body: { body, media: await prepareMedia(media, 'message'), context } }).then((d) => d.message)
 
 // Group chats

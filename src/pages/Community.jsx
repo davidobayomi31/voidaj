@@ -18,6 +18,7 @@ import { MediaButtons, MediaTray, compressPhoto } from '../components/Media.jsx'
 import { EventForm } from '../components/EventForm.jsx'
 import { tagOf } from '../categories.js'
 import { CategoryTag } from '../components/Categories.jsx'
+import { ForwardButton } from '../components/ForwardButton.jsx'
 
 export default function Community() {
   const { id } = useParams()
@@ -131,6 +132,7 @@ export default function Community() {
                 }}>{meta?.needsApproval ? 'Ask to join' : 'Join community'}</button>
               )
             )}
+            <ForwardButton path={`/community/${community.id}`} title={community.name} className="btn ghost" label="Send" />
           </div>
         </div>
       </section>

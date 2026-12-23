@@ -13,6 +13,7 @@ import { Avatar } from '../components/bits.jsx'
 import { compressPhoto } from '../components/Media.jsx'
 import { HoursPicker } from '../components/ContactPickers.jsx'
 import { withCurrency, currencyOf } from '../countries.js'
+import { ForwardButton } from '../components/ForwardButton.jsx'
 
 const catInfo = (id) => JOB_CATEGORIES.find((c) => c.id === id) || { id, label: id, icon: 'briefcase' }
 const WHERE = { local: 'In person', remote: 'Online', hybrid: 'In person or online' }
@@ -105,6 +106,7 @@ function ServiceSheet({ id, onClose, onEdit }) {
           )}
           <div className="composer-foot">
             <ShareLinkButton path={`/services?s=${s.id}`} title={s.title} text={`${s.title} by ${s.provider.name} on VOIDAJ`} />
+            <ForwardButton path={`/jobs?job=${s.id}`} title={`${s.title} by ${s.provider.name}`} />
             {s.isMine
               ? <button className="btn primary small" onClick={() => onEdit(s)}><Icon name="edit" size={14} /> Edit service</button>
               : user

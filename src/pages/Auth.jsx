@@ -250,8 +250,10 @@ export default function Auth() {
               <label className="auth-trap" aria-hidden="true">Website<input tabIndex={-1} value={form.website} onChange={set('website')} autoComplete="off" /></label>
             )}
             <label className="field">
-              <span><Icon name="mail" size={14} /> Email</span>
-              <input type="email" value={form.email} onChange={set('email')} placeholder="you@example.com" autoComplete="email" autoFocus={mode === 'login'} />
+              <span><Icon name="mail" size={14} /> {mode === 'login' ? 'Email or username' : 'Email'}</span>
+              {mode === 'login'
+                ? <input type="text" inputMode="email" autoCapitalize="none" spellCheck={false} value={form.email} onChange={set('email')} placeholder="you@example.com or @username" autoComplete="username" autoFocus />
+                : <input type="email" value={form.email} onChange={set('email')} placeholder="you@example.com" autoComplete="email" />}
             </label>
             <label className="field">
               <span><Icon name="lock" size={14} /> Password</span>

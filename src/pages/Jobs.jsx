@@ -23,6 +23,7 @@ import { VERIFICATION_IS_REAL, verifiedLabel, showVerifiedTick } from '../verifi
 import { IdVerify } from '../components/IdVerify.jsx'
 import { JobHistory } from '../components/JobHistory.jsx'
 import PageTip from '../components/PageTip.jsx'
+import { ForwardButton } from '../components/ForwardButton.jsx'
 
 const catInfo = (id) => JOB_CATEGORIES.find((c) => c.id === id) || { label: id, icon: 'briefcase' }
 
@@ -345,6 +346,7 @@ function JobSheet({ job, onInterest, onOffer, onClose, onChange }) {
               {VERIFICATION_IS_REAL && job.verifiedOnly && <span className="scope-badge local"><Icon name="badge-check" size={11} /> Verified pros only</span>}
             </div>
           </div>
+          <ForwardButton path={`/jobs?job=${job.id}`} title={job.title} label="" className="icon-btn subtle" />
           <ShareLinkButton path={`/jobs?job=${job.id}`} title={job.title} text={`${job.title} on VOIDAJ`} label="" className="icon-btn subtle" />
           <button className="icon-btn subtle" onClick={onClose} aria-label="Close"><Icon name="x" size={16} /></button>
         </div>

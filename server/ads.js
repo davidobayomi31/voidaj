@@ -17,7 +17,7 @@
 import crypto from 'crypto'
 import q, { serializeAd, publicUser, getUserById } from './db.js'
 import { requireAuth } from './auth.js'
-import { storeImage, readImage } from './storage.js'
+import { storeImage, readImage, isStoredLink } from './storage.js'
 import * as guard from './guard.js'
 import { twoStepPassed } from './dec18.js'
 import { adReceivedEmail, adDecisionEmail } from './email-templates.js'
@@ -72,13 +72,15 @@ export function adRoutes(app) {
       logo = await keepImage(b.logo, 'ads')
       cover = await keepImage(b.cover, 'ads')
     } catch (e) { return err(res, 400, e.message) }
+    // The video was uploaded already (src/upload.js); only its link comes here.
+    const video = b.video && isStoredLink(b.video) && /\.(mp4|webm|mov)$/i.test(String(b.video)) ? String(b.video) : ''
     const id = uid('ad')
     const accent = ACCENT.test(String(b.accent || '')) ? b.accent : '#6B4EFF'
     await q.run(`INSERT INTO ads (id, owner_id, business_name, tagline, cta_label, accent, emoji, reach, active, status,
-      contact_email, phone, link, logo, cover, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, '✨', 'universal', 0, 'pending', ?, ?, ?, ?, ?, ?)`,
+      contact_email, phone, link, logo, cover, video, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, '✨', 'universal', 0, 'pending', ?, ?, ?, ?, ?, ?, ?)`,
     id, req.userId, businessName, clip(b.tagline, 90), clip(b.ctaLabel, 20) || 'Learn more', accent,
-    contactEmail, clip(b.phone, 30), link, logo, cover, now())
+    contactEmail, clip(b.phone, 30), link, logo, cover, video, now())
     const row = await q.get('SELECT * FROM ads WHERE id = ?', id)
 
     // Notifications never block the request: it is already saved.

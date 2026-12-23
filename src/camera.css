@@ -337,3 +337,14 @@ body.ads-scrolled .ads-rail { opacity: 0; transform: translateX(24px); pointer-e
   body.has-ads-rail.ads-scrolled .app-shell { padding-right: 0 !important; }
   body.has-ads-rail.ads-scrolled .main { padding-right: 0 !important; }
 }
+
+/* Filters and Adjust in the photo editor (Nuel, Dec 21). */
+.vedit-tabs { margin-bottom: 4px; }
+.vedit-filters { display: flex; gap: 10px; overflow-x: auto; overflow-y: hidden; padding: 4px 16px 8px; scrollbar-width: none; }
+.vedit-filters button { flex: none; display: grid; gap: 6px; justify-items: center; border: 0; background: none; color: rgba(255,255,255,.8); font: 600 12px/1 inherit; cursor: pointer; }
+.vedit-filters button span { width: 62px; height: 62px; border-radius: 14px; background: center / cover no-repeat; border: 2px solid transparent; }
+.vedit-filters button.on { color: #fff; }
+.vedit-filters button.on span { border-color: #fff; }
+.vedit-adjust { display: grid; gap: 6px; padding: 0 16px 6px; justify-items: stretch; }
+.vedit-adjust .vcam-pill { justify-self: center; }
+.vedit-adj-label { min-width: 70px; font-size: 12.5px; font-weight: 600; color: rgba(255,255,255,.85); }

@@ -1,3 +1,4 @@
+import { NameBadges } from './Badges.jsx'
 // Small shared building blocks: avatars, trace chips, tag pills, cards.
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -179,6 +180,8 @@ export function PersonCard({ user: person, shared = [], source, because }) {
         <Avatar user={person} size={44} />
         <div>
           <Link to={`/profile/${person.id}`} className="card-title stretched">{person.name}</Link>
+          {/* Nuel, Dec 20: a verified member's check wasn't showing here. */}
+          <NameBadges user={person} />
           <div className="meta-dim">{person.title} · {person.area ?? person.city}</div>
         </div>
       </div>

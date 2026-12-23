@@ -16,6 +16,7 @@ import { tagOf } from '../categories.js'
 import { CategoryTag } from '../components/Categories.jsx'
 import { icsFor } from '../ics.js'
 import { eventTimeLabel, flagOf } from '../countries.js'
+import { ForwardButton } from '../components/ForwardButton.jsx'
 
 
 const dayOf = (d) => new Date(d + 'T00:00:00')
@@ -157,6 +158,7 @@ export default function EventDetail() {
             </button>
             <button className={`btn ghost${status === 'interested' ? ' ev-going' : ''}`} onClick={() => answer('interested')} aria-pressed={status === 'interested'}><Icon name="star" size={15} /> Interested</button>
             <button className="btn ghost" onClick={share}><Icon name="share" size={15} /> Share</button>
+            <ForwardButton path={`/event/${event.id}`} title={event.title} className="btn ghost" />
             <button className="btn ghost" onClick={addToCalendar}><Icon name="calendar" size={15} /> Add to calendar</button>
             {made && (status === 'going' || host) && <button className="btn ghost" onClick={openCircle}><Icon name="chat" size={15} /> Event Circle</button>}
             {host && <Link className="btn ghost" to={`/event/${event.id}/manage`}><Icon name="settings" size={15} /> Manage</Link>}

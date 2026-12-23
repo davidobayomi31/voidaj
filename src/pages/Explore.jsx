@@ -10,6 +10,7 @@ import * as api from '../api.js'
 import { useApp } from '../state.jsx'
 import { Icon, IconTile } from '../components/Icons.jsx'
 import { CommunityCard, PersonCard, EventCard, SectionHead } from '../components/bits.jsx'
+import { tagLabel } from '../ai.js'
 import { FeedPost } from '../components/Feed.jsx'
 import { CITIES } from '../components/NigeriaMap.jsx'
 import { JobCard } from './Jobs.jsx'
@@ -302,6 +303,24 @@ export default function Explore() {
         const list = results[k.id]
         if (!list.length) return null
         const capped = kind === 'all' ? list.slice(0, PREVIEW) : list
+        // People, by what they're into, then everyone else (Nuel, Dec 21).
+        if (k.id === 'people' && kind === 'people' && !q) {
+          const groups = new Map()
+          for (const u of list) {
+            const t = (u.interests || [])[0]
+            const key = t || 'others'
+            if (!groups.has(key)) groups.set(key, [])
+            groups.get(key).push(u)
+          }
+          const keys = [...groups.keys()].filter((t) => t !== 'others').sort((a, b) => groups.get(b).length - groups.get(a).length)
+          if (groups.has('others')) keys.push('others')
+          return keys.map((t) => (
+            <section className="section" key={`people-${t}`}>
+              <SectionHead icon="users" title={t === 'others' ? 'Others' : tagLabel(t)} sub={`${groups.get(t).length} ${groups.get(t).length === 1 ? 'person' : 'people'}`} />
+              <div className={layout.people}>{groups.get(t).map(render.people)}</div>
+            </section>
+          ))
+        }
         return (
           <section className="section" key={k.id}>
             <SectionHead

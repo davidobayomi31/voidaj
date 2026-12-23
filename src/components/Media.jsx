@@ -377,7 +377,32 @@ function CameraCapture({ onAdd, onClose, onPick, allowVideo = true }) {
 
 // ── Simple photo editor: crop to a shape, move, zoom, rotate ───────────
 const ASPECTS = [{ id: 'orig', label: 'Original' }, { id: '1', label: 'Square', v: 1 }, { id: '45', label: '4:5', v: 4 / 5 }, { id: '169', label: '16:9', v: 16 / 9 }]
+// Filters and light (Nuel's Camera & Media Studio ideas, Dec 21). Each is a
+// CSS filter, so the preview and the saved photo look the same.
+const PHOTO_FILTERS = [
+  { id: 'none', label: 'Original', css: '' },
+  { id: 'vivid', label: 'Vivid', css: 'saturate(1.35) contrast(1.08)' },
+  { id: 'warm', label: 'Warm', css: 'sepia(.22) saturate(1.2) hue-rotate(-8deg)' },
+  { id: 'cool', label: 'Cool', css: 'saturate(1.05) hue-rotate(12deg) brightness(1.03)' },
+  { id: 'mono', label: 'Mono', css: 'grayscale(1) contrast(1.1)' },
+  { id: 'fade', label: 'Fade', css: 'contrast(.88) brightness(1.08) saturate(.85)' },
+  { id: 'drama', label: 'Drama', css: 'contrast(1.3) saturate(1.1) brightness(.95)' },
+]
+const ADJUST = [
+  { id: 'brightness', label: 'Light', icon: 'sun' },
+  { id: 'contrast', label: 'Contrast', icon: 'contrast' },
+  { id: 'saturate', label: 'Colour', icon: 'sparkle' },
+]
+const filterCss = (filterId, adj) => [
+  PHOTO_FILTERS.find((f) => f.id === filterId)?.css || '',
+  ...ADJUST.map((a) => (Math.abs(adj[a.id] - 1) > 0.01 ? `${a.id}(${adj[a.id].toFixed(2)})` : '')),
+].filter(Boolean).join(' ')
+
 export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null }) {
+  const [filterId, setFilterId] = useState('none')
+  const [adj, setAdj] = useState({ brightness: 1, contrast: 1, saturate: 1 })
+  const [panel, setPanel] = useState('crop') // crop | filters | adjust
+  const look = filterCss(filterId, adj)
   const frameRef = useRef(null)
   const dragRef = useRef(null)
   const [img, setImg] = useState(null)
@@ -436,6 +461,7 @@ export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null 
     c.width = outW; c.height = outH
     const ctx = c.getContext('2d')
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, outW, outH)
+    if (look) ctx.filter = look
     ctx.translate(outW / 2 + off.x * r, outH / 2 + off.y * r)
     ctx.rotate((rot * Math.PI) / 180)
     ctx.scale(s * r, s * r)
@@ -456,7 +482,7 @@ export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null 
             onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
             {img && (
               <img src={item.src} alt="" draggable={false} style={{
-                width: iw, height: ih,
+                width: iw, height: ih, filter: look || undefined,
                 transform: `translate(-50%, -50%) translate(${off.x}px, ${off.y}px) rotate(${rot}deg) scale(${s})`,
               }} />
             )}
@@ -465,12 +491,41 @@ export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null 
         </div>
       </div>
       <div className="vcam-bottom">
-        {!fixedAspect && (
-          <div className="vcam-modes">
-            {ASPECTS.map((a) => <button key={a.id} type="button" className={aspectId === a.id ? 'on' : ''} onClick={() => { setAspectId(a.id); setOff({ x: 0, y: 0 }) }}>{a.label}</button>)}
+        <div className="vcam-modes vedit-tabs" role="tablist">
+          {[['crop', 'Crop'], ['filters', 'Filters'], ['adjust', 'Adjust']].map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={panel === id} className={panel === id ? 'on' : ''} onClick={() => setPanel(id)}>{label}</button>
+          ))}
+        </div>
+        {panel === 'crop' && (
+          <>
+            {!fixedAspect && (
+              <div className="vcam-modes">
+                {ASPECTS.map((a) => <button key={a.id} type="button" className={aspectId === a.id ? 'on' : ''} onClick={() => { setAspectId(a.id); setOff({ x: 0, y: 0 }) }}>{a.label}</button>)}
+              </div>
+            )}
+            <label className="vedit-zoom"><Icon name="search" size={14} /><input type="range" min="1" max="3" step="0.01" value={z} onChange={(e) => setZ(Number(e.target.value))} aria-label="Zoom" /></label>
+          </>
+        )}
+        {panel === 'filters' && (
+          <div className="vedit-filters">
+            {PHOTO_FILTERS.map((f) => (
+              <button key={f.id} type="button" className={filterId === f.id ? 'on' : ''} onClick={() => setFilterId(f.id)} aria-pressed={filterId === f.id}>
+                <span style={{ backgroundImage: `url(${item.src})`, filter: f.css || undefined }} />{f.label}
+              </button>
+            ))}
           </div>
         )}
-        <label className="vedit-zoom"><Icon name="search" size={14} /><input type="range" min="1" max="3" step="0.01" value={z} onChange={(e) => setZ(Number(e.target.value))} aria-label="Zoom" /></label>
+        {panel === 'adjust' && (
+          <div className="vedit-adjust">
+            {ADJUST.map((a) => (
+              <label key={a.id} className="vedit-zoom">
+                <span className="vedit-adj-label">{a.label}</span>
+                <input type="range" min="0.5" max="1.5" step="0.01" value={adj[a.id]} onChange={(e) => setAdj((v) => ({ ...v, [a.id]: Number(e.target.value) }))} aria-label={a.label} />
+              </label>
+            ))}
+            <button type="button" className="vcam-pill" onClick={() => setAdj({ brightness: 1, contrast: 1, saturate: 1 })}>Reset</button>
+          </div>
+        )}
         <div className="vcam-row spread">
           <button type="button" className="vcam-pill" onClick={onClose}>Cancel</button>
           <button type="button" className="vcam-pill primary" onClick={save}>Done <Icon name="check" size={16} /></button>

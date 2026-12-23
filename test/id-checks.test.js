@@ -5,8 +5,10 @@ import q from '../server/db.js'
 
 // Starts like a real JPEG: uploads are checked by their first bytes.
 const img = (kb = 20) => `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(kb * 1024, 7)]).toString('base64')}`
+// The liveness video (Nuel, Dec 20) that replaced ID photos.
+const vid = (kb = 40) => `data:video/webm;base64,${Buffer.alloc(kb * 1024, 9).toString('base64')}`
 const send = (agent, extra = {}) => agent.post('/api/verification')
-  .send({ docType: 'nin', legalName: 'Ada Lovelace', document: img(), selfie: img(), consent: true, ...extra })
+  .send({ docType: 'liveness', legalName: 'Ada Lovelace', video: vid(), consent: true, ...extra })
 
 async function admin() {
   const a = await signUp('Admin')
@@ -23,18 +25,19 @@ describe('ID checks', () => {
 
   it('checks what is sent', async () => {
     const { agent } = await signUp()
-    expect((await send(agent, { docType: 'library-card' })).status).toBe(400)
+    expect((await send(agent, { docType: 'nin' })).status).toBe(400) // ID photos are paused
     expect((await send(agent, { legalName: '' })).status).toBe(400)
     expect((await send(agent, { consent: false })).status).toBe(400)
-    expect((await send(agent, { selfie: 'data:text/html;base64,PGI+' })).status).toBe(400)
-    expect((await send(agent, { document: img(1) })).status).toBe(400)
+    expect((await send(agent, { video: 'data:text/html;base64,PGI+' })).status).toBe(400)
+    expect((await send(agent, { video: vid(1) })).status).toBe(400)
+    expect((await send(agent, { video: img() })).status).toBe(400)
   })
 
   it('goes from sent to approved, verifies the member, and deletes the photos', async () => {
     const member = await signUp()
     const res = await send(member.agent)
     expect(res.status).toBe(200)
-    expect(res.body.check).toMatchObject({ status: 'pending', docType: 'nin' })
+    expect(res.body.check).toMatchObject({ status: 'pending', docType: 'liveness' })
     expect((await send(member.agent)).status).toBe(400) // already waiting
 
     // Not for members' eyes.
@@ -44,7 +47,7 @@ describe('ID checks', () => {
     const boss = await admin()
     const list = (await boss.agent.get('/api/admin/verifications')).body.checks
     const mine = list.find((c) => c.id === res.body.check.id)
-    expect(mine.document).toMatch(/^data:image\/jpeg/)
+    expect(mine.selfie).toMatch(/^data:video\/webm/)
     expect(mine.legalName).toBe('Ada Lovelace')
     expect(mine.user.email).toBe(member.email)
 

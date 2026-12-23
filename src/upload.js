@@ -60,10 +60,16 @@ function putWithProgress(url, blob, type, onProgress, signal) {
 // Uploads one file and returns its link.
 export async function uploadBlob(blob, type, purpose = 'post', onProgress = () => {}, signal) {
   type = String(type || blob.type || '').split(';')[0]
-  const start = await postJson('/media/uploads', { type, size: blob.size, for: purpose }, signal)
+  let start = await postJson('/media/uploads', { type, size: blob.size, for: purpose }, signal)
   if (start.mode === 'direct') {
-    await putWithProgress(start.uploadUrl, blob, start.type || type, onProgress, signal)
-    return start.src
+    try {
+      await putWithProgress(start.uploadUrl, blob, start.type || type, onProgress, signal)
+      return start.src
+    } catch (e) {
+      if (e.cancelled) throw e
+      // The bucket refused it: send it through the server instead.
+      start = await postJson('/media/uploads', { type, size: blob.size, for: purpose, fallback: true }, signal)
+    }
   }
   let sent = 0
   while (sent < blob.size) {

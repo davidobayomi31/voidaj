@@ -263,6 +263,32 @@ function NewMessage({ profile, onPick, onClose }) {
 const pendingLink = (p) => ({ job: `/jobs?job=${p.id}`, post: `/post/${p.id}`, event: `/event/${p.id}`, community: `/community/${p.id}`, profile: `/profile/${p.id}`, map: '/home' }[p.kind])
 
 // ── Inbox ──────────────────────────────────────────────────────────────
+// Disappearing messages (Nuel, Dec 20): a timer for the whole conversation
+// that both people see and either can change.
+const VANISH_LABEL = { 0: 'Off', 86400: '24 hours', 604800: '7 days', 7776000: '90 days' }
+function VanishPicker({ value, onChange }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <span className="dm-vanish">
+      <button type="button" className={`dm-icon-btn${value ? ' on' : ''}`} aria-label="Disappearing messages" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Icon name="clock" size={22} />
+      </button>
+      {open && (
+        <span className="dm-vanish-menu" role="menu">
+          <b>Disappearing messages</b>
+          <em>New messages in this chat vanish for both of you after:</em>
+          {Object.entries(VANISH_LABEL).map(([secs, label]) => (
+            <button key={secs} type="button" role="menuitemradio" aria-checked={Number(secs) === value} className={Number(secs) === value ? 'on' : ''}
+              onClick={() => { setOpen(false); onChange(Number(secs)) }}>
+              {Number(secs) === value && <Icon name="check" size={14} />} {label}
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
+  )
+}
+
 export default function Chats() {
   const { user, profile, loading } = useApp()
   const [params, setParams] = useSearchParams()
@@ -275,6 +301,7 @@ export default function Chats() {
   const [dmUser, setDmUser] = useState(null)
   // Whether a block stands between you and the person in the open chat.
   const [block, setBlock] = useState({ blocked: false, blockedYou: false })
+  const [vanish, setVanishState] = useState(0)
   const [messages, setMessages] = useState([])
   const [search, setSearch] = useState('')
   // Typing a name also finds people you haven't messaged yet.
@@ -322,8 +349,8 @@ export default function Chats() {
     if (tab !== 'direct' || !activeDm) return
     setMessages([])
     setBlock({ blocked: false, blockedYou: false })
-    api.getThread(activeDm).then(({ other, messages, blocked, blockedYou }) => {
-      setDmUser(other); setMessages(messages); setBlock({ blocked: !!blocked, blockedYou: !!blockedYou }); loadConversations()
+    api.getThread(activeDm).then(({ other, messages, blocked, blockedYou, vanish: v }) => {
+      setDmUser(other); setMessages(messages); setBlock({ blocked: !!blocked, blockedYou: !!blockedYou }); setVanishState(Number(v) || 0); loadConversations()
     }).catch(() => api.getUser(activeDm).then(setDmUser).catch(() => {}))
   }, [activeDm, tab]) // eslint-disable-line
 
@@ -529,8 +556,10 @@ export default function Chats() {
                     <span className="dm-muted">{dmUser.title || 'Voidaj member'}</span>
                   </span>
                 </Link>
+                <VanishPicker value={vanish} onChange={async (secs) => { try { setVanishState(await api.setVanish(dmUser.id, secs)) } catch (e) { alert(e.message) } }} />
                 <Link to={`/profile/${dmUser.id}`} className="dm-icon-btn" aria-label="Profile details"><Icon name="info" size={24} /></Link>
               </header>
+              {vanish > 0 && <div className="dm-vanish-bar"><Icon name="clock" size={14} /> Disappearing messages are on. New messages vanish after {VANISH_LABEL[vanish]}.</div>}
               {(threadContext || pending) && BANNER.includes((threadContext && !pending ? threadContext : pending)?.kind) && <div className="dm-origin-bar"><OriginCard context={threadContext && !pending ? threadContext : { ...pending, link: pendingLink(pending) }} /></div>}
               {(threadContext || pending)?.kind === 'job' && <MoneyNote />}
               <Thread

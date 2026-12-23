@@ -480,6 +480,8 @@ function AdminDisputes() {
 // Compare the selfie with the ID photo and the name with the account;
 // deciding deletes both photos.
 const REJECT_REASONS = [
+  'We couldn’t see your face clearly. Record again in good light.',
+  'You didn’t look up, down, left and right. Record again and follow the arrows.',
   'The photo is blurry or cut off. Please retake it with all four corners showing.',
   'The face in the selfie doesn’t match the ID.',
   'The name on the ID doesn’t match the name you typed.',
@@ -503,18 +505,27 @@ function AdminIdChecks() {
   return (
     <div className="stack">
       {error && <p className="auth-error">{error}</p>}
-      <p className="meta-dim" style={{ marginTop: 12 }}>{pending.length ? `${pending.length} waiting.` : 'Nothing waiting.'} Check that the selfie matches the ID, the ID looks real and in date, and the name matches. Both photos are deleted when you decide.</p>
+      <p className="meta-dim" style={{ marginTop: 12 }}>{pending.length ? `${pending.length} waiting.` : 'Nothing waiting.'} Watch the video: a real face that looks up, down, left and right (and matches their profile photo if they have one). The video is deleted when you decide.</p>
       {pending.map((c) => (
         <div key={c.id} className="card admin-idcheck">
           <div className="admin-idcheck-head">
             <b>{c.user?.name || 'Unknown'}</b>
             <span className="meta-dim">{c.user?.email} · {c.docLabel} · sent {fmt(c.submittedAt)}{c.user?.birthDate ? ` · born ${c.user.birthDate}` : ''}</span>
-            <span>Name on ID (as typed): <b>{c.legalName}</b></span>
+            <span>{c.docType === 'liveness' ? 'Name (as typed)' : 'Name on ID (as typed)'}: <b>{c.legalName}</b></span>
           </div>
-          <div className="admin-idcheck-photos">
-            <a href={c.document} target="_blank" rel="noreferrer"><img src={c.document} alt="ID document" /></a>
-            <a href={c.selfie} target="_blank" rel="noreferrer"><img src={c.selfie} alt="Selfie with ID" /></a>
-          </div>
+          {c.docType === 'liveness' ? (
+            // Liveness video (Nuel, Dec 20): a real face turning up, down, left
+            // and right, and matching their profile photo.
+            <div className="admin-idcheck-photos">
+              {c.selfie ? <video className="adm-liveness" src={c.selfie} controls playsInline /> : <p className="meta-dim">Video missing.</p>}
+              {c.user?.photo && <img src={c.user.photo} alt="Their profile photo" />}
+            </div>
+          ) : (
+            <div className="admin-idcheck-photos">
+              <a href={c.document} target="_blank" rel="noreferrer"><img src={c.document} alt="ID document" /></a>
+              <a href={c.selfie} target="_blank" rel="noreferrer"><img src={c.selfie} alt="Selfie with ID" /></a>
+            </div>
+          )}
           <select className="job-select" value={reasons[c.id] || ''} onChange={(e) => setReasons((r) => ({ ...r, [c.id]: e.target.value }))}>
             <option value="">Reason if rejecting…</option>
             {REJECT_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}

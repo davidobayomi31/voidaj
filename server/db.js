@@ -447,6 +447,8 @@ ALTER TABLE ads ADD COLUMN IF NOT EXISTS logo TEXT DEFAULT '';
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS cover TEXT DEFAULT '';
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS review_note TEXT DEFAULT '';
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS reviewed_at BIGINT;
+-- A short silent video instead of the cover photo (Nuel, Dec 20).
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS video TEXT DEFAULT '';
 -- An advert's run ends by itself (Nuel, Dec 6: "I thought they stay for given time then go down?").
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS ends_at BIGINT;
 -- Jobs that need more than one person (Nuel, Dec 11). Each hire is its own
@@ -558,6 +560,17 @@ UPDATE jobs SET remote = 1 WHERE category IN ('tech-support', 'tutoring') AND re
 -- communicating to you from… from a community, for a job, about an
 -- event"). JSON: { kind, id, title, sub, image, link }.
 ALTER TABLE dm_messages ADD COLUMN IF NOT EXISTS context TEXT DEFAULT '';
+-- Disappearing messages (Nuel, Dec 20): a timer either person sets for the
+-- conversation; messages sent while it's on vanish when it runs out.
+ALTER TABLE dm_messages ADD COLUMN IF NOT EXISTS expires_at BIGINT;
+CREATE TABLE IF NOT EXISTS dm_vanish (
+  a_id TEXT NOT NULL,
+  b_id TEXT NOT NULL,
+  seconds INTEGER NOT NULL DEFAULT 0,
+  set_by TEXT,
+  set_at BIGINT,
+  PRIMARY KEY (a_id, b_id)
+);
 
 -- The bell on a profile (Nuel, Dec 5): get a notification whenever that
 -- one account posts, without having to follow them.
@@ -1549,6 +1562,14 @@ export async function selfUser(row) {
 
 export const getUserById = (id) => q.get('SELECT * FROM users WHERE id = ?', id)
 export const getUserByEmail = (email) => q.get('SELECT * FROM users WHERE email = ?', String(email).toLowerCase())
+// Sign in with an email or a username (Nuel, Dec 20). Handles are stored
+// with their @, and "nuel" or "@nuel" both work.
+export const getUserByLogin = (login) => {
+  const v = String(login || '').trim()
+  if (v.includes('@') && !v.startsWith('@')) return getUserByEmail(v)
+  const handle = '@' + v.replace(/^@+/, '')
+  return handle.length > 1 ? q.get('SELECT * FROM users WHERE LOWER(handle) = LOWER(?) AND deleted_at IS NULL', handle) : Promise.resolve(null)
+}
 
 // ── Post / comment serialization with live scores ────────────────────
 async function myVote(viewerId, type, id) {
@@ -1743,6 +1764,7 @@ export function serializeDm(row) {
     id: row.id, fromId: row.from_id, toId: row.to_id, body: row.body, media: json(row.media),
     context: row.context ? json(row.context, null) : null,
     createdAt: row.created_at, ago: timeAgo(row.created_at), read: !!row.read,
+    expiresAt: row.expires_at ? Number(row.expires_at) : null,
   }
 }
 
@@ -1777,7 +1799,7 @@ export function serializeAd(row) {
     id: row.id, businessName: row.business_name, tagline: row.tagline,
     ctaLabel: row.cta_label, accent: row.accent, emoji: row.emoji,
     city: row.city || 'Lagos', reach: row.reach || 'local',
-    logo: row.logo || '', cover: row.cover || '', link: row.link || '', status: row.status || 'live',
+    logo: row.logo || '', cover: row.cover || '', video: row.video || '', link: row.link || '', status: row.status || 'live',
     active: !!row.active, ownerId: row.owner_id, createdAt: row.created_at, endsAt: row.ends_at ? Number(row.ends_at) : null,
   }
 }
