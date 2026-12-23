@@ -43,10 +43,10 @@
   const setPlaying = (p) => { playing = p; last = performance.now(); playBtn.textContent = p ? '❚❚' : '▶' }
   ctl.addEventListener('click', (e) => {
     const a = e.target.dataset.a
-    if (a === 'play') { if (t >= DUR) seek(0); setPlaying(!playing) }
+    if (a === 'play') { if (t >= outDur) seek(0); setPlaying(!playing) }
     if (a === 'restart') { seek(0); setPlaying(true) }
   })
-  range.addEventListener('input', () => { setPlaying(false); seek((range.value / 1000) * DUR) })
+  range.addEventListener('input', () => { setPlaying(false); seek((range.value / 1000) * outDur) })
   addEventListener('keydown', (e) => {
     if (e.code === 'Space') { e.preventDefault(); playBtn.click() }
     if (e.key === 'r' || e.key === 'R') ctl.querySelector('[data-a=restart]').click()
@@ -65,15 +65,33 @@
   addEventListener('resize', fit)
 
   // ── apply the state for time t ────────────────────────────
+  // voice/<ad>/manifest.json can stretch the timeline to fit the voices:
+  // `warp` maps real time to the page's own time.
+  let warp = null, outDur = DUR
+  const pageT = (x) => {
+    if (!warp) return x
+    for (let i = 1; i < warp.length; i++) {
+      const [n0, o0] = warp[i - 1], [n1, o1] = warp[i]
+      if (x <= n1) return n1 === n0 ? o1 : o0 + (x - n0) * (o1 - o0) / (n1 - n0)
+    }
+    return Math.min(DUR, x - (outDur - DUR))
+  }
   function apply() {
+    const real = t
+    t = pageT(real)
+    try { applyAt() } finally { t = real }
+    for (const s of soundHooks) s(real)
+    range.value = (t / outDur) * 1000
+    timeLbl.textContent = t.toFixed(1) + ' / ' + outDur.toFixed(0) + 's'
+  }
+  function applyAt() {
     for (const x of timed) x.el.classList.toggle('in', t >= x.t && t < x.u)
     for (const s of scenes) s.el.classList.toggle('on', t >= s.s && t < s.e)
     for (const x of typers) x.el.textContent = x.full.slice(0, clamp(Math.floor((t - x.t) * x.cps), 0, x.full.length))
     for (const h of hooks) h(t)
-    range.value = (t / DUR) * 1000
-    timeLbl.textContent = t.toFixed(1) + ' / ' + DUR.toFixed(0) + 's'
   }
-  function seek(x) { t = clamp(x, 0, DUR); apply() }
+  const soundHooks = []
+  function seek(x) { t = clamp(x, 0, outDur); apply() }
 
   let fitW = 0, fitH = 0
   function tick(now) {
@@ -81,7 +99,7 @@
     if (fitW !== de.clientWidth || fitH !== de.clientHeight) { fitW = de.clientWidth; fitH = de.clientHeight; fit() }
     if (playing) {
       t += (now - last) / 1000
-      if (t >= DUR) { if (loop) t = 0; else { t = DUR; setPlaying(false) } }
+      if (t >= outDur) { if (loop) t = 0; else { t = outDur; setPlaying(false) } }
       apply()
     }
     last = now
@@ -147,11 +165,12 @@
     const name = location.pathname.split('/').pop().replace(/\.html$/, '')
     fetch(`voice/${name}/manifest.json`).then((r) => (r.ok ? r.json() : null)).then((m) => {
       if (!m) return
+      if (m.warp) { warp = m.warp; outDur = m.dur }
       for (const c of m.clips) { const a = new Audio(`voice/${name}/${c.file}`); a.volume = Math.min(1, c.vol); a.preload = 'auto'; sounds.push({ ...c, a }) }
     }).catch(() => {})
   }
   let heard = 0
-  hooks.push((now) => {
+  soundHooks.push((now) => {
     if (!sounds.length) return
     if (!playing || now < heard - 0.05) { for (const s of sounds) { if (!s.a.paused) s.a.pause() } }
     if (playing) for (const s of sounds) {

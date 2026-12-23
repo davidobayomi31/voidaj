@@ -29,8 +29,12 @@ const names = process.argv.slice(2).length ? process.argv.slice(2) : ALL
 
 fs.mkdirSync(OUT, { recursive: true })
 
-// The ad's sound: the voice-over and effects from voice.mjs, each placed at its
-// moment, or silence when an ad has none yet.
+// The ad's sound: the voice-over, effects and music bed from voice.mjs, each
+// placed at its moment, or silence when an ad has none yet.
+// Mix (from short-form ad audio practice): the music ducks about 8-10 dB
+// whenever someone speaks (fast attack, slow release), fades in and out, and
+// the whole ad is levelled to -14 LUFS with peaks under -1.5 dBTP, the usual
+// target for TikTok / Reels / Shorts.
 function audioArgs(name, seconds) {
   const mf = path.join(adsDir, 'voice', name, 'manifest.json')
   const silent = ['-f', 'lavfi', '-t', String(seconds), '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100', '-map', '0:v', '-map', '1:a']
@@ -38,12 +42,33 @@ function audioArgs(name, seconds) {
   const clips = JSON.parse(fs.readFileSync(mf, 'utf8')).clips.filter((c) => c.t < seconds)
   if (!clips.length) return silent
   const inputs = clips.flatMap((c) => ['-i', path.join(adsDir, 'voice', name, c.file)])
-  const parts = clips.map((c, i) => {
+  const fmt = 'aformat=sample_rates=44100:channel_layouts=stereo'
+  const parts = []
+  const voice = [], fx = []
+  let musicLabel = null
+  clips.forEach((c, i) => {
     const ms = Math.round(c.t * 1000)
-    return `[${i + 1}:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=${c.vol},adelay=${ms}|${ms}[a${i}]`
+    if (c.kind === 'music') {
+      const out = Math.max(0, seconds - 1.6).toFixed(2)
+      parts.push(`[${i + 1}:a]${fmt},volume=${c.vol},atrim=0:${seconds},afade=t=in:d=0.4,afade=t=out:st=${out}:d=1.5[m${i}]`)
+      musicLabel = `m${i}`
+    } else {
+      parts.push(`[${i + 1}:a]${fmt},volume=${c.vol},adelay=${ms}|${ms}[a${i}]`)
+      ;(c.kind === 'voice' ? voice : fx).push(`[a${i}]`)
+    }
   })
-  const mix = clips.map((_, i) => `[a${i}]`).join('') + `amix=inputs=${clips.length}:normalize=0:dropout_transition=0,alimiter=limit=0.95,apad,atrim=0:${seconds}[aout]`
-  return [...inputs, '-filter_complex', [...parts, mix].join(';'), '-map', '0:v', '-map', '[aout]']
+  const bus = []
+  if (voice.length) {
+    parts.push(`${voice.join('')}amix=inputs=${voice.length}:normalize=0:dropout_transition=0,apad${musicLabel ? ',asplit=2[vo][key]' : '[vo]'}`)
+    bus.push('[vo]')
+  }
+  if (fx.length) { parts.push(`${fx.join('')}amix=inputs=${fx.length}:normalize=0:dropout_transition=0,apad[fx]`); bus.push('[fx]') }
+  if (musicLabel) {
+    if (voice.length) { parts.push(`[${musicLabel}][key]sidechaincompress=threshold=0.015:ratio=6:attack=15:release=700:makeup=1[md]`); bus.push('[md]') }
+    else bus.push(`[${musicLabel}]`)
+  }
+  parts.push(`${bus.join('')}amix=inputs=${bus.length}:normalize=0:dropout_transition=0,atrim=0:${seconds},loudnorm=I=-14:TP=-1.5:LRA=11,aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=0:${seconds}[aout]`)
+  return [...inputs, '-filter_complex', parts.join(';'), '-map', '0:v', '-map', '[aout]']
 }
 
 async function render(name) {
@@ -62,7 +87,20 @@ async function render(name) {
     await page.evaluate(() => document.fonts.ready)
     await page.evaluate(() => { window.__t0 = new Map() })
 
-    const seconds = LIMIT ? Math.min(LIMIT, dur) : dur
+    // voice.mjs may have stretched the timeline to fit the voices.
+    const mfPath = path.join(adsDir, 'voice', name, 'manifest.json')
+    const mf = fs.existsSync(mfPath) ? JSON.parse(fs.readFileSync(mfPath, 'utf8')) : null
+    const outDur = mf?.dur || dur
+    const pageTime = (x) => {
+      const w = mf?.warp
+      if (!w) return x
+      for (let i = 1; i < w.length; i++) {
+        const [n0, o0] = w[i - 1], [n1, o1] = w[i]
+        if (x <= n1) return n1 === n0 ? o1 : o0 + (x - n0) * (o1 - o0) / (n1 - n0)
+      }
+      return Math.min(dur, x - (outDur - dur))
+    }
+    const seconds = LIMIT ? Math.min(LIMIT, outDur) : outDur
     const total = Math.round(seconds * FPS)
     const outFile = path.join(OUT, name + (LIMIT ? '-test' : '') + '.mp4')
     const ff = spawn(ffmpegPath, [
@@ -76,7 +114,7 @@ async function render(name) {
 
     const started = Date.now()
     for (let i = 0; i < total; i++) {
-      const t = i / FPS
+      const t = pageTime(i / FPS)
       await page.evaluate((t) => {
         window.Ad.seek(t)
         for (const a of document.getAnimations()) {

@@ -6,7 +6,9 @@
 //   node voice.mjs --list              # the voices in your ElevenLabs account
 //
 // Each ad page carries its script in <script type="application/json" id="voice">:
-//   { "lines": [{ "t": 0.4, "who": "narrator", "text": "…" }], "sfx": [{ "t": 3.7, "name": "ping", "vol": 0.6 }] }
+//   { "music": { "style": "tomorrow", "vol": 0.3 }, "lines": [{ "t": 0.4, "who": "narrator", "text": "[excited] …" }],
+//     "sfx": [{ "t": 3.7, "name": "ping", "vol": 0.6 }] }
+// Lines can carry Eleven v3/v4 audio tags like [sighs] or [laughs]; keep them sparing.
 // Clips are cached by voice + text, so editing one line only re-makes that line.
 // It writes ../voice/<ad>/manifest.json, which export.mjs mixes into the MP4
 // and ad.js plays while you preview.
@@ -54,14 +56,29 @@ const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 1
 const cacheDir = path.join(voiceDir, '_cache')
 fs.mkdirSync(cacheDir, { recursive: true })
 
+// Put a Voice Library voice in your account (needs the key's Voices: write).
+const added = new Set()
+async function ensureVoice(v) {
+  if (!v.owner || added.has(v.id)) return
+  const mine = await api(`/v1/voices/${v.id}`)
+  if (!mine.ok) {
+    const r = await api(`/v1/voices/add/${v.owner}/${v.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ new_name: v.note.split(':')[0] + ' (VOIDAJ ads)' }) })
+    // Paid plans can speak with a library voice without adding it, so this is a nicety.
+    if (r.ok) console.log(`  added  ${v.note.split(':')[0]} to your voices`)
+    else console.log(`  (couldn't add ${v.note.split(':')[0]} to your voices, using it from the library: ${r.status})`)
+  }
+  added.add(v.id)
+}
+
 async function speak(who, text) {
   const v = cfg.voices[who]
   if (!v) throw new Error(`No voice called "${who}" in voices.json`)
+  await ensureVoice(v)
   const file = path.join(cacheDir, `${who}-${hash(v.id + JSON.stringify(v.settings) + cfg.model + text)}.mp3`)
   if (!fs.existsSync(file)) {
     const r = await api(`/v1/text-to-speech/${v.id}?output_format=mp3_44100_128`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, model_id: cfg.model, voice_settings: { use_speaker_boost: true, ...v.settings } }),
+      body: JSON.stringify({ text, model_id: v.model || cfg.model, voice_settings: { use_speaker_boost: true, ...v.settings } }),
     })
     if (!r.ok) throw new Error(`ElevenLabs refused "${text}" (${who}): ${r.status} ${await r.text()}`)
     fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()))
@@ -82,6 +99,24 @@ async function sfx(name) {
     if (!r.ok) throw new Error(`ElevenLabs refused sound "${name}": ${r.status} ${await r.text()}`)
     fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()))
     console.log(`  sound  ${name}`)
+  }
+  return file
+}
+
+// One instrumental bed per ad, a little longer than the ad so it can fade out.
+async function music(style, seconds) {
+  const prompt = cfg.music[style]
+  if (!prompt) throw new Error(`No music style called "${style}" in voices.json`)
+  const ms = Math.min(600000, Math.max(3000, Math.round(seconds * 1000) + 1500))
+  const file = path.join(cacheDir, `music-${style}-${hash(prompt + ms)}.mp3`)
+  if (!fs.existsSync(file)) {
+    const r = await api('/v1/music?output_format=mp3_44100_128', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt, music_length_ms: ms, force_instrumental: true }),
+    })
+    if (!r.ok) throw new Error(`ElevenLabs refused music "${style}": ${r.status} ${await r.text()}`)
+    fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()))
+    console.log(`  music  ${style} (${(ms / 1000).toFixed(1)}s)`)
   }
   return file
 }
@@ -112,13 +147,41 @@ for (const page of pages) {
     fs.copyFileSync(src, path.join(outDir, file))
     clips.push({ t: s.t, file, kind: 'sfx', name: s.name, len: +seconds(src).toFixed(2), vol: s.vol ?? 0.5 })
   }
-  // Warn when a line runs into the next one, or past the end.
+  // Fit the timeline to the real voices. Each stretch from one line's start to
+  // the next is made long enough for the line (+ a breath); visuals in that
+  // stretch play a little slower. `warp` maps output time to the page's own
+  // time; export.mjs and ad.js both follow it, and effects keep their place.
+  const GAP = 0.18
   const voices = clips.filter((c) => c.kind === 'voice').sort((a, b) => a.t - b.t)
+  const warp = [[0, 0]]
+  let shift = 0
   voices.forEach((c, i) => {
-    const next = voices[i + 1]?.t ?? dur
-    const over = c.t + c.len - next
-    if (over > 0.05) console.warn(`  ! "${c.text}" runs ${over.toFixed(2)}s into the next line. Move the next line later or shorten this one.`)
+    const a = c.t, b = voices[i + 1]?.t ?? dur
+    const need = c.len + (voices[i + 1] ? GAP : 0.4)
+    if (warp[warp.length - 1][1] !== a) warp.push([a + shift, a])
+    const slot = b - a
+    if (need > slot) shift += need - slot
+    warp.push([b + shift, b])
   })
-  fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify({ ad: name, dur, clips }, null, 2))
+  const outDur = +(dur + shift).toFixed(2)
+  const toOut = (x) => {
+    for (let i = 1; i < warp.length; i++) {
+      const [n0, o0] = warp[i - 1], [n1, o1] = warp[i]
+      if (x <= o1) return o1 === o0 ? n0 : n0 + (x - o0) * (n1 - n0) / (o1 - o0)
+    }
+    return x + shift
+  }
+  for (const c of clips) if (c.kind !== 'music') c.t = +toOut(c.t).toFixed(3)
+  if (shift > 0.01) console.log(`  timeline stretched ${shift.toFixed(2)}s to fit the voices (${dur}s → ${outDur}s)`)
+  let src = null
+  if (script.music) {
+    try { src = await music(script.music.style, outDur) } catch (e) { console.warn(`  ! no music for now: ${e.message.slice(0, 160)}`) }
+  }
+  if (src) {
+    const file = `music-${script.music.style}.mp3`
+    fs.copyFileSync(src, path.join(outDir, file))
+    clips.push({ t: 0, file, kind: 'music', style: script.music.style, len: +seconds(src).toFixed(2), vol: script.music.vol ?? 0.3 })
+  }
+  fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify({ ad: name, dur: outDur, pageDur: dur, warp: shift > 0.01 ? warp : null, clips }, null, 2))
   console.log(`  → voice/${name}/manifest.json (${clips.length} clips)`)
 }

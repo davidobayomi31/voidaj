@@ -73,7 +73,8 @@
   .phone .go { margin-top: 70px; height: 120px; border-radius: 32px; background: #111; color: #fff; display: grid; place-items: center; font-size: 48px; font-weight: 700; transition: background .3s; }
   .phone .go.in { background: var(--green); }
   .phone .acc { position: absolute; left: 24px; right: 24px; top: 24px; padding: 26px 32px; border-radius: 36px; background: #111; color: #fff; font-size: 40px; font-weight: 600; display: flex; gap: 22px; align-items: center; transform: translateY(-200px); transition: transform .6s var(--spring); }
-  .phone .acc.in { transform: none; }
+  .phone .acc { opacity: 0; }
+  .phone .acc.in { transform: none; opacity: 1; }
   .phone .acc i { width: 56px; height: 56px; border-radius: 50%; background: var(--grad); display: grid; place-items: center; font-style: normal; font-weight: 800; flex: none; }
 
   .stage { position: absolute; inset: 0; transform-origin: 50% 70%; transition: transform 3s var(--ease); }
