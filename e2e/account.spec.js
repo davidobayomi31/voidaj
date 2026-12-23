@@ -81,11 +81,26 @@ test('a wrong sign-up code is refused, and a new code works', async ({ page }) =
   await expect(page).toHaveURL(/\/welcome/)
 })
 
+test('"Forgot password?" is on the first sign-in screen, and on the email screen', async ({ page }) => {
+  // Nuel, Dec 23: it only showed after "Continue with email".
+  await page.goto('/auth?mode=login')
+  const first = page.getByRole('button', { name: 'Forgot password?' })
+  await expect(first).toBeVisible()
+  await expect(first).toBeInViewport()
+  await first.click()
+  await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible()
+  await page.getByRole('button', { name: 'Back to sign in' }).click()
+  await expect(page.getByRole('button', { name: 'Forgot password?' })).toBeVisible()
+  // Not on Create account, where nobody has a password yet.
+  await page.getByRole('tab', { name: 'Create account' }).click()
+  await expect(page.getByRole('button', { name: 'Forgot password?' })).toHaveCount(0)
+})
+
 test('forgot password: a code, a new password, and the old one stops working', async ({ page, browser }) => {
   const { email } = await quickAccount(page)
   await page.context().clearCookies()
+  // Straight from the first sign-in screen, as Nuel expected.
   await page.goto('/auth?mode=login')
-  await page.getByRole('button', { name: 'Continue with email' }).click()
   await page.getByRole('button', { name: 'Forgot password?' }).click()
   await page.getByPlaceholder('you@example.com').fill(email)
   await page.getByRole('button', { name: 'Send me a code' }).click()

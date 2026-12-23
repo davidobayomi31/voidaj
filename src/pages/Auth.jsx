@@ -233,6 +233,12 @@ export default function Auth() {
               onClick={() => { setError(''); setStep('email') }}>
               <Icon name="mail" size={17} /> Continue with email
             </button>
+            {/* Nuel, Dec 23: "it doesn't show on the sign in page if someone
+                forgot their password". It was only on the next screen, after
+                "Continue with email", so the first sign-in screen had none. */}
+            {mode === 'login' && (
+              <button type="button" className="link-btn auth-forgot auth-forgot-first" onClick={() => { setError(''); setResetSent(false); setStep('forgot') }}>Forgot password?</button>
+            )}
             {error && <div className="auth-error"><Icon name="shield" size={14} /> {error}</div>}
           </>
         ) : (

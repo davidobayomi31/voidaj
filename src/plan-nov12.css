@@ -1178,6 +1178,8 @@ body.sheet-open { overflow: hidden; }
 :root[data-mode="dark"] .adm-suspended { color: #FCD34D; }
 /* Forgot password (Dec 3). */
 .auth-forgot { align-self: flex-end; margin-top: -6px; font-size: 13.5px; }
+/* On the first sign-in screen, under "Continue with email": centred, with room above. */
+.auth-forgot.auth-forgot-first { display: block; align-self: center; margin: 12px auto 0; }
 .auth-sub { margin: 4px 0 0; font-size: 18px; font-weight: 700; }
 
 /* ── Phones: easier to tap, more room to breathe (David, Dec 3: "on mobile
