@@ -52,9 +52,10 @@ export function LevelCard({ j, compact = false }) {
 // Invite friends (Nuel, Nov 12: "create something whereby people can refer
 // other people to join and that increases their status… the more people
 // they refer the bar increases to a new status"). Each friend who joins
-// from your link is worth points towards your next citizen level.
+// from your link is worth points towards your next citizen level, once
+// they're active (Dec 23), and counts towards referral unlocks (/invite).
 export const REFERRAL_POINTS = 10
-export function InviteCard({ user, count }) {
+export function InviteCard({ user, count, label = 'joined' }) {
   const [copied, setCopied] = useState(false)
   const link = `${location.origin}/auth?ref=${encodeURIComponent(user.id)}`
   const share = async () => {
@@ -65,8 +66,8 @@ export function InviteCard({ user, count }) {
   }
   return (
     <section className="card bd-section bd-invite">
-      <div className="row-head"><h2>Invite friends, rise faster</h2><span className="meta-dim">{count} joined</span></div>
-      <p className="meta-dim">Every friend who joins from your link adds <b>{REFERRAL_POINTS} points</b> to your bar, moving you from New Citizen to Resident, Neighbour and beyond. Bring one for the Recruiter badge and ten for Ambassador.</p>
+      <div className="row-head"><h2>Invite friends, rise faster</h2><span className="meta-dim">{count} {label}</span></div>
+      <p className="meta-dim">Every active friend adds <b>{REFERRAL_POINTS} points</b> to your bar and counts towards your unlocks: extras at 5, 15, 30 and 50 friends. A friend counts once they confirm their email and post or join a community in their first week. <Link to="/invite">See what you unlock</Link></p>
       <div className="bd-invite-row">
         <input readOnly value={link} aria-label="Your invite link" onFocus={(e) => e.target.select()} />
         <button className="btn primary small" onClick={share}><Icon name={copied ? 'check' : 'share'} size={14} /> {copied ? 'Copied' : 'Share link'}</button>
@@ -159,7 +160,7 @@ export default function Badges() {
       {j && tab === 'mine' && (
         <>
           <LevelCard j={j} />
-          <InviteCard user={user} count={j.stats?.referrals ?? 0} />
+          <InviteCard user={user} count={j.stats?.referrals ?? 0} label="active" />
           <section className="card bd-section">
             <div className="row-head"><h2>Your badges ({mine.length})</h2><button className="link-btn" onClick={() => setTab('discover')}>See all</button></div>
             {mine.length === 0 ? <p className="meta-dim">No badges yet. Post, spark, join communities and host events to earn them.</p> : (

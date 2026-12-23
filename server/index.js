@@ -38,8 +38,9 @@ import { businessRoutes, businessContext, countEnquiry } from './business.js'
 import { founderRoutes, trackingMiddleware, audit } from './founder.js'
 import { adminSafetyRoutes, isBannedEmail } from './admin-safety.js'
 import { previewRoutes } from './previews.js'
+import { unlockRoutes, requireUnlock, hasUnlock, lockedMessage } from './unlocks.js'
 import { dec18Routes, twoStepPassed, startLifespan } from './dec18.js'
-import { storeImage, cleanCover, isStoredLink, storeDataUrl, startUpload, appendChunk, finishUpload, imageInfo, loadRange, typeForExt, sweepUploads } from './storage.js'
+import { storeImage, cleanCover, isStoredLink, storeDataUrl, startUpload, appendChunk, finishUpload, imageInfo, loadRange, typeForExt, sweepUploads, maxBytes } from './storage.js'
 import { requestLogger, errorHandler, healthHandler } from './monitoring.js'
 import { VERIFICATION_IS_REAL } from './verification.js'
 import globeRoutes from './globe.js'
@@ -253,6 +254,8 @@ app.post('/api/auth/register/resend', async (req, res) => {
   const email = String(req.body?.email || '').toLowerCase()
   if (!guard.signupCodeFirst()) return err(res, 400, 'Nothing to resend.')
   if (await guard.over(`signupcode:${email}`, guard.LIMITS.emailCode)) return err(res, 429, 'We’ve sent a few codes already. Please wait a while before asking for another.')
+  // This was checked but never counted, so "Send a new code" had no limit.
+  if (guard.limitsOn()) await guard.record(`signupcode:${email}`)
   const r = await guard.resendSignupCode(email)
   if (r.error) return err(res, 400, r.error)
   res.json({ ok: true, sent: r.sent, ...(r.sent || process.env.NODE_ENV === 'production' ? {} : { devCode: r.code }) })
@@ -320,6 +323,9 @@ app.post('/api/auth/login', async (req, res) => {
   const row = await getUserByLogin(email || '')
   if (!row || row.is_seed || row.deleted_at || !checkPassword(password || '', row.password_hash)) {
     await guard.loginFailed(req, email || '')
+    // Someone who closed the page before typing their sign-up code has no
+    // account yet. "Wrong email or password" sent them in circles.
+    if (!row && await guard.pendingSignup(email)) return err(res, 401, 'You haven’t finished creating this account. Tap Create account, sign up again with this email, and type the code we send you.', { code: 'unfinished_signup' })
     return err(res, 401, 'Wrong email, username or password.')
   }
   if (row.suspended_at) return err(res, 403, 'This account is suspended. If you think this is a mistake, email hello@voidaj.com.')
@@ -881,6 +887,8 @@ adminSafetyRoutes(app, { q, requireAuth, requireAdmin, err, audit, eraseAccount,
 
 // The Founder Dashboard's numbers, money, exports and access (Dec 3).
 founderRoutes(app, { q, requireAuth, requireAdmin, err, publicUser })
+// Referral unlocks: the tiers, where you stand, and the custom title.
+unlockRoutes(app, { requireAuth, requireAdmin, err, publicUser, audit })
 
 // Growth and usage numbers for the Admin → Analytics tab.
 app.get('/api/admin/analytics', requireAuth, requireAdmin, async (_req, res) => {
@@ -970,7 +978,9 @@ const COMMUNITY_ACCENTS = ['#C0342A', '#1F5FA8', '#1B7F3B', '#6B3FA0', '#B45309'
 const cleanList = (v, max, len) => (Array.isArray(v) ? v : [])
   .map((x) => String(x).trim().slice(0, len)).filter(Boolean).slice(0, max)
 
-app.post('/api/communities', requireAuth, guard.requireConfirmed, async (req, res) => {
+// Starting one is a referral unlock (Local Voice, server/unlocks.js);
+// joining stays open to everyone.
+app.post('/api/communities', requireAuth, guard.requireConfirmed, requireUnlock('start-community'), async (req, res) => {
   const b = req.body || {}
   const name = String(b.name || '').trim().slice(0, 60)
   if (name.length < 3) return err(res, 400, 'Give the community a name (at least 3 letters).')
@@ -1041,6 +1051,12 @@ app.post('/api/uploads', requireAuth, async (req, res) => {
 // the signed link it returns, or pieces of at most 3 MB to /chunk → finish.
 // The post or message then carries only the link (server/storage.js).
 const MEDIA_FOLDERS = { post: 'posts', message: 'messages', chat: 'chats', status: 'statuses', ticket: 'tickets', verification: 'verification', ad: 'ads' }
+// The largest video this server takes right now (50 MB with cloud storage,
+// 25 MB through the database), so the picker can say no before the person
+// writes their post instead of failing at Post.
+app.get('/api/media/limits', requireAuth, (req, res) => {
+  res.json({ videoMaxBytes: maxBytes('video'), gifMaxBytes: maxBytes('image', 'image/gif') })
+})
 app.post('/api/media/uploads', requireAuth, async (req, res) => {
   try {
     res.json(await startUpload({ type: req.body?.type, size: req.body?.size, folder: MEDIA_FOLDERS[req.body?.for] || 'posts', ownerId: req.userId, fallback: !!req.body?.fallback }))
@@ -1796,9 +1812,15 @@ app.get('/api/statuses', async (req, res) => {
   res.json({ groups })
 })
 
+// Status extras (Neighbour, a referral unlock): a status can stay up for
+// 48 hours instead of 24. The backgrounds are CSS gradients of about 41
+// characters, so the limit is 80 (40 cut the last colour off).
+const STATUS_EXTRA_TTL = 48 * 60 * 60 * 1000
 app.post('/api/statuses', requireAuth, async (req, res) => {
   const text = String(req.body?.text || '').trim().slice(0, 240)
-  const bg = String(req.body?.bg || '').slice(0, 40)
+  const bg = String(req.body?.bg || '').slice(0, 80)
+  const longer = Number(req.body?.keepFor) === 48
+  if (longer && !(await hasUnlock(req.userRow, 'status-extras'))) return res.status(403).json(lockedMessage('status-extras'))
   let image = ''
   if (req.body?.image) {
     try {
@@ -1810,7 +1832,7 @@ app.post('/api/statuses', requireAuth, async (req, res) => {
   const id = uid('st')
   const t = now()
   await q.run('INSERT INTO statuses (id, user_id, image, text, bg, city, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    id, req.userId, image, text, bg, me?.city || '', t, t + STATUS_TTL)
+    id, req.userId, image, text, bg, me?.city || '', t, t + (longer ? STATUS_EXTRA_TTL : STATUS_TTL))
   res.json({ ok: true, id })
 })
 
@@ -2585,7 +2607,12 @@ async function statusContext(id) {
     sub: 'Status', image: String(st.image || '').startsWith('data:') ? '' : st.image || '', link: '' }
 }
 
+// Disappearing messages: expired ones are deleted for both people whenever
+// either of them opens their messages (and by the hourly cron).
+const dropExpiredDms = (userId) => q.run('DELETE FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at <= ? AND (from_id = ? OR to_id = ?)', now(), userId, userId)
+
 app.get('/api/messages', requireAuth, async (req, res) => {
+  await dropExpiredDms(req.userId)
   const rows = await q.all(`
     SELECT other_id, MAX(created_at) AS last_at FROM (
       SELECT to_id AS other_id, created_at FROM dm_messages WHERE from_id = ?
@@ -2616,6 +2643,8 @@ app.get('/api/messages', requireAuth, async (req, res) => {
 })
 
 // Disappearing messages: one timer per pair of people (Nuel, Dec 20).
+// Setting a timer is a Neighbour referral unlock when an admin has that lock
+// on (server/unlocks.js); anyone in the chat can always switch it off.
 const VANISH_CHOICES = [0, 24 * 3600, 7 * 24 * 3600, 90 * 24 * 3600]
 const pairOf = (x, y) => (x < y ? [x, y] : [y, x])
 const vanishFor = async (x, y) => Number((await q.get('SELECT seconds FROM dm_vanish WHERE a_id = ? AND b_id = ?', ...pairOf(x, y)))?.seconds || 0)
@@ -2624,6 +2653,7 @@ app.post('/api/messages/:userId/vanish', requireAuth, async (req, res) => {
   if (!other) return err(res, 404, 'Person not found.')
   const seconds = Number(req.body?.seconds)
   if (!VANISH_CHOICES.includes(seconds)) return err(res, 400, 'Choose Off, 24 hours, 7 days or 90 days.')
+  if (seconds && !(await hasUnlock(req.userRow, 'disappearing-messages'))) return res.status(403).json(lockedMessage('disappearing-messages'))
   const [a, b] = pairOf(req.userId, other.id)
   await q.run(`INSERT INTO dm_vanish (a_id, b_id, seconds, set_by, set_at) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT (a_id, b_id) DO UPDATE SET seconds = EXCLUDED.seconds, set_by = EXCLUDED.set_by, set_at = EXCLUDED.set_at`, a, b, seconds, req.userId, now())
@@ -2633,6 +2663,7 @@ app.post('/api/messages/:userId/vanish', requireAuth, async (req, res) => {
 app.get('/api/messages/:userId', requireAuth, async (req, res) => {
   const other = await getUserById(req.params.userId)
   if (!other) return err(res, 404, 'Person not found.')
+  await dropExpiredDms(req.userId)
   await q.run('UPDATE dm_messages SET read = 1 WHERE from_id = ? AND to_id = ?', other.id, req.userId)
   // The latest 200: an open chat asks again every few seconds, and sending
   // the whole history each time was needless traffic (egress, Dec 18).
@@ -2677,8 +2708,9 @@ app.post('/api/messages/:userId', requireAuth, async (req, res) => {
   }
   const id = uid('dm')
   const vanish = await vanishFor(req.userId, other.id)
+  const sentAt = now()
   await q.run('INSERT INTO dm_messages (id, from_id, to_id, body, media, context, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    id, req.userId, other.id, body, JSON.stringify(media), context ? JSON.stringify(context) : '', now(), vanish ? now() + vanish * 1000 : null)
+    id, req.userId, other.id, body, JSON.stringify(media), context ? JSON.stringify(context) : '', sentAt, vanish ? sentAt + vanish * 1000 : null)
   await countEnquiry(context)
   res.json({ message: serializeDm(await q.get('SELECT * FROM dm_messages WHERE id = ?', id)) })
 })
@@ -2772,7 +2804,9 @@ app.get('/api/communities/:id/live', async (req, res) => {
   res.json({ stream: row ? await serializeLive(await q.get('SELECT * FROM live_streams WHERE id = ?', row.id)) : null })
 })
 
-app.post('/api/communities/:id/live/start', requireAuth, async (req, res) => {
+// Hosting is a referral unlock for now (Community Pillar: "host Live rooms
+// first", server/unlocks.js). Watching stays open to everyone.
+app.post('/api/communities/:id/live/start', requireAuth, requireUnlock('live-first'), async (req, res) => {
   const community = await q.get('SELECT id FROM communities WHERE id = ?', req.params.id)
   if (!community) return err(res, 404, 'Community not found.')
   const member = await q.get('SELECT 1 FROM memberships WHERE user_id = ? AND community_id = ?', req.userId, community.id)

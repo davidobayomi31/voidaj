@@ -28,11 +28,19 @@ const AppleLogo = () => (
 // "Continue with Google / Apple". Each goes to the server, which hands the
 // browser to Google or Apple and brings it back signed in. A provider whose
 // keys aren't set yet shows its button greyed out.
+// Google refuses sign-in inside the Instagram and Facebook apps' built-in
+// browsers ("disallowed_useragent"), so a link opened from there failed at
+// Google with no explanation.
+export const inAppBrowser = (ua = typeof navigator !== 'undefined' ? navigator.userAgent : '') => /Instagram|FBAN|FBAV|FB_IAB|Messenger/i.test(ua)
+
 function SocialSignIn({ locked, onGo }) {
   const [on, setOn] = useState(null)
   useEffect(() => { api.authProviders().then(setOn).catch(() => setOn({ google: false, apple: false })) }, [])
   return (
     <div className="auth-social">
+      {inAppBrowser() && on?.google && (
+        <p className="meta-dim auth-inapp" role="note">Google sign-in doesn’t work inside this app’s browser. Tap ⋯ and choose “Open in browser”, or use your email below.</p>
+      )}
       {[['google', 'Google', <GoogleG key="g" />], ['apple', 'Apple', <AppleLogo key="a" />]].map(([id, label, logo]) => (
         on?.[id]
           ? (locked

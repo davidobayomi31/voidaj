@@ -18,6 +18,8 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './Icons.jsx'
 import '../camera.css'
+import { PHOTO_FILTERS, filterById, cssFilter, applyFilter } from '../photoFilters.js'
+import { useUnlocks, LockedNoteFor } from '../unlocks.jsx'
 
 export const MEDIA_MAX = 5
 const PHOTO_MAX_MB = 10
@@ -92,9 +94,17 @@ async function prepareGif(file) {
   return blobItem('image', file, { width: img?.width || undefined, height: img?.height || undefined })
 }
 
-// A video from the gallery: up to 60 seconds and 50MB.
+// What the server takes: 50MB with cloud storage, 25MB without. The picker
+// used to allow 50MB everywhere, so a 30MB video failed only at Post.
+let serverVideoMax = null
+const videoMaxBytes = () => serverVideoMax || (serverVideoMax = fetch('/api/media/limits', { credentials: 'same-origin' })
+  .then((r) => (r.ok ? r.json() : {})).then((d) => d.videoMaxBytes || VIDEO_MAX_MB * 1024 * 1024)
+  .catch(() => { serverVideoMax = null; return VIDEO_MAX_MB * 1024 * 1024 }))
+
+// A video from the gallery: up to 60 seconds and 50MB (25MB without cloud storage).
 async function prepareVideo(file) {
-  if (file.size > VIDEO_MAX_MB * 1024 * 1024) throw new Error(`Videos can be up to ${VIDEO_MAX_MB}MB.`)
+  const max = await videoMaxBytes()
+  if (file.size > max) throw new Error(`Videos can be up to ${Math.round(max / 1024 / 1024)}MB. Trim it or pick a shorter one.`)
   const item = blobItem('video', file)
   const meta = await new Promise((resolve) => {
     const v = document.createElement('video')
@@ -377,32 +387,18 @@ function CameraCapture({ onAdd, onClose, onPick, allowVideo = true }) {
 
 // ── Simple photo editor: crop to a shape, move, zoom, rotate ───────────
 const ASPECTS = [{ id: 'orig', label: 'Original' }, { id: '1', label: 'Square', v: 1 }, { id: '45', label: '4:5', v: 4 / 5 }, { id: '169', label: '16:9', v: 16 / 9 }]
-// Filters and light (Nuel's Camera & Media Studio ideas, Dec 21). Each is a
-// CSS filter, so the preview and the saved photo look the same.
-const PHOTO_FILTERS = [
-  { id: 'none', label: 'Original', css: '' },
-  { id: 'vivid', label: 'Vivid', css: 'saturate(1.35) contrast(1.08)' },
-  { id: 'warm', label: 'Warm', css: 'sepia(.22) saturate(1.2) hue-rotate(-8deg)' },
-  { id: 'cool', label: 'Cool', css: 'saturate(1.05) hue-rotate(12deg) brightness(1.03)' },
-  { id: 'mono', label: 'Mono', css: 'grayscale(1) contrast(1.1)' },
-  { id: 'fade', label: 'Fade', css: 'contrast(.88) brightness(1.08) saturate(.85)' },
-  { id: 'drama', label: 'Drama', css: 'contrast(1.3) saturate(1.1) brightness(.95)' },
-]
+// Light, contrast and colour sliders (Nuel's Camera & Media Studio ideas,
+// Dec 21). They're filter steps like the ones in photoFilters.js, applied
+// after the chosen filter, so the preview and the saved photo match.
 const ADJUST = [
-  { id: 'brightness', label: 'Light', icon: 'sun' },
-  { id: 'contrast', label: 'Contrast', icon: 'contrast' },
-  { id: 'saturate', label: 'Colour', icon: 'sparkle' },
+  { id: 'brightness', label: 'Light' },
+  { id: 'contrast', label: 'Contrast' },
+  { id: 'saturate', label: 'Colour' },
 ]
-const filterCss = (filterId, adj) => [
-  PHOTO_FILTERS.find((f) => f.id === filterId)?.css || '',
-  ...ADJUST.map((a) => (Math.abs(adj[a.id] - 1) > 0.01 ? `${a.id}(${adj[a.id].toFixed(2)})` : '')),
-].filter(Boolean).join(' ')
 
 export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null }) {
-  const [filterId, setFilterId] = useState('none')
   const [adj, setAdj] = useState({ brightness: 1, contrast: 1, saturate: 1 })
   const [panel, setPanel] = useState('crop') // crop | filters | adjust
-  const look = filterCss(filterId, adj)
   const frameRef = useRef(null)
   const dragRef = useRef(null)
   const [img, setImg] = useState(null)
@@ -411,6 +407,11 @@ export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null 
   const [z, setZ] = useState(1)
   const [off, setOff] = useState({ x: 0, y: 0 })
   const [frame, setFrame] = useState({ w: 0, h: 0 })
+  // Filters: four for everyone, four more with Resident (a referral unlock).
+  const [filterId, setFilterId] = useState('none')
+  const [showLock, setShowLock] = useState(false)
+  const unlocks = useUnlocks()
+  const steps = [...filterById(filterId).steps, ...ADJUST.filter((a) => Math.abs(adj[a.id] - 1) > 0.01).map((a) => [a.id, adj[a.id]])]
 
   useEffect(() => {
     const im = new Image()
@@ -461,11 +462,15 @@ export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null 
     c.width = outW; c.height = outH
     const ctx = c.getContext('2d')
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, outW, outH)
-    if (look) ctx.filter = look
     ctx.translate(outW / 2 + off.x * r, outH / 2 + off.y * r)
     ctx.rotate((rot * Math.PI) / 180)
     ctx.scale(s * r, s * r)
     ctx.drawImage(img, -iw / 2, -ih / 2)
+    if (steps.length) {
+      const px = ctx.getImageData(0, 0, outW, outH)
+      applyFilter(px.data, steps)
+      ctx.putImageData(px, 0, 0)
+    }
     onDone({ kind: 'image', type: 'image/jpeg', src: c.toDataURL('image/jpeg', 0.85), width: outW, height: outH })
   }
 
@@ -482,8 +487,9 @@ export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null 
             onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
             {img && (
               <img src={item.src} alt="" draggable={false} style={{
-                width: iw, height: ih, filter: look || undefined,
+                width: iw, height: ih,
                 transform: `translate(-50%, -50%) translate(${off.x}px, ${off.y}px) rotate(${rot}deg) scale(${s})`,
+                filter: cssFilter(steps),
               }} />
             )}
             <span className="vedit-grid" aria-hidden="true" />
@@ -507,13 +513,23 @@ export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null 
           </>
         )}
         {panel === 'filters' && (
-          <div className="vedit-filters">
-            {PHOTO_FILTERS.map((f) => (
-              <button key={f.id} type="button" className={filterId === f.id ? 'on' : ''} onClick={() => setFilterId(f.id)} aria-pressed={filterId === f.id}>
-                <span style={{ backgroundImage: `url(${item.src})`, filter: f.css || undefined }} />{f.label}
-              </button>
-            ))}
-          </div>
+          <>
+            <div className="vedit-filters" role="radiogroup" aria-label="Filter">
+              {PHOTO_FILTERS.map((f) => {
+                const locked = f.unlock && !unlocks.has(f.unlock)
+                return (
+                  <button key={f.id} type="button" role="radio" aria-checked={filterId === f.id}
+                    className={`vedit-filter ${filterId === f.id ? 'on' : ''} ${locked ? 'locked' : ''}`}
+                    aria-label={locked ? `${f.name}, locked` : f.name}
+                    onClick={() => (locked ? setShowLock(true) : (setFilterId(f.id), setShowLock(false)))}>
+                    <span className="thumb"><img src={item.src} alt="" draggable={false} style={{ filter: cssFilter(f.steps) }} />{locked && <Icon name="lock" size={16} />}</span>
+                    {f.name}
+                  </button>
+                )
+              })}
+            </div>
+            {showLock && <LockedNoteFor data={unlocks.data} id="photo-filters" compact />}
+          </>
         )}
         {panel === 'adjust' && (
           <div className="vedit-adjust">
@@ -613,10 +629,13 @@ function VoiceRecorder({ onAdd, onClose }) {
 }
 
 // The buttons a composer gets: photos/videos from the gallery, camera, voice.
-export function MediaButtons({ media, setMedia, className = '', max = MEDIA_MAX, allowVideo = true, allowVoice = true }) {
+export function MediaButtons({ media, setMedia, className = '', max = MEDIA_MAX, allowVideo = true, allowVoice = true, onBusy }) {
   const fileRef = useRef(null)
   const [open, setOpen] = useState(null) // camera | voice
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusyState] = useState(false)
+  // The composer hears about it too, so Post waits until photos are ready
+  // (pressing it while "Preparing…" posted without them).
+  const setBusy = (b) => { setBusyState(b); onBusy?.(b) }
   const [error, setError] = useState('')
   const room = max - media.length
   const hasVideo = media.some((m) => m.kind === 'video')
@@ -643,7 +662,8 @@ export function MediaButtons({ media, setMedia, className = '', max = MEDIA_MAX,
           if (!allowVideo) throw new Error('Videos can’t be added here.')
           if (videoTaken) throw new Error('One video per post.')
           add(await prepareVideo(f)); videoTaken = true
-        } else if (f.type === 'image/gif') add(await prepareGif(f))
+        } else if (/^video\//.test(f.type)) throw new Error('Videos must be MP4, MOV or WebM.')
+        else if (f.type === 'image/gif') add(await prepareGif(f))
         else add(await compressPhoto(f))
       } catch (err) { setError(err.message) }
     }

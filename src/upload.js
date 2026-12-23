@@ -25,11 +25,22 @@ export async function toBlob(item) {
 }
 
 async function postJson(path, body, signal) {
-  const res = await fetch('/api' + path, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body), signal,
-  })
+  let res
+  try {
+    res = await fetch('/api' + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body), signal,
+    })
+  } catch (e) {
+    if (signal?.aborted) throw Object.assign(new Error('Upload cancelled.'), { cancelled: true })
+    throw new Error('The upload stopped. Check your connection and try again.')
+  }
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || 'The upload didn’t go through. Try again.')
+  if (!res.ok) {
+    // Same as src/api.js: a session the server ended shows the signed-out
+    // screens instead of leaving the page looking signed in.
+    if (data.code === 'signed_out' && typeof window !== 'undefined') window.dispatchEvent(new Event('voidaj:signed-out'))
+    throw Object.assign(new Error(data.error || (res.status === 413 ? 'That file is too big to send.' : 'The upload didn’t go through. Try again.')), { code: data.code, status: res.status })
+  }
   return data
 }
 

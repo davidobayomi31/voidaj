@@ -3,13 +3,31 @@
 // /api/* to http://localhost:8787 in dev (see vite.config.js).
 import { prepareMedia } from './upload.js'
 
+// What the person sees when the server answers with something that isn't one
+// of our JSON errors: no connection at all, or an error page from Vercel
+// (too big, timed out, overloaded). These used to show as the browser's own
+// "Failed to fetch" / "Load failed", or a bare "Something went wrong."
+export function plainHttpError(status) {
+  if (status === 413) return 'That’s too big to send. Try a smaller photo or a shorter video.'
+  if (status === 504 || status === 408) return 'The server took too long to answer. Check whether it went through before trying again.'
+  if (status === 429) return 'You’re going a bit fast. Wait a moment and try again.'
+  if (status >= 500) return 'VOIDAJ is having trouble right now. Try again in a minute.'
+  return 'Something went wrong.'
+}
+export const OFFLINE_MESSAGE = 'You seem to be offline. Check your connection and try again.'
+
 async function req(path, opts = {}) {
-  const res = await fetch('/api' + path, {
-    method: opts.method || 'GET',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'same-origin',
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  })
+  let res
+  try {
+    res = await fetch('/api' + path, {
+      method: opts.method || 'GET',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    })
+  } catch {
+    throw Object.assign(new Error(OFFLINE_MESSAGE), { code: 'offline', status: 0 })
+  }
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
     // The admin code ran out: the dashboard asks for a new one.
@@ -18,7 +36,8 @@ async function req(path, opts = {}) {
     // week away, or signed out from another device): the app checks again
     // and shows the signed-out screens (src/state.jsx).
     if (data.code === 'signed_out' && typeof window !== 'undefined') window.dispatchEvent(new Event('voidaj:signed-out'))
-    throw Object.assign(new Error(data.error || 'Something went wrong.'), { code: data.code, status: res.status })
+    // `locked` says which referral unlock a refused request needs (server/unlocks.js).
+    throw Object.assign(new Error(data.error || plainHttpError(res.status)), { code: data.code, status: res.status, locked: data.locked })
   }
   return data
 }
@@ -32,6 +51,14 @@ export const resendSignupCode = (email) => req('/auth/register/resend', { method
 // `age` is { over16: true } (the tick box) or an older date-of-birth string.
 export const setAge = (age, ref, country) => req('/me/age', { method: 'PUT', body: { ...(typeof age === 'string' ? { birthDate: age } : age), ref, country } }).then((d) => d.user)
 export const myReferrals = () => req('/me/referrals')
+// Referral unlocks (server/unlocks.js): the tiers, where you stand, and the
+// custom title Resident unlocks.
+export const unlockTiers = () => req('/unlocks')
+export const myUnlocks = () => req('/me/unlocks')
+export const setCustomTitle = (title) => req('/me/custom-title', { method: 'PUT', body: { title } })
+// Admin: which unlocks are locked. `locks` is { id: true (locked) | false (open) }.
+export const adminUnlocks = () => req('/admin/unlocks')
+export const setAdminUnlocks = (locks) => req('/admin/unlocks', { method: 'PUT', body: { locks } })
 export const login = (body) => req('/auth/login', { method: 'POST', body }).then((d) => d.user)
 // Forgot password: email a code, then set a new password with it (Dec 3).
 export const forgotPassword = (email) => req('/auth/forgot', { method: 'POST', body: { email } })

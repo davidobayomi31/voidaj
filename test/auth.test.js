@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { app, request, signUp } from './helpers.js'
+import { app, request, signUp, createCommunity } from './helpers.js'
 import q from '../server/db.js'
 
 describe('auth', () => {
@@ -64,12 +64,18 @@ describe('auth', () => {
   // Nuel, Nov 12: referring people raises your citizen level.
   it('credits the inviter when someone joins from their link', async () => {
     const { agent: inviter, user } = await signUp('Inviter')
+    const club = await createCommunity(inviter)
     const before = (await inviter.get(`/api/users/${user.id}/journey`)).body
-    const res = await request(app).post('/api/auth/register')
+    const friend = request.agent(app)
+    const res = await friend.post('/api/auth/register')
       .send({ name: 'Friend', email: `friend-${Date.now()}@ex.co`, password: 'longenough', birthDate: '1999-05-05', ref: user.id })
     expect(res.status).toBe(200)
     const mine = (await inviter.get('/api/me/referrals')).body
     expect(mine.count).toBe(1)
+    // Points and badges come once the friend takes part (Dec 23: active
+    // friends only, see test/unlocks.test.js).
+    expect((await inviter.get(`/api/users/${user.id}/journey`)).body.points).toBe(before.points)
+    await friend.post(`/api/communities/${club.id}/join`).expect(200)
     const after = (await inviter.get(`/api/users/${user.id}/journey`)).body
     expect(after.points - before.points).toBe(10)
     expect(after.badges.map((b) => b.id)).toContain('recruiter')

@@ -16,6 +16,7 @@ import { USERS, EVENTS } from '../data/seed.js'
 import { StoriesRow } from '../components/Stories.jsx'
 import * as api from '../api.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
+import { useUnlocks, LockedNoteFor } from '../unlocks.jsx'
 import { MediaButtons, MediaTray, MediaView } from '../components/Media.jsx'
 import { showVerifiedTick } from '../verification.js'
 import { moneyTalk } from '../money-words.js'
@@ -165,6 +166,7 @@ function Thread({ messages, meId, other, isGroup, intro }) {
               {m.context && <OriginCard context={m.context} compact />}
               {m.media?.length > 0 && <div className="dm-media" title={stamp(m.createdAt)}><MediaView media={m.media} /></div>}
               {m.body && <div className="dm-bubble" title={stamp(m.createdAt)}>{m.body}</div>}
+              {m.expiresAt && <span className="dm-vanish-mark" title={`Disappears ${stamp(m.expiresAt)}`}><Icon name="clock" size={11} /> Disappears after {VANISH_LABEL[Math.round((m.expiresAt - m.createdAt) / 1000)] || 'a while'}</span>}
               {m.body && <LinkCard text={m.body} />}
               {!isGroup && !mine && moneyTalk(m.body) && <MoneyNote />}
               {last && <Delivery m={m} mine={mine} isGroup={isGroup} />}
@@ -264,10 +266,13 @@ const pendingLink = (p) => ({ job: `/jobs?job=${p.id}`, post: `/post/${p.id}`, e
 
 // ── Inbox ──────────────────────────────────────────────────────────────
 // Disappearing messages (Nuel, Dec 20): a timer for the whole conversation
-// that both people see and either can change.
+// that both people see and either can change. Setting one is a Neighbour
+// referral unlock when that lock is on (see /invite); Off always works.
 const VANISH_LABEL = { 0: 'Off', 86400: '24 hours', 604800: '7 days', 7776000: '90 days' }
 function VanishPicker({ value, onChange }) {
   const [open, setOpen] = useState(false)
+  const unlocks = useUnlocks()
+  const locked = unlocks.ready && !unlocks.has('disappearing-messages')
   return (
     <span className="dm-vanish">
       <button type="button" className={`dm-icon-btn${value ? ' on' : ''}`} aria-label="Disappearing messages" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
@@ -277,8 +282,9 @@ function VanishPicker({ value, onChange }) {
         <span className="dm-vanish-menu" role="menu">
           <b>Disappearing messages</b>
           <em>New messages in this chat vanish for both of you after:</em>
+          {locked && <LockedNoteFor data={unlocks.data} id="disappearing-messages" compact />}
           {Object.entries(VANISH_LABEL).map(([secs, label]) => (
-            <button key={secs} type="button" role="menuitemradio" aria-checked={Number(secs) === value} className={Number(secs) === value ? 'on' : ''}
+            <button key={secs} type="button" disabled={locked && secs !== '0'} role="menuitemradio" aria-checked={Number(secs) === value} className={Number(secs) === value ? 'on' : ''}
               onClick={() => { setOpen(false); onChange(Number(secs)) }}>
               {Number(secs) === value && <Icon name="check" size={14} />} {label}
             </button>

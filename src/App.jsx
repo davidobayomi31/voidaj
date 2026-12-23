@@ -36,6 +36,7 @@ const EventDetail = lazy(() => import('./pages/EventDetail.jsx'))
 const EventManage = lazy(() => import('./pages/EventManage.jsx'))
 const Tag = lazy(() => import('./pages/Tag.jsx'))
 const Badges = lazy(() => import('./pages/Badges.jsx'))
+const Invite = lazy(() => import('./pages/Invite.jsx'))
 const Business = lazy(() => import('./pages/Business.jsx'))
 const Businesses = lazy(() => import('./pages/Businesses.jsx'))
 const BusinessNew = lazy(() => import('./pages/BusinessNew.jsx'))
@@ -294,7 +295,10 @@ function ProfileMenu({ inSide = false, inBar = false }) {
     { key: 'guide', to: '/guide', icon: 'search', short: 'Find…' },
     { key: 'tour', icon: 'compass', short: 'Tour', onClick: () => { setOpen(false); startTour() } },
   ].filter(Boolean)
-  const signOut = <button key="out" type="button" role="menuitem" className="danger" onClick={async () => { if (await askConfirm({ title: 'Sign out of VOIDAJ?', body: 'You’ll need your password or a sign-in code to come back.', confirm: 'Sign out', danger: true })) { setOpen(false); logout() } }}><Icon name="log-out" size={16} /> Sign out</button>
+  // Sign out closes the menu before asking: on a phone the account sheet
+  // stayed open on top of the "Sign out of VOIDAJ?" box, so its Sign out
+  // button couldn't be tapped (found by e2e/account.spec.js, Dec 23).
+  const signOut = <button key="out" type="button" role="menuitem" className="danger" onClick={async () => { setOpen(false); if (await askConfirm({ title: 'Sign out of VOIDAJ?', body: 'You’ll need your password or a sign-in code to come back.', confirm: 'Sign out', danger: true })) logout() }}><Icon name="log-out" size={16} /> Sign out</button>
   const settings = <Link key="settings" role="menuitem" to="/settings"><Icon name="settings" size={16} /> Settings</Link>
   // Computer menu (Nuel, Dec 20: "Take those out"): no My Communities / Jobs /
   // Businesses / Services / Notifications, which the side nav already has.
@@ -615,6 +619,8 @@ export default function App() {
               <Route path="/event/:id/manage" element={<EventManage />} />
               <Route path="/tag/:tag" element={<Tag />} />
               <Route path="/badges" element={<Badges />} />
+              <Route path="/invite" element={<Invite />} />
+              <Route path="/unlocks" element={<Navigate to="/invite" replace />} />
               <Route path="/businesses" element={<Businesses />} />
               <Route path="/business/new" element={<BusinessNew />} />
               <Route path="/business/:id/edit" element={<BusinessNew />} />

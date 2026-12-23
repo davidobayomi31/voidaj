@@ -37,7 +37,20 @@ export function AppProvider({ children }) {
   const setAdScope = (s) => { setAdScopeState(s); try { localStorage.setItem('voidaj-ad-scope', s) } catch {} }
 
   useEffect(() => {
-    api.me().then(setUser).catch(() => setUser(null)).finally(() => setLoading(false))
+    // A signed-out visitor gets a 200 with no user, so an error here never
+    // means "signed out": it's a cold start or a blip. Try a couple more
+    // times before showing the guest screens, so a signed-in member isn't
+    // shown the sign-in page (and told to sign in again) by a slow server.
+    let cancelled = false
+    const load = (triesLeft) => api.me()
+      .then((u) => { if (!cancelled) { setUser(u); setLoading(false) } })
+      .catch(() => {
+        if (cancelled) return
+        if (triesLeft > 0) setTimeout(() => load(triesLeft - 1), 1500)
+        else { setUser(null); setLoading(false) }
+      })
+    load(2)
+    return () => { cancelled = true }
   }, [])
 
   // The signed-in user used to be read only when the page first loaded. On a
@@ -117,7 +130,14 @@ export function AppProvider({ children }) {
 
   const register = async (data) => { const u = await api.register(data); if (u?.needsCode) return u; setUser(u); return u }
   const login = async (data) => { const u = await api.login(data); setUser(u); return u }
-  const logout = async () => { await api.logout(); setUser(null) }
+  // Signing out used to fail silently when offline: the menu closed and the
+  // person stayed signed in with no word why.
+  const logout = async () => {
+    try { await api.logout() } catch (e) {
+      if (e.status !== 401) { toast(e.message || 'Couldn’t sign out. Try again.', 'x'); return }
+    }
+    setUser(null)
+  }
   const refreshMe = async () => { const u = await api.me(); setUser(u); return u }
   const saveProfile = async (patch) => { const u = await api.patchMe(patch); setUser(u); return u }
 

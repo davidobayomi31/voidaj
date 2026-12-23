@@ -428,11 +428,32 @@ export default function Home() {
     window.addEventListener('voidaj:home-refresh', on)
     return () => window.removeEventListener('voidaj:home-refresh', on)
   }, [])
+  // A failed load used to set the feed to an empty list, so a server blip
+  // looked like "Nothing here yet" with no way to try again. And a slow,
+  // older answer (from the last tab, or from before a post was made) could
+  // land after a newer one and overwrite it. Now each load has a number and
+  // only the newest counts, posts made here are kept, and a failure says so.
+  const [feedError, setFeedError] = useState('')
+  const [retry, setRetry] = useState(0)
+  const loadNo = useRef(0)
+  const postedHere = useRef([])
   useEffect(() => {
+    const n = ++loadNo.current
     setSeen(seenSnapshot())
+    setFeedError('')
     if (!fresh) setFeed(null)
-    api.feed(tab === 'following' ? 'following' : 'foryou').then(setFeed).catch(() => { if (!fresh) setFeed([]) })
-  }, [tab, user?.id, fresh])
+    api.feed(tab === 'following' ? 'following' : 'foryou')
+      .then((list) => {
+        if (n !== loadNo.current) return
+        const ids = new Set((list || []).map((p) => p.id))
+        const mine = postedHere.current.filter((p) => !ids.has(p.id))
+        setFeed([...mine, ...(list || [])])
+      })
+      .catch((e) => {
+        if (n !== loadNo.current) return
+        if (!fresh) { setFeed(null); setFeedError(e.message || 'Couldn’t load posts.') }
+      })
+  }, [tab, user?.id, fresh, retry])
   useEffect(() => { api.listPosts().then(setPosts).catch(() => setPosts([])) }, [user])
   useEffect(() => { api.listJobs().then(setJobs).catch(() => setJobs([])) }, [user])
   useEffect(() => {
@@ -547,10 +568,18 @@ export default function Home() {
             ))}
           </div>
 
-          <FeedComposer onPosted={(p) => setFeed((f) => [p, ...(f || [])])} />
+          <FeedComposer onPosted={(p) => { postedHere.current = [p, ...postedHere.current].slice(0, 10); setFeed((f) => [p, ...(f || []).filter((x) => x.id !== p.id)]) }} />
 
           <div className="feed-list stagger" ref={feedBox}>
-            {shown === null && [0, 1].map((n) => <div key={n} className="card feed-post skeleton" aria-hidden="true" />)}
+            {shown === null && !feedError && [0, 1].map((n) => <div key={n} className="card feed-post skeleton" aria-hidden="true" />)}
+            {shown === null && feedError && (
+              <div className="card feed-empty feed-error" role="alert">
+                <IconTile name="x" tone="grad" size={52} />
+                <strong>Couldn’t load posts</strong>
+                <span className="meta-dim">{feedError}</span>
+                <button type="button" className="btn primary" onClick={() => setRetry((r) => r + 1)}>Try again</button>
+              </div>
+            )}
             {shown && shown.length === 0 && (
               <div className="card feed-empty">
                 <IconTile name={tab === 'following' ? 'user-plus' : 'sparkle'} tone="grad" size={52} />

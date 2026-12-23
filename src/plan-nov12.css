@@ -1267,7 +1267,8 @@ button.me-tile { border: 0; background: none; font: inherit; font-size: 12px; fo
 
 
 /* Shared "are you sure?" box */
-.confirm-backdrop { z-index: 400; }
+/* Above every sheet (the phone account sheet is 1000): a question must be tappable. */
+.confirm-backdrop { z-index: 1100; }
 .confirm-card { text-align: left; }
 .confirm-card h3 { margin: 0; font-size: 17px; }
 .confirm-card p { margin: 0; font-size: 14px; line-height: 1.45; }
@@ -1381,5 +1382,6 @@ button.me-tile { border: 0; background: none; font: inherit; font-size: 12px; fo
 .dm-vanish-menu b { font-size: 14px; }
 .dm-vanish-menu em { font-style: normal; font-size: 12.5px; color: var(--text-dim); margin-bottom: 6px; }
 .dm-vanish-menu button { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.dm-vanish-menu button:disabled { opacity: .45; cursor: default; }
 .dm-vanish-menu button:hover, .dm-vanish-menu button.on { background: var(--surface-2); }
 .dm-vanish-bar { display: flex; align-items: center; gap: 6px; justify-content: center; padding: 6px 12px; font-size: 12.5px; color: var(--text-dim); border-bottom: 1px solid var(--border, rgba(255,255,255,.08)); }

@@ -1,0 +1,75 @@
+# Browser tests: the app in a real browser, the way people use it.
+#
+# Why this exists (Dec 23): the "Tests" workflow was green while people hit
+# posting, sign-in and feed errors on voidaj.com. Those tests call the
+# server directly and check the React pieces one at a time in a pretend
+# browser, so nothing ever pressed Post in a real page, on a phone-sized
+# screen, after the server had ended the session. This job does.
+#
+# On every pull request into main (and every push to main) it builds the
+# site exactly as Vercel does, starts the real server on a throwaway
+# Postgres, and runs e2e/ in Chrome at an Android phone size, Safari's
+# engine at an iPhone size, and desktop Chrome: sign-up with the code step,
+# onboarding, sign in and out, forgot password, a session ended elsewhere,
+# text/photo/video posts, takes, Sparks, the feed, and what each screen
+# says when the connection or the server fails.
+#
+# To make merging wait for it: Settings → Rules → Rulesets (or Branches) →
+# main → Require status checks to pass → add "Browser tests (phone + desktop)".
+name: Browser tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: Browser tests (phone + desktop)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: voidaj_e2e
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/voidaj_e2e
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the site (as Vercel does)
+        run: npm run build
+      - name: Install the browsers
+        run: npx playwright install --with-deps chromium webkit
+      - name: Run the browser tests
+        run: npx playwright test
+      - name: Upload the report (screenshots, videos and traces of failures)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 14
