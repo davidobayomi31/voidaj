@@ -40,6 +40,49 @@ export function AppProvider({ children }) {
     api.me().then(setUser).catch(() => setUser(null)).finally(() => setLoading(false))
   }, [])
 
+  // The signed-in user used to be read only when the page first loaded. On a
+  // phone the tab or home-screen app can sit in the background for days and
+  // come back without reloading, by which time the server may have ended the
+  // session (a week away, a password change, "sign out other devices"). The
+  // page still looked signed in, and posting failed with "Sign in to do that."
+  // Now the app checks again when the server says the session is gone, and
+  // when the page comes back after a while out of sight.
+  const userId = user?.id
+  useEffect(() => {
+    if (!userId) return
+    let checking = false
+    const recheck = (tell) => {
+      if (checking) return
+      checking = true
+      api.me()
+        .then((u) => {
+          if (u) { setUser(u); return }
+          setUser(null)
+          if (tell) toast('You were signed out. Sign in again to keep going.', 'x')
+        })
+        .catch(() => { /* offline or a server hiccup: leave things as they are */ })
+        .finally(() => { checking = false })
+    }
+    const onSignedOut = () => recheck(true)
+    const AWAY_MS = 5 * 60 * 1000
+    let hiddenAt = document.visibilityState === 'hidden' ? Date.now() : 0
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return }
+      if (hiddenAt && Date.now() - hiddenAt > AWAY_MS) recheck(false)
+      hiddenAt = 0
+    }
+    // Restored from the browser's back/forward cache without a reload.
+    const onPageShow = (e) => { if (e.persisted) recheck(false) }
+    window.addEventListener('voidaj:signed-out', onSignedOut)
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pageshow', onPageShow)
+    return () => {
+      window.removeEventListener('voidaj:signed-out', onSignedOut)
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pageshow', onPageShow)
+    }
+  }, [userId])
+
   // Accessibility preferences from Settings apply to the whole app.
   const prefs = user?.settings
   useEffect(() => {

@@ -60,7 +60,10 @@ export async function attachUser(req, res, next) {
   next()
 }
 
+// `code: 'signed_out'` lets the app tell "your session has ended" apart from
+// other 401s (a wrong password), so it can show the signed-out screens
+// instead of leaving a page that still looks signed in (src/state.jsx).
 export function requireAuth(req, res, next) {
-  if (!req.userId) return res.status(401).json({ error: 'Sign in to do that.' })
+  if (!req.userId) return res.status(401).json({ error: 'Sign in to do that.', code: 'signed_out' })
   next()
 }

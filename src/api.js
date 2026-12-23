@@ -14,6 +14,10 @@ async function req(path, opts = {}) {
   if (!res.ok) {
     // The admin code ran out: the dashboard asks for a new one.
     if (data.code === 'two_step' && typeof window !== 'undefined') window.dispatchEvent(new Event('voidaj:two-step'))
+    // The server no longer sees a session (it ran out, was ended after a
+    // week away, or signed out from another device): the app checks again
+    // and shows the signed-out screens (src/state.jsx).
+    if (data.code === 'signed_out' && typeof window !== 'undefined') window.dispatchEvent(new Event('voidaj:signed-out'))
     throw Object.assign(new Error(data.error || 'Something went wrong.'), { code: data.code, status: res.status })
   }
   return data
