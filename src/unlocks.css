@@ -58,7 +58,7 @@
 }
 
 /* Photo filters in the photo editor. */
-.vedit-filters { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 6px; scrollbar-width: none; }
+.vedit-filters { display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden; padding: 2px 2px 6px; scrollbar-width: none; }
 .vedit-filters::-webkit-scrollbar { display: none; }
 .vedit-filter {
   flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px;
