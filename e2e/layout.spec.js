@@ -40,6 +40,12 @@ async function overflowProblems(page) {
       }
       return null
     }
+    const inSwipeRow = (el) => {
+      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+        if (['auto', 'scroll'].includes(getComputedStyle(p).overflowX)) return true
+      }
+      return false
+    }
     const all = [...document.body.querySelectorAll('*')]
     // 1. Past the screen's edges.
     if (document.documentElement.scrollWidth > vw + 1) out.push(`the page scrolls sideways (${document.documentElement.scrollWidth}px wide on a ${vw}px screen)`)
@@ -49,11 +55,11 @@ async function overflowProblems(page) {
       if (cs.position === 'fixed' && el.getBoundingClientRect().right > vw + 1 && cs.transform !== 'none') continue // a sheet sliding in or out
       const r = el.getBoundingClientRect()
       if (r.right <= vw + 1 && r.left >= -1) continue
+      // Inside a row that swipes sideways (cards, chips, photos): fine, as
+      // long as the row itself stays on the screen (it's checked on its own).
+      if (inSwipeRow(el)) continue
       const clip = clippedSideways(el)
       if (clip) {
-        // Inside a row that swipes sideways (cards, chips, photos): fine,
-        // as long as the row itself stays on the screen (checked on its own).
-        if (['auto', 'scroll'].includes(getComputedStyle(clip).overflowX)) continue
         const c = clip.getBoundingClientRect()
         if (c.right <= vw + 1 && c.left >= -1) continue // clipped inside the screen on purpose
       }

@@ -69,12 +69,14 @@ test('a wrong sign-up code is refused, and a new code works', async ({ page }) =
   await page.getByPlaceholder('you@example.com').fill(email)
   await page.getByPlaceholder('At least 6 characters').fill(PASSWORD)
   await page.getByRole('button', { name: 'I Agree and Create Account' }).click()
+  const note = page.getByText(/so your code is \d{6}/)
+  const first = (await note.textContent()).match(/(\d{6})/)[1]
   await page.getByPlaceholder('123456').fill('000000')
   await page.getByRole('button', { name: 'Confirm and create account' }).click()
   await expect(page.locator('.auth-error')).toBeVisible()
   await page.getByRole('button', { name: 'Send a new code' }).click()
-  const note = page.getByText(/so your code is \d{6}/)
-  await expect(note).toBeVisible()
+  // Wait for the new code to replace the first one on the page.
+  await expect(note).not.toContainText(first)
   const code = (await note.textContent()).match(/(\d{6})/)[1]
   await page.getByPlaceholder('123456').fill(code)
   await page.getByRole('button', { name: 'Confirm and create account' }).click()
