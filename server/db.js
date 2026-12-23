@@ -754,6 +754,14 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_date TEXT;
 -- Nuel, Dec 5: a tick box ("I'm 16 or older") instead of a date of birth.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS age_confirmed_at BIGINT;
 CREATE INDEX IF NOT EXISTS users_referred_by ON users (referred_by);
+-- Referral unlocks (David, Dec 23; server/unlocks.js). The unlock tier
+-- someone has reached (0 to 4), kept on the user like citizen_level so
+-- lists can show the gold ring without recounting, and the custom title
+-- that Resident unlocks.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS unlock_tier INTEGER DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_title TEXT DEFAULT '';
+-- Neighbour's disappearing messages: when a direct message is deleted.
+ALTER TABLE dm_messages ADD COLUMN IF NOT EXISTS expires_at BIGINT;
 
 -- Nov 12 plan (PLAN-NOTES-AND-GLOBAL.md). Security: attempt limits, email
 -- confirmation codes, blocking. Accounts that existed before email codes
@@ -1410,9 +1418,30 @@ export const BADGES = [
   { id: 'weaver', name: 'Weaver', style: 'violet', how: 'Loomed 5 posts across VOIDAJ', test: (s) => s.looms >= 5 },
   { id: 'trusted-hand', name: 'Trusted Hand', style: 'orange', how: 'Got hired for a quick job', test: (s) => s.jobsDone >= 1 },
   { id: 'well-known', name: 'Well Known', style: 'gold', how: 'Reached 25 followers', test: (s) => s.followers >= 25 },
-  { id: 'recruiter', name: 'Recruiter', style: 'teal', how: 'Brought a friend to VOIDAJ', test: (s) => s.referrals >= 1 },
-  { id: 'ambassador', name: 'Ambassador', style: 'gold', how: 'Brought 10 people to VOIDAJ', test: (s) => s.referrals >= 10 },
+  { id: 'recruiter', name: 'Recruiter', style: 'teal', how: 'Brought an active friend to VOIDAJ', test: (s) => s.referrals >= 1 },
+  { id: 'ambassador', name: 'Ambassador', style: 'gold', how: 'Brought 10 active friends to VOIDAJ', test: (s) => s.referrals >= 10 },
 ]
+
+// Friends someone brought to VOIDAJ (David, Dec 23). Everyone who signed
+// up from their invite link has `joined`; a friend is `active`, and only
+// then counts towards citizen points and referral unlocks, once they've
+// confirmed their email and posted or joined a community within their
+// first week. That stops a pile of throwaway sign-ups counting.
+// Email confirmation only applies where codes can be sent (the same test
+// as guard.confirmRequired, repeated here because guard.js imports this file).
+export const FRIEND_ACTIVE_DAYS = 7
+const confirmNeeded = () => !!(process.env.RESEND_API_KEY || '').trim() || process.env.REQUIRE_EMAIL_CONFIRM === '1'
+export async function friendCounts(userId) {
+  const week = FRIEND_ACTIVE_DAYS * 24 * 60 * 60 * 1000
+  const row = await q.get(`SELECT COUNT(*)::int AS joined,
+      COUNT(*) FILTER (WHERE (u.email_confirmed_at IS NOT NULL OR ?) AND (
+        EXISTS (SELECT 1 FROM posts p WHERE p.author_id = u.id AND p.hidden = 0 AND p.created_at <= u.created_at + ?)
+        OR EXISTS (SELECT 1 FROM memberships m WHERE m.user_id = u.id AND m.created_at <= u.created_at + ?)))::int AS active
+    FROM users u
+    WHERE u.referred_by = ? AND u.deleted_at IS NULL AND u.suspended_at IS NULL AND COALESCE(u.is_seed, 0) = 0`,
+  !confirmNeeded(), week, week, userId)
+  return { joined: row?.joined ?? 0, active: row?.active ?? 0 }
+}
 
 export async function journey(row) {
   const id = row.id
@@ -1429,7 +1458,7 @@ export async function journey(row) {
     n("SELECT COUNT(*)::int AS n FROM job_interests WHERE user_id = ? AND status = 'hired'", id),
     n('SELECT COUNT(*)::int AS n FROM jobs WHERE poster_id = ?', id),
     n('SELECT COUNT(*)::int AS n FROM follows WHERE followee_id = ?', id),
-    n('SELECT COUNT(*)::int AS n FROM users WHERE referred_by = ? AND deleted_at IS NULL', id),
+    friendCounts(id).then((f) => f.active), // active friends only (Dec 23)
     q.all('SELECT * FROM custom_badges WHERE owner_id = ? ORDER BY created_at DESC', id),
   ])
   // Your place in the queue of real members, counting deleted accounts too,
@@ -1467,6 +1496,11 @@ export function publicUser(row) {
     ...(row.is_seed ? { sample: true } : {}),
     title: row.title === DEFAULT_TITLE && row.citizen_level ? levelTitle(row.citizen_level) : row.title,
     citizenLevel: row.citizen_level ?? 0,
+    // Referral unlocks (server/unlocks.js): the custom title Resident
+    // unlocks (only settable once unlocked), and a gold ring round the
+    // photo for Community Pillars.
+    customTitle: row.custom_title || '',
+    ...((row.unlock_tier ?? 0) >= 4 ? { ring: 'gold' } : {}),
     ...visibleLocation(row), color: row.color, bio: row.bio,
     interests: json(row.interests), goals: json(row.goals), skills: json(row.skills),
     portfolio: json(row.portfolio),
@@ -1743,6 +1777,8 @@ export function serializeDm(row) {
     id: row.id, fromId: row.from_id, toId: row.to_id, body: row.body, media: json(row.media),
     context: row.context ? json(row.context, null) : null,
     createdAt: row.created_at, ago: timeAgo(row.created_at), read: !!row.read,
+    // Disappearing messages (a referral unlock): when it goes for good.
+    expiresAt: row.expires_at ? Number(row.expires_at) : null,
   }
 }
 

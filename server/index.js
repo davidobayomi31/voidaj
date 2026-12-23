@@ -38,6 +38,7 @@ import { businessRoutes, businessContext, countEnquiry } from './business.js'
 import { founderRoutes, trackingMiddleware, audit } from './founder.js'
 import { adminSafetyRoutes, isBannedEmail } from './admin-safety.js'
 import { previewRoutes } from './previews.js'
+import { unlockRoutes, requireUnlock, hasUnlock, lockedMessage } from './unlocks.js'
 import { dec18Routes, twoStepPassed, startLifespan } from './dec18.js'
 import { storeImage, cleanCover, isStoredLink, storeDataUrl, startUpload, appendChunk, finishUpload, imageInfo, loadRange, typeForExt, sweepUploads } from './storage.js'
 import { requestLogger, errorHandler, healthHandler } from './monitoring.js'
@@ -871,6 +872,8 @@ adminSafetyRoutes(app, { q, requireAuth, requireAdmin, err, audit, eraseAccount,
 
 // The Founder Dashboard's numbers, money, exports and access (Dec 3).
 founderRoutes(app, { q, requireAuth, requireAdmin, err, publicUser })
+// Referral unlocks: the tiers, where you stand, and the custom title.
+unlockRoutes(app, { requireAuth, err, publicUser })
 
 // Growth and usage numbers for the Admin → Analytics tab.
 app.get('/api/admin/analytics', requireAuth, requireAdmin, async (_req, res) => {
@@ -960,7 +963,9 @@ const COMMUNITY_ACCENTS = ['#C0342A', '#1F5FA8', '#1B7F3B', '#6B3FA0', '#B45309'
 const cleanList = (v, max, len) => (Array.isArray(v) ? v : [])
   .map((x) => String(x).trim().slice(0, len)).filter(Boolean).slice(0, max)
 
-app.post('/api/communities', requireAuth, guard.requireConfirmed, async (req, res) => {
+// Starting one is a referral unlock (Local Voice, server/unlocks.js);
+// joining stays open to everyone.
+app.post('/api/communities', requireAuth, guard.requireConfirmed, requireUnlock('start-community'), async (req, res) => {
   const b = req.body || {}
   const name = String(b.name || '').trim().slice(0, 60)
   if (name.length < 3) return err(res, 400, 'Give the community a name (at least 3 letters).')
@@ -1786,9 +1791,15 @@ app.get('/api/statuses', async (req, res) => {
   res.json({ groups })
 })
 
+// Status extras (Neighbour, a referral unlock): a status can stay up for
+// 48 hours instead of 24. The backgrounds are CSS gradients of about 41
+// characters, so the limit is 80 (40 cut the last colour off).
+const STATUS_EXTRA_TTL = 48 * 60 * 60 * 1000
 app.post('/api/statuses', requireAuth, async (req, res) => {
   const text = String(req.body?.text || '').trim().slice(0, 240)
-  const bg = String(req.body?.bg || '').slice(0, 40)
+  const bg = String(req.body?.bg || '').slice(0, 80)
+  const longer = Number(req.body?.keepFor) === 48
+  if (longer && !(await hasUnlock(req.userRow, 'status-extras'))) return res.status(403).json(lockedMessage('status-extras'))
   let image = ''
   if (req.body?.image) {
     try {
@@ -1800,7 +1811,7 @@ app.post('/api/statuses', requireAuth, async (req, res) => {
   const id = uid('st')
   const t = now()
   await q.run('INSERT INTO statuses (id, user_id, image, text, bg, city, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    id, req.userId, image, text, bg, me?.city || '', t, t + STATUS_TTL)
+    id, req.userId, image, text, bg, me?.city || '', t, t + (longer ? STATUS_EXTRA_TTL : STATUS_TTL))
   res.json({ ok: true, id })
 })
 
@@ -2575,7 +2586,14 @@ async function statusContext(id) {
     sub: 'Status', image: String(st.image || '').startsWith('data:') ? '' : st.image || '', link: '' }
 }
 
+// Disappearing messages (Neighbour, a referral unlock): a message sent
+// with `disappear` is deleted for both people a day after it was sent.
+// Expired ones are cleared whenever either person opens their messages.
+const DISAPPEAR_MS = 24 * 60 * 60 * 1000
+const dropExpiredDms = (userId) => q.run('DELETE FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at <= ? AND (from_id = ? OR to_id = ?)', now(), userId, userId)
+
 app.get('/api/messages', requireAuth, async (req, res) => {
+  await dropExpiredDms(req.userId)
   const rows = await q.all(`
     SELECT other_id, MAX(created_at) AS last_at FROM (
       SELECT to_id AS other_id, created_at FROM dm_messages WHERE from_id = ?
@@ -2608,6 +2626,7 @@ app.get('/api/messages', requireAuth, async (req, res) => {
 app.get('/api/messages/:userId', requireAuth, async (req, res) => {
   const other = await getUserById(req.params.userId)
   if (!other) return err(res, 404, 'Person not found.')
+  await dropExpiredDms(req.userId)
   await q.run('UPDATE dm_messages SET read = 1 WHERE from_id = ? AND to_id = ?', other.id, req.userId)
   // The latest 200: an open chat asks again every few seconds, and sending
   // the whole history each time was needless traffic (egress, Dec 18).
@@ -2650,9 +2669,12 @@ app.post('/api/messages/:userId', requireAuth, async (req, res) => {
         : `${other.name} only takes messages from their connections.`)
     }
   }
+  const disappear = req.body?.disappear === true
+  if (disappear && !(await hasUnlock(req.userRow, 'disappearing-messages'))) return res.status(403).json(lockedMessage('disappearing-messages'))
   const id = uid('dm')
-  await q.run('INSERT INTO dm_messages (id, from_id, to_id, body, media, context, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    id, req.userId, other.id, body, JSON.stringify(media), context ? JSON.stringify(context) : '', now())
+  const sentAt = now()
+  await q.run('INSERT INTO dm_messages (id, from_id, to_id, body, media, context, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    id, req.userId, other.id, body, JSON.stringify(media), context ? JSON.stringify(context) : '', sentAt, disappear ? sentAt + DISAPPEAR_MS : null)
   await countEnquiry(context)
   res.json({ message: serializeDm(await q.get('SELECT * FROM dm_messages WHERE id = ?', id)) })
 })
@@ -2746,7 +2768,9 @@ app.get('/api/communities/:id/live', async (req, res) => {
   res.json({ stream: row ? await serializeLive(await q.get('SELECT * FROM live_streams WHERE id = ?', row.id)) : null })
 })
 
-app.post('/api/communities/:id/live/start', requireAuth, async (req, res) => {
+// Hosting is a referral unlock for now (Community Pillar: "host Live rooms
+// first", server/unlocks.js). Watching stays open to everyone.
+app.post('/api/communities/:id/live/start', requireAuth, requireUnlock('live-first'), async (req, res) => {
   const community = await q.get('SELECT id FROM communities WHERE id = ?', req.params.id)
   if (!community) return err(res, 404, 'Community not found.')
   const member = await q.get('SELECT 1 FROM memberships WHERE user_id = ? AND community_id = ?', req.userId, community.id)
