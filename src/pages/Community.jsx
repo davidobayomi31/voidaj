@@ -18,6 +18,7 @@ import { MediaButtons, MediaTray, compressPhoto } from '../components/Media.jsx'
 import { EventForm } from '../components/EventForm.jsx'
 import { tagOf } from '../categories.js'
 import { CategoryTag } from '../components/Categories.jsx'
+import { MentionTextarea } from '../components/Mentions.jsx'
 
 export default function Community() {
   const { id } = useParams()
@@ -160,7 +161,7 @@ export default function Community() {
                 <form className="card composer-full" onSubmit={submitPost}>
                   <input className="composer-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={`Start a discussion in ${community.name}…`} aria-label="Post title" />
                   {(title || body || media.length > 0) && (
-                    <textarea className="composer-body" value={body} onChange={(e) => setBody(e.target.value)} placeholder="Add details (optional)…" rows={3} />
+                    <MentionTextarea className="composer-body" value={body} onChange={(e) => setBody(e.target.value)} placeholder="Add details (optional)…" rows={3} />
                   )}
                   <MediaTray media={media} setMedia={setMedia} large />
                   <div className="composer-foot">

@@ -258,6 +258,8 @@ export const userByHandle = (handle) => req(`/handles/${encodeURIComponent(handl
 export const eventsMap = () => req('/events/map').then((d) => d.events)
 export const searchPeople = (q = '') => req(`/people/search?q=${encodeURIComponent(q)}`).then((d) => d.people)
 export const searchHandles = (q) => req(`/handles?q=${encodeURIComponent(q)}`).then((d) => d.users)
+// Hashtags in use now, most used first, for the # suggestions (src/components/Mentions.jsx).
+export const popularTags = (q = '') => req(`/hashtags?q=${encodeURIComponent(q)}`).then((d) => d.tags)
 export const eventPeople = (id, params = {}) => req(`/events/${encodeURIComponent(id)}/people?${new URLSearchParams(params)}`)
 // Citizen level and badges.
 export const badgesFor = (ids) => req(`/badges?ids=${ids.map(encodeURIComponent).join(',')}`).then((d) => d.badges)

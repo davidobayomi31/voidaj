@@ -1,0 +1,143 @@
+// Nothing should run past the edge of the screen, or past the edge of the
+// sheet or card it sits in (David, Dec 23: the New event sheet's Start time
+// box ran past the right edge on an iPhone). Every main page and every
+// sheet or form, at Android phone, iPhone and desktop sizes.
+//
+// Two checks on each screen:
+//   1. The page: no element reaches past the screen's left or right edge,
+//      unless something scrolls or clips it on purpose (photo strips, tab
+//      rows that swipe sideways).
+//   2. Forms and sheets: no box, button or field sticks out of the form,
+//      sheet, dialog or card around it.
+// All problems on all screens are listed together, so one run shows them.
+import { test, expect, quickAccount } from './helpers.js'
+
+async function overflowProblems(page) {
+  return page.evaluate(() => {
+    const vw = document.documentElement.clientWidth
+    const out = []
+    const name = (el) => {
+      let s = el.tagName.toLowerCase()
+      if (el.id) s += `#${el.id}`
+      const cls = [...el.classList].slice(0, 3).join('.')
+      if (cls) s += `.${cls}`
+      const label = el.getAttribute('aria-label') || el.getAttribute('placeholder') || (el.innerText || '').trim().slice(0, 30)
+      return label ? `${s} "${label.replace(/\s+/g, ' ')}"` : s
+    }
+    const shown = (el) => {
+      const r = el.getBoundingClientRect()
+      if (r.width < 2 || r.height < 2) return false
+      const cs = getComputedStyle(el)
+      if (cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) === 0) return false
+      if (el.closest('[aria-hidden="true"], .auth-trap, .sr-only, .visually-hidden')) return false
+      return true
+    }
+    // Something between the element and the page scrolls or clips sideways.
+    const clippedSideways = (el) => {
+      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+        const ox = getComputedStyle(p).overflowX
+        if (ox !== 'visible') return p
+      }
+      return null
+    }
+    const all = [...document.body.querySelectorAll('*')]
+    // 1. Past the screen's edges.
+    if (document.documentElement.scrollWidth > vw + 1) out.push(`the page scrolls sideways (${document.documentElement.scrollWidth}px wide on a ${vw}px screen)`)
+    for (const el of all) {
+      if (!shown(el)) continue
+      const cs = getComputedStyle(el)
+      if (cs.position === 'fixed' && el.getBoundingClientRect().right > vw + 1 && cs.transform !== 'none') continue // a sheet sliding in or out
+      const r = el.getBoundingClientRect()
+      if (r.right <= vw + 1 && r.left >= -1) continue
+      const clip = clippedSideways(el)
+      if (clip) {
+        const c = clip.getBoundingClientRect()
+        if (c.right <= vw + 1 && c.left >= -1) continue // clipped inside the screen on purpose
+      }
+      out.push(`${name(el)} runs past the screen edge (${Math.round(r.left)} to ${Math.round(r.right)} on a ${vw}px screen)`)
+    }
+    // 2. Out of its form, sheet, dialog or card.
+    const holders = 'form, [role="dialog"], [role="alertdialog"], .modal-card, .sheet, .card, .feed-composer, .event-form'
+    for (const el of document.body.querySelectorAll('input, select, textarea, button, .job-form-row, .ef-field')) {
+      if (!shown(el)) continue
+      const holder = el.parentElement?.closest(holders)
+      if (!holder || !shown(holder)) continue
+      if (getComputedStyle(holder).overflowX !== 'visible' && holder.scrollWidth > holder.clientWidth + 1) {
+        out.push(`${name(holder)} scrolls sideways because of ${name(el)}`)
+        continue
+      }
+      const r = el.getBoundingClientRect()
+      const h = holder.getBoundingClientRect()
+      if (r.right > h.right + 1 || r.left < h.left - 1) {
+        out.push(`${name(el)} sticks out of ${name(holder)} by ${Math.round(Math.max(r.right - h.right, h.left - r.left))}px`)
+      }
+    }
+    return [...new Set(out)].slice(0, 15)
+  })
+}
+
+async function settle(page) {
+  await page.waitForLoadState('networkidle').catch(() => {})
+  await page.waitForTimeout(400) // entrance animations
+}
+
+const SIGNED_OUT = ['/home', '/auth', '/auth?mode=login', '/terms', '/privacy', '/about', '/explore', '/events', '/communities', '/jobs']
+const SIGNED_IN = ['/home', '/explore', '/communities', '/events', '/jobs', '/services', '/businesses', '/chats', '/notifications',
+  '/settings', '/profile/me', '/badges', '/saved', '/communities/new', '/business/new', '/add', '/id', '/activity']
+const SHEETS = [
+  { name: 'new post', open: async (page) => { await page.goto('/home'); await page.getByRole('button', { name: /What.s happening in/ }).click() } },
+  { name: 'new post (Hub)', open: async (page) => { await page.goto('/add?pick=post') } },
+  { name: 'new event', open: async (page) => { await page.goto('/add?pick=event') } },
+  { name: 'new event, filled in', open: async (page) => {
+    await page.goto('/add?pick=event')
+    await page.getByLabel('Event title').fill('Cake dinner night')
+    await page.getByLabel('Date', { exact: true }).fill('2026-12-30')
+    await page.getByLabel('Time', { exact: true }).fill('18:00')
+  } },
+  { name: 'new job', open: async (page) => { await page.goto('/jobs?post=1') } },
+  { name: 'sign-up form', signedOut: true, open: async (page) => {
+    await page.goto('/auth'); await page.getByRole('checkbox', { name: /or older/ }).check(); await page.getByRole('button', { name: 'Continue with email' }).click()
+  } },
+  { name: 'sign-in form', signedOut: true, open: async (page) => { await page.goto('/auth?mode=login'); await page.getByRole('button', { name: 'Continue with email' }).click() } },
+  { name: 'forgot password', signedOut: true, open: async (page) => {
+    await page.goto('/auth?mode=login'); await page.getByRole('button', { name: 'Continue with email' }).click(); await page.getByRole('button', { name: 'Forgot password?' }).click()
+  } },
+  { name: 'account menu', open: async (page) => { await page.goto('/home'); await page.getByRole('button', { name: 'Profile menu' }).filter({ visible: true }).first().click() } },
+]
+
+test('nothing runs past the screen edge on pages people can see signed out', async ({ page }) => {
+  test.setTimeout(120_000)
+  for (const path of SIGNED_OUT) {
+    await page.goto(path)
+    await settle(page)
+    expect.soft(await overflowProblems(page), `signed out, ${path}`).toEqual([])
+  }
+})
+
+test('nothing runs past the screen edge on the main pages, signed in', async ({ page }) => {
+  test.setTimeout(180_000)
+  await quickAccount(page)
+  for (const path of SIGNED_IN) {
+    await page.goto(path)
+    await settle(page)
+    expect.soft(await overflowProblems(page), `signed in, ${path}`).toEqual([])
+  }
+})
+
+test('nothing in a sheet or form sticks out of it, signed in', async ({ page }) => {
+  test.setTimeout(180_000)
+  await quickAccount(page)
+  for (const sheet of SHEETS.filter((x) => !x.signedOut)) {
+    await sheet.open(page)
+    await settle(page)
+    expect.soft(await overflowProblems(page), sheet.name).toEqual([])
+  }
+})
+
+test('nothing in a sign-in form sticks out of it', async ({ page }) => {
+  for (const sheet of SHEETS.filter((x) => x.signedOut)) {
+    await sheet.open(page)
+    await settle(page)
+    expect.soft(await overflowProblems(page), sheet.name).toEqual([])
+  }
+})

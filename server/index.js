@@ -1966,6 +1966,17 @@ app.post('/api/posts/:id/loom', requireAuth, async (req, res) => {
   res.json({ post: await serializePost(await q.get('SELECT * FROM posts WHERE id = ?', id), req.userId) })
 })
 
+// Hashtags people are using, for the # suggestions while typing: the most
+// used in the last 30 days first, narrowed to what's been typed so far.
+app.get('/api/hashtags', async (req, res) => {
+  const start = String(req.query.q || '').replace(/^#/, '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 40)
+  const rows = await q.all(`SELECT m[1] AS tag, COUNT(*)::int AS count
+    FROM posts p, LATERAL regexp_matches(LOWER(COALESCE(p.title, '') || ' ' || COALESCE(p.body, '')), '#([a-z0-9_]{2,40})', 'g') AS m
+    WHERE p.hidden = 0 AND p.created_at > ? AND m[1] LIKE ?
+    GROUP BY m[1] ORDER BY count DESC, tag LIMIT 8`, now() - 30 * 24 * 3600 * 1000, `${start}%`)
+  res.json({ tags: rows.map((r) => ({ tag: r.tag, count: Number(r.count) })) })
+})
+
 // Posts carrying a #hashtag, newest first.
 app.get('/api/tags/:tag', async (req, res) => {
   const tag = String(req.params.tag || '').replace(/^#/, '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 40)
