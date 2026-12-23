@@ -1261,7 +1261,8 @@ body.sheet-open { overflow: hidden; }
 
 
 /* Shared "are you sure?" box */
-.confirm-backdrop { z-index: 400; }
+/* Above every sheet (the phone account sheet is 1000): a question must be tappable. */
+.confirm-backdrop { z-index: 1100; }
 .confirm-card { text-align: left; }
 .confirm-card h3 { margin: 0; font-size: 17px; }
 .confirm-card p { margin: 0; font-size: 14px; line-height: 1.45; }

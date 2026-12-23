@@ -37,8 +37,9 @@ jobs:
             ${VERCEL_AUTOMATION_BYPASS_SECRET:+-H "x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET"} \
             "$E2E_BASE_URL/api/health")
           echo "GET /api/health → $code"
-          if [ "$code" = "401" ] || [ "$code" = "403" ]; then
-            echo "::notice::This preview is behind Vercel's login. Add VERCEL_AUTOMATION_BYPASS_SECRET to run browser checks on previews."
+          # Vercel's login answers 401, or redirects (302/307) to vercel.com.
+          if [ "$code" = "401" ] || [ "$code" = "403" ] || [ "${code#3}" != "$code" ]; then
+            echo "::notice::This preview answered $code (Vercel's login). Add VERCEL_AUTOMATION_BYPASS_SECRET to run browser checks on previews."
             echo "ok=false" >> "$GITHUB_OUTPUT"
           else
             echo "ok=true" >> "$GITHUB_OUTPUT"

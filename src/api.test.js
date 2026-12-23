@@ -49,13 +49,19 @@ describe('api client', () => {
     expect(heard).not.toHaveBeenCalled()
   })
 
-  it('falls back to a friendly message when the error has no body', async () => {
+  it('falls back to a plain message when the error has no body (a Vercel error page)', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(reply(502))
+    await expect(api.me()).rejects.toThrow('VOIDAJ is having trouble right now.')
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(reply(413))
+    await expect(api.me()).rejects.toThrow('too big to send')
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(reply(504))
+    await expect(api.me()).rejects.toThrow('took too long')
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(reply(418))
     await expect(api.me()).rejects.toThrow('Something went wrong.')
   })
 
-  it('lets a network failure surface instead of hanging', async () => {
+  it('says "offline" in plain words instead of the browser\'s "Failed to fetch"', async () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
-    await expect(api.me()).rejects.toThrow('Failed to fetch')
+    await expect(api.me()).rejects.toMatchObject({ message: expect.stringMatching(/offline/), code: 'offline', status: 0 })
   })
 })

@@ -12,7 +12,11 @@ export const PASSWORD = 'correct-horse-battery'
 export const test = base.extend({
   page: async ({ page }, use, testInfo) => {
     const problems = []
-    page.on('pageerror', (e) => problems.push(`Page error: ${e.message}`))
+    page.on('pageerror', (e) => problems.push(`Page error: ${e.message} ${(e.stack || '').split('\n').slice(1, 3).join(' ').trim()}`))
+    // Vercel Analytics loads /_vercel/insights/script.js, which only exists
+    // on Vercel. The local server answers with the app's HTML instead, and
+    // the browser reports that as a script error. Not a VOIDAJ problem.
+    if (!process.env.E2E_BASE_URL) await page.route('**/_vercel/**', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: '' }))
     page.on('response', (r) => {
       if (r.url().includes('/api/') && r.status() >= 500 && !testInfo.annotations.some((a) => a.type === 'expects-5xx')) {
         problems.push(`${r.request().method()} ${new URL(r.url()).pathname} answered ${r.status()}`)
@@ -67,7 +71,7 @@ export async function signInInPage(page, email, password = PASSWORD) {
   await page.getByRole('button', { name: 'Continue with email' }).click()
   await page.getByPlaceholder('you@example.com').fill(email)
   await page.getByPlaceholder('At least 6 characters').fill(password)
-  await page.locator('form.auth-form').getByRole('button', { name: 'Sign in' }).click()
+  await page.locator('form.auth-form').getByRole('button', { name: 'Sign in', exact: true }).click()
 }
 
 // The profile menu shows twice on some screens (side bar and top bar).
