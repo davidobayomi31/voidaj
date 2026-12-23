@@ -1,4 +1,4 @@
-# After every deploy (a push to the production branch) and every 6 hours, wait for Vercel to finish deploying, then run the
+# After every deploy (a push to main) and every 6 hours, wait for Vercel to finish deploying, then run the
 # read-only live checks in scripts/smoke-prod.mjs (site loads, database up,
 # payments switched on, webhook and cron locked, new routes mounted). A red run
 # means the deploy is up but something is wrong with it. Also: Actions tab →
@@ -6,11 +6,11 @@
 name: Post-deploy smoke
 
 on:
-  # voidaj.com deploys from the production branch (Dec 23: Vercel's
-  # production branch moved off main, so merging to main no longer goes
-  # live). A push to production is a deploy, so that's when to check.
+  # Vercel deploys voidaj.com from main, so a push to main is a deploy.
+  # If Vercel's production branch is ever moved to `production`, change
+  # this to [production].
   push:
-    branches: [production]
+    branches: [main]
   # Also every 6 hours, so a feed that breaks between deploys (bad data, an
   # expired key) shows up as a red run too.
   schedule:
