@@ -441,3 +441,8 @@ input[type="date"], input[type="time"], input[type="datetime-local"], input[type
   input[type="date"], input[type="time"], input[type="datetime-local"], input[type="month"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; }
   input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 }
+/* The suggestion list must sit on top of what comes after the box: in the
+   feed, the posts below the composer were drawn over it, so the lower
+   suggestions couldn't be tapped (found by e2e/mentions.spec.js). While a
+   list is open, the card or comment holding it rises above its neighbours. */
+:is(.card, .comment, .feed-composer, .composer, .reply-box, .modal-card, .edit-post):has(.mention-list) { position: relative; z-index: 40; }
