@@ -51,6 +51,9 @@ async function overflowProblems(page) {
       if (r.right <= vw + 1 && r.left >= -1) continue
       const clip = clippedSideways(el)
       if (clip) {
+        // Inside a row that swipes sideways (cards, chips, photos): fine,
+        // as long as the row itself stays on the screen (checked on its own).
+        if (['auto', 'scroll'].includes(getComputedStyle(clip).overflowX)) continue
         const c = clip.getBoundingClientRect()
         if (c.right <= vw + 1 && c.left >= -1) continue // clipped inside the screen on purpose
       }

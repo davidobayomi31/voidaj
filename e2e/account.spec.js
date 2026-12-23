@@ -117,8 +117,10 @@ test('a session ended elsewhere shows the signed-out screens instead of failing 
   expect((await other.request.post(`${origin}/api/auth/logout-others`)).ok()).toBeTruthy()
   await other.close()
 
-  // Back on this phone, still showing the composer, they press Post.
-  await composer.getByRole('button', { name: 'Post' }).click()
+  // Back on this phone, still showing the composer, they press Post. (The
+  // app's own inbox check every 20 seconds may notice first and switch to
+  // the signed-out screens before the tap lands; either way is right.)
+  await composer.getByRole('button', { name: 'Post' }).click({ timeout: 5_000 }).catch(() => {})
   await expect(page.getByText(/You were signed out/)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Profile menu' })).toHaveCount(0)
 

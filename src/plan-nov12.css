@@ -1342,3 +1342,13 @@ body.sheet-open { overflow: hidden; }
 /* If it still has to scroll (a short screen, or a moderator's extra rows),
    Sign out stays pinned at the bottom where it can always be seen. */
 .me-sheet-list .danger { position: sticky; bottom: calc(-16px - env(safe-area-inset-bottom, 0px)); background: var(--surface); padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); min-height: calc(42px + 16px + env(safe-area-inset-bottom, 0px)); }
+
+/* Post a job on a phone (found by e2e/layout.spec.js, Dec 23): the Area and
+   Budget boxes stuck out of the form by up to 88px. Grid cells wouldn't
+   shrink below a long category name or a box's default width. They can now,
+   and on a phone each box gets its own line. */
+.job-form-row > *, .job-money > * { min-width: 0; }
+.job-form-row > .job-select, .job-form-row > .job-input { width: 100%; }
+@media (max-width: 680px) {
+  .job-form-row:has(.job-money) { grid-template-columns: 1fr; }
+}
