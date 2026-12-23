@@ -73,6 +73,9 @@ export const MentionTextarea = forwardRef(function MentionTextarea({ value, onCh
   const [token, setToken] = useState(null)
   const [items, setItems] = useState([])
   const [active, setActive] = useState(0)
+  // Escape closes the list for this @ or # until a new one is typed, even if
+  // suggestions were still on their way when it was pressed.
+  const [dismissed, setDismissed] = useState(null)
   const ask = useRef(0)
 
   const look = (el) => setToken(el && document.activeElement === el ? tokenAt(el.value, el.selectionStart ?? el.value.length) : null)
@@ -88,7 +91,7 @@ export const MentionTextarea = forwardRef(function MentionTextarea({ value, onCh
     return () => clearTimeout(t)
   }, [token?.sign, token?.query, token?.start]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const open = !!token && items.length > 0
+  const open = !!token && items.length > 0 && dismissed !== token.start
 
   const pick = (item) => {
     const el = ref.current
@@ -103,11 +106,11 @@ export const MentionTextarea = forwardRef(function MentionTextarea({ value, onCh
   }
 
   const keyDown = (e) => {
+    if (e.key === 'Escape' && token && dismissed !== token.start) { e.preventDefault(); setDismissed(token.start); setItems([]); return }
     if (open && !e.nativeEvent?.isComposing) {
       if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => (a + 1) % items.length); return }
       if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => (a - 1 + items.length) % items.length); return }
       if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(items[active]); return }
-      if (e.key === 'Escape') { e.preventDefault(); setToken(null); setItems([]); return }
     }
     onKeyDown?.(e)
   }
