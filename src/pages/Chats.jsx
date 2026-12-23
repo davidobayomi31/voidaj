@@ -16,6 +16,7 @@ import { USERS, EVENTS } from '../data/seed.js'
 import { StoriesRow } from '../components/Stories.jsx'
 import * as api from '../api.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
+import { useUnlocks, LockedNoteFor } from '../unlocks.jsx'
 import { MediaButtons, MediaTray, MediaView } from '../components/Media.jsx'
 import { showVerifiedTick } from '../verification.js'
 import { moneyTalk } from '../money-words.js'
@@ -165,6 +166,7 @@ function Thread({ messages, meId, other, isGroup, intro }) {
               {m.context && <OriginCard context={m.context} compact />}
               {m.media?.length > 0 && <div className="dm-media" title={stamp(m.createdAt)}><MediaView media={m.media} /></div>}
               {m.body && <div className="dm-bubble" title={stamp(m.createdAt)}>{m.body}</div>}
+              {m.expiresAt && <span className="dm-vanish-mark" title={`Disappears ${stamp(m.expiresAt)}`}><Icon name="clock" size={11} /> Disappears after a day</span>}
               {m.body && <LinkCard text={m.body} />}
               {!isGroup && !mine && moneyTalk(m.body) && <MoneyNote />}
               {last && <Delivery m={m} mine={mine} isGroup={isGroup} />}
@@ -176,10 +178,16 @@ function Thread({ messages, meId, other, isGroup, intro }) {
   )
 }
 
-function Composer({ onSend, placeholder = 'Type a message…', pending, onDropPending }) {
+// `vanish` adds the disappearing-messages switch (direct messages only; a
+// Neighbour referral unlock, see /invite).
+function Composer({ onSend, placeholder = 'Type a message…', pending, onDropPending, vanish = false }) {
   const [text, setText] = useState('')
   const [media, setMedia] = useState([])
   const [sending, setSending] = useState(false)
+  const [disappear, setDisappear] = useState(false)
+  const [showLock, setShowLock] = useState(false)
+  const unlocks = useUnlocks()
+  const canVanish = unlocks.has('disappearing-messages')
   const inputRef = useRef(null)
   const submit = async (e) => {
     e.preventDefault()
@@ -187,7 +195,7 @@ function Composer({ onSend, placeholder = 'Type a message…', pending, onDropPe
     if ((!body && !media.length) || sending) return
     setSending(true)
     try {
-      await onSend(body, media)
+      await onSend(body, media, { disappear: vanish && canVanish && disappear })
       setText(''); setMedia([])
     } catch (err) { alert(err.message) }
     setSending(false)
@@ -203,8 +211,18 @@ function Composer({ onSend, placeholder = 'Type a message…', pending, onDropPe
         </div>
       )}
       <MediaTray media={media} setMedia={setMedia} large />
+      {vanish && showLock && !canVanish && <LockedNoteFor data={unlocks.data} id="disappearing-messages" compact />}
+      {vanish && disappear && canVanish && <div className="dm-pending"><Icon name="clock" size={14} /><span>Disappearing messages are on: what you send now is deleted a day after you send it.</span></div>}
       <div className="dm-composer-pill">
         <MediaButtons media={media} setMedia={setMedia} className="dm-composer-icons" />
+        {vanish && (
+          <button type="button" className={`dm-icon-btn dm-vanish-toggle ${disappear && canVanish ? 'on' : ''}`}
+            aria-pressed={disappear && canVanish} aria-label={canVanish ? 'Disappearing messages' : 'Disappearing messages, locked'}
+            title={canVanish ? 'Disappearing messages' : 'Disappearing messages (locked)'}
+            onClick={() => (canVanish ? setDisappear((d) => !d) : setShowLock((v) => !v))}>
+            <Icon name={canVanish ? 'clock' : 'lock'} size={16} />
+          </button>
+        )}
         <input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} aria-label="Message" />
         <button type="submit" className="dm-send-round" disabled={sending || (!text.trim() && !media.length)} aria-label="Send">
           <Icon name="send" size={18} />
@@ -380,8 +398,8 @@ export default function Chats() {
   }
   const closeThread = () => { setPending(null); setActiveDm(null); setActiveGroup(null); setDmUser(null); setParams(tab === 'groups' ? { tab: 'groups' } : {}, { replace: true }) }
 
-  const sendDm = async (body, media) => {
-    const msg = await api.sendMessage(activeDm, body, media, pending)
+  const sendDm = async (body, media, opts) => {
+    const msg = await api.sendMessage(activeDm, body, media, pending, opts)
     setPending(null)
     setMessages((m) => [...m, msg]); loadConversations()
   }
@@ -552,7 +570,7 @@ export default function Chats() {
               ) : block.blockedYou ? (
                 <div className="dm-blocked"><span>You can’t reply to this conversation.</span></div>
               ) : (
-                <Composer onSend={sendDm} pending={pending} onDropPending={() => setPending(null)} />
+                <Composer onSend={sendDm} pending={pending} onDropPending={() => setPending(null)} vanish />
               )}
             </>
           )}

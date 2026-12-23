@@ -9,6 +9,7 @@ import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
 import { Avatar } from './bits.jsx'
+import { useUnlocks, LockedNoteFor } from '../unlocks.jsx'
 
 export function LiveBadge() {
   return <span className="live-badge"><span className="live-dot" /> LIVE</span>
@@ -21,6 +22,10 @@ export function LiveTab({ community, isMember }) {
   const [starting, setStarting] = useState(false)
   const videoRef = useRef(null)
   const streamRef = useRef(null)
+  // Hosting is a referral unlock for now (Community Pillar: "host Live
+  // rooms first"); watching is open to everyone.
+  const unlocks = useUnlocks()
+  const canHost = !unlocks.ready || unlocks.has('live-first')
 
   const poll = () => { if (!document.hidden) api.getCommunityLive(community.id).then(setStream).catch(() => {}) }
   useEffect(() => {
@@ -56,8 +61,9 @@ export function LiveTab({ community, isMember }) {
     return (
       <div className="card ghost-card">
         <Icon name="radio" size={26} />
-        <p><strong>No one’s live right now.</strong><br />{isMember ? 'Start a stream and members here can drop in.' : 'Join this community to go live.'}</p>
-        {isMember && (
+        <p><strong>No one’s live right now.</strong><br />{!isMember ? 'Join this community to go live.' : canHost ? 'Start a stream and members here can drop in.' : 'Members who’ve unlocked Live can start a stream here.'}</p>
+        {isMember && !canHost && <LockedNoteFor data={unlocks.data} id="live-first" compact />}
+        {isMember && canHost && (
           <div className="live-start-form">
             <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What are you streaming?" />
             <button className="btn primary small" onClick={goLive} disabled={starting}>
