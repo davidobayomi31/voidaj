@@ -70,6 +70,7 @@ test('a wrong sign-up code is refused, and a new code works', async ({ page }) =
   await page.getByPlaceholder('At least 6 characters').fill(PASSWORD)
   await page.getByRole('button', { name: 'I Agree and Create Account' }).click()
   const note = page.getByText(/so your code is \d{6}/)
+  await expect(note).toBeVisible()
   const first = (await note.textContent()).match(/(\d{6})/)[1]
   await page.getByPlaceholder('123456').fill('000000')
   await page.getByRole('button', { name: 'Confirm and create account' }).click()
