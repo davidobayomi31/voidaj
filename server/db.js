@@ -831,6 +831,8 @@ CREATE TABLE IF NOT EXISTS event_announcements (
 );
 CREATE INDEX IF NOT EXISTS event_announcements_event ON event_announcements (event_id, created_at);
 ALTER TABLE chats ADD COLUMN IF NOT EXISTS event_id TEXT;
+-- Who put someone in a private group (NULL when they joined or made it).
+ALTER TABLE chat_members ADD COLUMN IF NOT EXISTS added_by TEXT;
 
 -- Jobs & Services note: the poster shortlists and hires, an agreement is
 -- written down, the job moves Open → Worker selected → In progress →
@@ -1790,7 +1792,8 @@ export async function serializeChat(row, viewerId) {
   return {
     id: row.id, name: row.name, description: row.description, communityId: row.community_id, eventId: row.event_id || null,
     accent: row.accent, memberCount: countRow.n, joined: !!memberRow, createdAt: row.created_at,
-    lastMessage: last ? (last.body || mediaLabel(last.media)) : null, lastAt: last?.created_at ?? row.created_at,
+    // What's said in a room is only for the people in it.
+    lastMessage: last && memberRow ? (last.body || mediaLabel(last.media)) : null, lastAt: last?.created_at ?? row.created_at,
   }
 }
 

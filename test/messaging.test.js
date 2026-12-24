@@ -83,7 +83,7 @@ describe('direct messages', () => {
 })
 
 describe('group chats', () => {
-  it('lets the creator post, and keeps non-members out until they join', async () => {
+  it('is invite-only: strangers can’t see, join or read it until someone in it adds them', async () => {
     const owner = await signUp('Chat Owner')
     const other = await signUp('Chat Visitor')
     const chat = (await owner.agent.post('/api/chats').send({ name: 'Yaba builders' })).body.chat
@@ -93,9 +93,75 @@ describe('group chats', () => {
     expect((await other.agent.get(`/api/chats/${chat.id}/messages`)).status).toBe(403)
     expect((await other.agent.post(`/api/chats/${chat.id}/messages`).send({ body: 'let me in' })).status).toBe(403)
 
-    expect((await other.agent.post(`/api/chats/${chat.id}/join`)).status).toBe(200)
+    expect((await other.agent.post(`/api/chats/${chat.id}/join`)).status).toBe(403)
+    expect((await other.agent.get('/api/chats')).body.chats.some((c) => c.id === chat.id)).toBe(false)
+    expect((await other.agent.get(`/api/chats/${chat.id}/members`)).status).toBe(403)
+    // Nor can they add themselves.
+    expect((await other.agent.post(`/api/chats/${chat.id}/members`).send({ userId: other.user.id })).status).toBe(403)
+
+    expect((await owner.agent.post(`/api/chats/${chat.id}/members`).send({ userId: other.user.id })).body.chat.memberCount).toBe(2)
+    expect((await other.agent.get('/api/chats')).body.chats.some((c) => c.id === chat.id)).toBe(true)
+    const told = (await other.agent.get('/api/notifications')).body.groupAdds
+    expect(told).toHaveLength(1)
+    expect(told[0]).toMatchObject({ chatId: chat.id, chatName: 'Yaba builders' })
     const msgs = (await other.agent.get(`/api/chats/${chat.id}/messages`)).body.messages
     expect(msgs.map((m) => m.body)).toEqual(['Welcome'])
+  })
+
+  it('adding someone respects blocks and who they let message them', async () => {
+    const owner = await signUp('Group Maker')
+    const shy = await signUp('Shy Person')
+    const wary = await signUp('Wary Person')
+    const chat = (await owner.agent.post('/api/chats').send({ name: 'Quiet ones' })).body.chat
+    const add = (id) => owner.agent.post(`/api/chats/${chat.id}/members`).send({ userId: id })
+    await setMessages(shy.agent, 'nobody')
+    expect((await add(shy.user.id)).status).toBe(403)
+    await wary.agent.post(`/api/users/${owner.user.id}/block`)
+    expect((await add(wary.user.id)).status).toBe(403)
+    expect((await add('u-does-not-exist')).status).toBe(404)
+    expect((await owner.agent.get(`/api/chats/${chat.id}/members`)).body.members).toHaveLength(1)
+  })
+
+  it('lets the owner remove people, anyone leave, and passes the owner’s job on', async () => {
+    const [owner, bo, cy] = [await signUp('First Owner'), await signUp('Bo Member'), await signUp('Cy Member')]
+    const chat = (await owner.agent.post('/api/chats').send({ name: 'Trip' })).body.chat
+    const url = `/api/chats/${chat.id}/members`
+    await owner.agent.post(url).send({ userId: bo.user.id })
+    // Any member can add; only the owner can remove.
+    expect((await bo.agent.post(url).send({ userId: cy.user.id })).status).toBe(200)
+    expect((await bo.agent.delete(`${url}/${cy.user.id}`)).status).toBe(403)
+    expect((await owner.agent.delete(`${url}/${cy.user.id}`)).status).toBe(200)
+    expect((await cy.agent.get(`/api/chats/${chat.id}/messages`)).status).toBe(403)
+    expect((await cy.agent.post(`/api/chats/${chat.id}/messages`).send({ body: 'still here?' })).status).toBe(403)
+
+    expect((await owner.agent.delete(`${url}/${owner.user.id}`)).status).toBe(200)
+    expect((await owner.agent.get(`/api/chats/${chat.id}/messages`)).status).toBe(403)
+    expect((await bo.agent.get(url)).body).toMatchObject({ ownerId: bo.user.id, canRemove: true })
+  })
+
+  it('keeps a community’s chats to that community’s members', async () => {
+    const [host, member, stranger] = [await signUp('Room Host'), await signUp('Room Member'), await signUp('Room Stranger')]
+    const made = await host.agent.post('/api/communities').send({ name: `Rooms ${Date.now()}`, description: 'A place to test community chats.', category: 'Tech', city: 'Lagos' })
+    const community = made.body.community
+    expect(community?.id).toBeTruthy()
+    expect((await stranger.agent.post('/api/chats').send({ name: 'Sneaky', communityId: community.id })).status).toBe(403)
+    const chat = (await host.agent.post('/api/chats').send({ name: 'Weekend', communityId: community.id })).body.chat
+    await host.agent.post(`/api/chats/${chat.id}/messages`).send({ body: 'Members only' })
+
+    const rooms = async (who) => (await who.agent.get(`/api/chats?community=${community.id}`)).body.chats
+    expect(await rooms(stranger)).toEqual([])
+    expect((await stranger.agent.post(`/api/chats/${chat.id}/join`)).status).toBe(403)
+
+    await member.agent.post(`/api/communities/${community.id}/join`)
+    // Listed, but what's said stays hidden until they join the room.
+    expect(await rooms(member)).toMatchObject([{ id: chat.id, joined: false, lastMessage: null }])
+    expect((await member.agent.get(`/api/chats/${chat.id}/messages`)).status).toBe(403)
+    expect((await member.agent.post(`/api/chats/${chat.id}/join`)).status).toBe(200)
+    expect((await rooms(member))[0].lastMessage).toBe('Members only')
+    // Leaving the community closes its rooms too.
+    await member.agent.post(`/api/communities/${community.id}/leave`)
+    expect((await member.agent.get(`/api/chats/${chat.id}/messages`)).status).toBe(403)
+    expect((await member.agent.get('/api/chats')).body.chats.some((c) => c.id === chat.id)).toBe(false)
   })
 
   it('joining a chat you are already in is harmless', async () => {

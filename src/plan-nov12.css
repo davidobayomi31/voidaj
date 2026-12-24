@@ -1406,3 +1406,14 @@ button.me-tile { border: 0; background: none; font: inherit; font-size: 12px; fo
   --border: rgba(255, 255, 255, .14); --border-strong: rgba(255, 255, 255, .28); --border-soft: rgba(255, 255, 255, .08);
   --gl-btn: #F4F4F5; --gl-btn-text: #0A0A0B;
 }
+
+/* People in a group chat (components/GroupPeople.jsx) */
+.gp-open { border: 0; background: none; padding: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.gp-row { display: flex; align-items: center; gap: 12px; padding: 8px 16px; }
+.gp-row .dm-person-text { flex: 1; min-width: 0; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.gp-row .btn { flex: none; min-height: 40px; }
+.gp-in { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 13px; }
+.gp-note { margin: 0; padding: 10px 16px 4px; font-size: 13px; }
+.gp-leave { min-height: 48px; border: 0; border-top: 1px solid var(--dm-line, #dbdbdb); background: none; color: #d92d20; font: inherit; font-weight: 700; cursor: pointer; }
+/* The general span rule above it pushed the group icon off centre. */
+.dm-pane-who > .dm-face { flex-direction: row; align-items: center; justify-content: center; }

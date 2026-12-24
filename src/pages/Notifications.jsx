@@ -103,6 +103,9 @@ export default function Notifications() {
       for (const r of social.joinRequests ?? []) {
         list.push({ key: `jr-${r.communityId}-${r.user.id}`, section: 'community', at: r.at, person: r.user, text: <><strong>{r.user.name}</strong> asked to join <strong>{r.communityName}</strong></>, to: `/community/${r.communityId}?tab=manage` })
       }
+      for (const g of social.groupAdds ?? []) {
+        list.push({ key: `ga-${g.chatId}`, section: 'social', at: g.at, person: g.user, text: <><strong>{g.user.name}</strong> added you to the group <strong>{g.chatName}</strong></>, to: `/chats?tab=groups&chat=${g.chatId}` })
+      }
       for (const b of social.bellPosts ?? []) {
         list.push({ key: `bell-${b.postId}`, section: 'social', at: b.at, person: b.user, text: <><strong>{b.user.name}</strong> posted: “{b.postTitle}”</>, to: `/post/${b.postId}` })
       }

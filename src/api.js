@@ -222,8 +222,12 @@ export const sendMessage = async (userId, body, media = [], context = null) => r
 
 // Group chats
 export const listChats = () => req('/chats').then((d) => d.chats)
+export const communityChats = (id) => req(`/chats?community=${encodeURIComponent(id)}`).then((d) => d.chats)
 export const createChat = (body) => req('/chats', { method: 'POST', body }).then((d) => d.chat)
 export const joinChat = (id) => req(`/chats/${id}/join`, { method: 'POST' }).then((d) => d.chat)
+export const chatMembers = (id) => req(`/chats/${id}/members`)
+export const addToChat = (id, userId) => req(`/chats/${id}/members`, { method: 'POST', body: { userId } }).then((d) => d.chat)
+export const removeFromChat = (id, userId) => req(`/chats/${id}/members/${userId}`, { method: 'DELETE' })
 export const listChatMessages = (id) => req(`/chats/${id}/messages`).then((d) => d.messages)
 export const sendChatMessage = async (id, body, media = []) => req(`/chats/${id}/messages`, { method: 'POST', body: { body, media: await prepareMedia(media, 'chat') } }).then((d) => d.message)
 

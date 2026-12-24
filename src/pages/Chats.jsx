@@ -22,6 +22,7 @@ import { showVerifiedTick } from '../verification.js'
 import { moneyTalk } from '../money-words.js'
 import PageTip from '../components/PageTip.jsx'
 import { LinkCard } from '../components/LinkCard.jsx'
+import { GroupPeople } from '../components/GroupPeople.jsx'
 import { NameBadges } from '../components/Badges.jsx'
 
 // ── Helpers ────────────────────────────────────────────────────────────
@@ -301,6 +302,8 @@ export default function Chats() {
   const [tab, setTab] = useState(params.get('tab') === 'groups' ? 'groups' : 'direct')
   const [conversations, setConversations] = useState([])
   const [chats, setChats] = useState([])
+  const [chatsReady, setChatsReady] = useState(false)
+  const [showPeople, setShowPeople] = useState(false)
   const [activeDm, setActiveDm] = useState(params.get('dm') || null)
   // ?chat=<id> opens that group straight away (an event's Event Circle).
   const [activeGroup, setActiveGroup] = useState(params.get('chat') || null)
@@ -347,7 +350,7 @@ export default function Chats() {
   }, [pending?.kind, pending?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadConversations = () => api.listConversations().then(setConversations).catch(() => {})
-  const loadChats = () => api.listChats().then(setChats).catch(() => {})
+  const loadChats = () => api.listChats().then((c) => { setChats(c); setChatsReady(true) }).catch(() => {})
   useEffect(() => { if (user) { loadConversations(); loadChats() } }, [user]) // eslint-disable-line
 
   // Open a DM thread.
@@ -404,14 +407,8 @@ export default function Chats() {
     setParams(t === 'groups' ? { tab: 'groups' } : {}, { replace: true })
   }
   const openDm = (id) => { if (id !== activeDm && pending?.kind !== 'person') setPending(null); setTab('direct'); setActiveDm(id); setComposing(false); setParams({ dm: id }, { replace: true }) }
-  const openGroup = async (chat) => {
-    if (!chat.joined) {
-      const updated = await api.joinChat(chat.id)
-      setChats((cs) => cs.map((c) => (c.id === chat.id ? updated : c)))
-    }
-    setActiveGroup(chat.id)
-  }
-  const closeThread = () => { setPending(null); setActiveDm(null); setActiveGroup(null); setDmUser(null); setParams(tab === 'groups' ? { tab: 'groups' } : {}, { replace: true }) }
+  const openGroup = (chat) => { setShowPeople(false); setActiveGroup(chat.id) }
+  const closeThread = () => { setShowPeople(false); setPending(null); setActiveDm(null); setActiveGroup(null); setDmUser(null); setParams(tab === 'groups' ? { tab: 'groups' } : {}, { replace: true }) }
 
   const sendDm = async (body, media) => {
     const msg = await api.sendMessage(activeDm, body, media, pending)
@@ -427,6 +424,8 @@ export default function Chats() {
     if (!groupName.trim()) return
     const chat = await api.createChat({ name: groupName.trim(), description: '' })
     setChats((cs) => [chat, ...cs]); setGroupName(''); setNewGroup(false); setActiveGroup(chat.id)
+    // Nobody can find a new group, so the next step is adding people.
+    setShowPeople(true)
   }
 
   const needle = search.trim().toLowerCase()
@@ -538,7 +537,7 @@ export default function Chats() {
                     <span className="dm-item-text">
                       <span className="dm-item-name">{c.name}</span>
                       <span className="dm-item-preview">
-                        <span className="dm-item-last">{c.joined ? (c.lastMessage || `${c.memberCount} member${c.memberCount === 1 ? '' : 's'}`) : 'Tap to join'}</span>
+                        <span className="dm-item-last">{c.lastMessage || `${c.memberCount} member${c.memberCount === 1 ? '' : 's'}`}</span>
                         {c.lastMessage && <><span className="dm-item-dot">·</span><span>{shortAgo(c.lastAt)}</span></>}
                       </span>
                     </span>
@@ -596,14 +595,14 @@ export default function Chats() {
             <>
               <header className="dm-pane-head">
                 <button className="dm-icon-btn dm-back" onClick={closeThread} aria-label="Back"><Icon name="back" size={22} /></button>
-                <div className="dm-pane-who">
+                <button type="button" className="dm-pane-who gp-open" onClick={() => setShowPeople(true)}>
                   <Face user={group} size={44} group />
                   <span>
                     <strong>{group.name}</strong>
                     <span className="dm-muted">{group.memberCount} member{group.memberCount === 1 ? '' : 's'}</span>
                   </span>
-                </div>
-                <span />
+                </button>
+                <button type="button" className="dm-icon-btn" onClick={() => setShowPeople(true)} aria-label="People in this group"><Icon name="users" size={22} /></button>
               </header>
               <Thread
                 messages={messages} meId={user.id} isGroup
@@ -619,6 +618,15 @@ export default function Chats() {
             </>
           )}
 
+          {tab === 'groups' && activeGroup && !group && chatsReady && (
+            <div className="dm-empty">
+              <span className="dm-empty-ring"><Icon name="lock" size={44} /></span>
+              <strong>You’re not in this group</strong>
+              <span className="dm-muted">Group chats are only for the people in them. Ask someone in it to add you.</span>
+              <button className="dm-primary" onClick={closeThread}>Back to your groups</button>
+            </div>
+          )}
+
           {!threadOpen && (
             <div className="dm-empty">
               <span className="dm-empty-ring"><Icon name={tab === 'groups' ? 'users' : 'send'} size={44} /></span>
@@ -632,6 +640,10 @@ export default function Chats() {
         </section>
       </div>
 
+      {showPeople && group && (
+        <GroupPeople group={group} meId={user.id} onChange={loadChats} onClose={() => setShowPeople(false)}
+          onLeft={() => { closeThread(); setMessages([]); loadChats() }} />
+      )}
       {composing && <NewMessage profile={profile} onPick={openDm} onClose={() => setComposing(false)} />}
     </div>
   )

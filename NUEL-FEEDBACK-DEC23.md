@@ -26,6 +26,7 @@ Status key: [x] built · [PR] built, waiting in an open pull request · [ ] not 
 ## Found on the way (David, Dec 23)
 - [x] **Sign-up page with VOIDAJ set to light:** the Terms and Privacy links and the main button were near-black on black, and the Country box was white. The card now keeps its dark colours in both themes.
 - [x] **Face checks ask for the emailed admin code** before anyone can see, approve or remove one, like the rest of the dashboard.
+- [x] **Group chats are invite-only.** Only people in a group can find or read it; anyone in it can add people, and its owner can remove them. Community chats are for that community's members.
 - [x] **Privacy and Terms describe the face video** instead of ID photos. Unreviewed videos are now cleared by the hourly job, so the 14-day promise holds.
 
 ## Content, not code

@@ -1210,6 +1210,8 @@ app.post('/api/communities/:id/leave', requireAuth, async (req, res) => {
   await q.run('DELETE FROM join_requests WHERE user_id = ? AND community_id = ?', req.userId, req.params.id)
   const existed = await q.run('DELETE FROM memberships WHERE user_id = ? AND community_id = ?', req.userId, req.params.id)
   if (existed.changes) await q.run('UPDATE communities SET member_count = GREATEST(0, member_count - 1) WHERE id = ?', req.params.id)
+  // Its chats are for members, so leaving the community leaves those too.
+  await q.run('DELETE FROM chat_members WHERE user_id = ? AND chat_id IN (SELECT id FROM chats WHERE community_id = ?)', req.userId, req.params.id)
   const row = await q.get('SELECT * FROM communities WHERE id = ?', req.params.id)
   res.json({ community: row ? await serializeCommunity(row, req.userId) : null, user: await selfUser(await getUserById(req.userId)) })
 })
@@ -1588,7 +1590,7 @@ app.post('/api/users/:id/bell', requireAuth, async (req, res) => {
 
 async function notificationsFor(me) {
   const since = now() - 30 * 24 * 60 * 60 * 1000
-  const [followers, comments, connections, sparks, looms, threads, communityPosts, bellPosts, joinRequests] = await Promise.all([
+  const [followers, comments, connections, sparks, looms, threads, communityPosts, bellPosts, joinRequests, groupAdds] = await Promise.all([
     q.all(`SELECT u.*, f.created_at AS at FROM follows f JOIN users u ON u.id = f.follower_id
       WHERE f.followee_id = ? AND f.created_at > ? AND u.deleted_at IS NULL ORDER BY f.created_at DESC LIMIT 20`, me, since),
     q.all(`SELECT u.*, c.body AS comment, c.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body, p.community_id
@@ -1625,6 +1627,10 @@ async function notificationsFor(me) {
       FROM join_requests r JOIN memberships m ON m.community_id = r.community_id AND m.user_id = ? AND m.role IN ('owner', 'admin', 'moderator')
       JOIN communities c ON c.id = r.community_id JOIN users u ON u.id = r.user_id
       WHERE u.deleted_at IS NULL ORDER BY r.created_at DESC LIMIT 30`, me),
+    // Private groups someone added you to.
+    q.all(`SELECT u.*, m.created_at AS at, c.id AS chat_id, c.name AS chat_name
+      FROM chat_members m JOIN chats c ON c.id = m.chat_id JOIN users u ON u.id = m.added_by
+      WHERE m.user_id = ? AND m.created_at > ? AND u.deleted_at IS NULL ORDER BY m.created_at DESC LIMIT 20`, me, since),
   ])
   const title = (r) => (r.post_title || r.post_body || '').slice(0, 60)
   return {
@@ -1635,6 +1641,7 @@ async function notificationsFor(me) {
     looms: looms.map((r) => ({ user: publicUser(r), at: r.at, postId: r.post_id, postTitle: title(r) })),
     threads: threads.map((r) => ({ user: publicUser(r), at: r.at, text: r.comment.slice(0, 120), postId: r.post_id, postTitle: title(r) })),
     joinRequests: joinRequests.map((r) => ({ user: publicUser(r), at: Number(r.at), communityId: r.community_id, communityName: r.community_name })),
+    groupAdds: groupAdds.map((r) => ({ user: publicUser(r), at: Number(r.at), chatId: r.chat_id, chatName: r.chat_name })),
     bellPosts: bellPosts.map((r) => ({ user: publicUser(r), at: r.at, postId: r.post_id, postTitle: title(r) })),
     communityPosts: communityPosts.map((r) => ({ user: publicUser(r), at: r.at, postId: r.post_id, postTitle: title(r), communityId: r.community_id, communityName: r.community_name })),
   }
@@ -2696,6 +2703,21 @@ app.get('/api/messages/:userId', requireAuth, async (req, res) => {
   res.json({ other: publicUser(other), messages: rows.map(serializeDm), blocked: !!byMe, blockedYou: !!byThem, vanish: await vanishFor(req.userId, other.id) })
 })
 
+// Why `other` can't be messaged (or added to a group) by this person under
+// their "who can message me" setting, or null when they can.
+async function cantReach(other, meId) {
+  const allow = readSettings(other).messages
+  if (allow === 'everyone') return null
+  const talked = await q.get('SELECT 1 FROM dm_messages WHERE from_id = ? AND to_id = ? LIMIT 1', other.id, meId)
+  if (talked) return null
+  const connected = await q.get('SELECT 1 FROM connections WHERE (user_id = ? AND other_id = ?) OR (user_id = ? AND other_id = ?) LIMIT 1',
+    other.id, meId, meId, other.id)
+  if (allow !== 'nobody' && connected) return null
+  return allow === 'nobody'
+    ? `${other.name} isn’t taking new messages right now.`
+    : `${other.name} only takes messages from their connections.`
+}
+
 app.post('/api/messages/:userId', requireAuth, async (req, res) => {
   const other = await getUserById(req.params.userId)
   if (!other) return err(res, 404, 'Person not found.')
@@ -2716,16 +2738,9 @@ app.post('/api/messages/:userId', requireAuth, async (req, res) => {
   // Respect who the recipient lets message them. A conversation they've
   // already had with you stays open either way, and so does an enquiry to
   // a business they run (that's what a business page is for).
-  const allow = readSettings(other).messages
-  if (allow !== 'everyone' && context?.kind !== 'business') {
-    const talked = await q.get('SELECT 1 FROM dm_messages WHERE from_id = ? AND to_id = ? LIMIT 1', other.id, req.userId)
-    const connected = await q.get('SELECT 1 FROM connections WHERE (user_id = ? AND other_id = ?) OR (user_id = ? AND other_id = ?) LIMIT 1',
-      other.id, req.userId, req.userId, other.id)
-    if (!talked && (allow === 'nobody' || !connected)) {
-      return err(res, 403, allow === 'nobody'
-        ? `${other.name} isn’t taking new messages right now.`
-        : `${other.name} only takes messages from their connections.`)
-    }
+  if (context?.kind !== 'business') {
+    const no = await cantReach(other, req.userId)
+    if (no) return err(res, 403, no)
   }
   const id = uid('dm')
   const vanish = await vanishFor(req.userId, other.id)
@@ -2736,19 +2751,34 @@ app.post('/api/messages/:userId', requireAuth, async (req, res) => {
   res.json({ message: serializeDm(await q.get('SELECT * FROM dm_messages WHERE id = ?', id)) })
 })
 
-// ── Group chats — private, real-time-style chat rooms. Structurally
-// distinct from Communities: no posts/votes/threads, just a member list
-// and a message stream. May be scoped to a community or standalone. ────
+// ── Group chats ─────────────────────────────────────────────────────
+// Three kinds, all in `chats`:
+//   - a private group: invite-only. Only its members see it exists, and
+//     someone in it has to add you;
+//   - a community's room: that community's members can see it and join;
+//   - an Event Circle: for people going to the event (server/events-extra.js).
+// A room in a community also needs you to still be in that community.
+const IN_CHAT = `EXISTS (SELECT 1 FROM chat_members cm WHERE cm.chat_id = chats.id AND cm.user_id = ?)
+  AND (chats.community_id IS NULL OR EXISTS (SELECT 1 FROM memberships ms WHERE ms.community_id = chats.community_id AND ms.user_id = ?))`
+const chatFor = (id, userId) => q.get(`SELECT * FROM chats WHERE id = ? AND ${IN_CHAT}`, id, userId, userId)
+// Who can take people out: whoever made the group, or once they've left,
+// the person who has been in it longest.
+const chatOwner = async (chat) => (await q.get(`SELECT m.user_id FROM chat_members m JOIN users u ON u.id = m.user_id
+  WHERE m.chat_id = ? AND u.deleted_at IS NULL ORDER BY (m.user_id = ?) DESC, m.created_at, m.user_id LIMIT 1`, chat.id, chat.creator_id))?.user_id ?? null
+
+// Your groups. ?community=<id> lists that community's rooms, for its members.
 app.get('/api/chats', requireAuth, async (req, res) => {
-  // Event Circles are only listed for the people in them.
-  const rows = await q.all(`SELECT * FROM chats WHERE event_id IS NULL
-    OR id IN (SELECT chat_id FROM chat_members WHERE user_id = ?) ORDER BY created_at DESC`, req.userId)
+  const community = req.query.community ? String(req.query.community).slice(0, 80) : ''
+  const rows = community
+    ? (await roleIn(req.userId, community) ? await q.all('SELECT * FROM chats WHERE community_id = ? ORDER BY created_at DESC', community) : [])
+    : await q.all(`SELECT * FROM chats WHERE ${IN_CHAT} ORDER BY created_at DESC`, req.userId, req.userId)
   res.json({ chats: await Promise.all(rows.map((c) => serializeChat(c, req.userId))) })
 })
 
 app.post('/api/chats', requireAuth, async (req, res) => {
   const { name, description, communityId } = req.body || {}
   if (!name?.trim()) return err(res, 400, 'Give the group chat a name.')
+  if (communityId && !(await roleIn(req.userId, communityId))) return err(res, 403, 'Join the community to start a chat in it.')
   const id = uid('gc')
   await q.run('INSERT INTO chats (id, name, description, community_id, creator_id, created_at) VALUES (?, ?, ?, ?, ?, ?)', id, name.trim(), (description || '').trim(), communityId || null, req.userId, now())
   await q.run('INSERT INTO chat_members (chat_id, user_id, created_at) VALUES (?, ?, ?)', id, req.userId, now())
@@ -2759,21 +2789,69 @@ app.post('/api/chats/:id/join', requireAuth, async (req, res) => {
   const chat = await q.get('SELECT * FROM chats WHERE id = ?', req.params.id)
   if (!chat) return err(res, 404, 'Group chat not found.')
   if (chat.event_id) return err(res, 403, 'The Event Circle is for people going to the event.')
+  if (chat.community_id) {
+    if (!(await roleIn(req.userId, chat.community_id))) return err(res, 403, 'Join the community first. This chat is for its members.')
+  } else if (!(await chatFor(chat.id, req.userId))) {
+    return err(res, 403, 'This group is invite-only. Ask someone in it to add you.')
+  }
   // Joining twice (a double tap, or the creator tapping Join) is a no-op, not an error.
   await q.run('INSERT INTO chat_members (chat_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', chat.id, req.userId, now())
   res.json({ chat: await serializeChat(chat, req.userId) })
 })
 
+// Who is in a group, for the people in it.
+app.get('/api/chats/:id/members', requireAuth, async (req, res) => {
+  const chat = await chatFor(req.params.id, req.userId)
+  if (!chat) return err(res, 403, 'Only people in this group can see who’s in it.')
+  const [ownerId, rows] = await Promise.all([
+    chatOwner(chat),
+    q.all('SELECT u.* FROM chat_members m JOIN users u ON u.id = m.user_id WHERE m.chat_id = ? AND u.deleted_at IS NULL ORDER BY m.created_at, u.name', chat.id),
+  ])
+  const invite = !chat.event_id && !chat.community_id
+  res.json({
+    members: rows.map(publicUser), ownerId,
+    canAdd: invite, canRemove: invite && ownerId === req.userId, canLeave: !chat.event_id,
+  })
+})
+
+// Anyone in a private group can add people, one at a time. The same rules
+// as messaging someone apply: blocks, and who they let message them.
+app.post('/api/chats/:id/members', requireAuth, async (req, res) => {
+  const chat = await chatFor(req.params.id, req.userId)
+  if (!chat) return err(res, 403, 'Only people in this group can add someone.')
+  if (chat.event_id) return err(res, 403, 'The Event Circle is for people going to the event.')
+  if (chat.community_id) return err(res, 403, 'Members of the community can join this chat themselves.')
+  const other = await getUserById(String(req.body?.userId || ''))
+  if (!other || other.deleted_at || other.suspended_at) return err(res, 404, 'Person not found.')
+  if (await guard.eitherBlocked(req.userId, other.id)) return err(res, 403, `You can’t add ${other.name}.`)
+  if (guard.confirmRequired() && !req.userRow.email_confirmed_at && !req.userRow.is_seed) return err(res, 403, 'Confirm your email first. We sent a code to your inbox.')
+  const no = await cantReach(other, req.userId)
+  if (no) return err(res, 403, no)
+  if (!(await guard.writeGuard(req, res))) return
+  await q.run('INSERT INTO chat_members (chat_id, user_id, created_at, added_by) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', chat.id, other.id, now(), req.userId)
+  res.json({ chat: await serializeChat(chat, req.userId) })
+})
+
+// Leave a group yourself, or (its owner) take someone out.
+app.delete('/api/chats/:id/members/:userId', requireAuth, async (req, res) => {
+  const chat = await chatFor(req.params.id, req.userId)
+  if (!chat) return err(res, 403, 'You’re not in this group.')
+  if (chat.event_id) return err(res, 403, 'Change whether you’re going on the event’s page.')
+  if (req.params.userId !== req.userId) {
+    if (chat.community_id || await chatOwner(chat) !== req.userId) return err(res, 403, 'Only the group’s owner can remove people.')
+  }
+  await q.run('DELETE FROM chat_members WHERE chat_id = ? AND user_id = ?', chat.id, req.params.userId)
+  res.json({ ok: true })
+})
+
 app.get('/api/chats/:id/messages', requireAuth, async (req, res) => {
-  const member = await q.get('SELECT 1 FROM chat_members WHERE chat_id = ? AND user_id = ?', req.params.id, req.userId)
-  if (!member) return err(res, 403, 'Join this group chat to read it.')
+  if (!(await chatFor(req.params.id, req.userId))) return err(res, 403, 'Only people in this group can read it.')
   const rows = (await q.all('SELECT * FROM chat_messages WHERE chat_id = ? ORDER BY created_at DESC LIMIT 200', req.params.id)).reverse()
   res.json({ messages: await Promise.all(rows.map(serializeChatMessage)) })
 })
 
 app.post('/api/chats/:id/messages', requireAuth, async (req, res) => {
-  const member = await q.get('SELECT 1 FROM chat_members WHERE chat_id = ? AND user_id = ?', req.params.id, req.userId)
-  if (!member) return err(res, 403, 'Join this group chat to post in it.')
+  if (!(await chatFor(req.params.id, req.userId))) return err(res, 403, 'Only people in this group can post in it.')
   const body = (req.body?.body || '').trim()
   let media
   try { media = await cleanMedia(req.body?.media, req.userId, 'chats') } catch (e) { return err(res, 400, e.message) }
