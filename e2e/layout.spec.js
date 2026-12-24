@@ -88,10 +88,14 @@ async function overflowProblems(page) {
 async function settle(page) {
   await page.waitForLoadState('networkidle').catch(() => {})
   await page.waitForTimeout(400) // entrance animations
-  // On a slow machine 400ms can land in the middle of one: the account menu
-  // was measured while still sliding in. Wait for anything that ends to end
-  // (looping ones never do), but not for ever.
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().endTime === Infinity), null, { timeout: 5_000 }).catch(() => {})
+  // On a slow machine the account menu was still measured while sliding in,
+  // even after waiting for it. So anything that ends is moved to its end
+  // (looping ones never do), and what's measured is where it comes to rest.
+  await page.evaluate(() => {
+    for (const a of document.getAnimations()) {
+      if (a.effect?.getComputedTiming().endTime !== Infinity) { try { a.finish() } catch { /* already gone */ } }
+    }
+  })
 }
 
 const SIGNED_OUT = ['/home', '/auth', '/auth?mode=login', '/terms', '/privacy', '/about', '/explore', '/events', '/communities', '/jobs']
