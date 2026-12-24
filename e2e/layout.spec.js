@@ -88,27 +88,34 @@ async function overflowProblems(page) {
 async function settle(page) {
   await page.waitForLoadState('networkidle').catch(() => {})
   await page.waitForTimeout(400) // entrance animations
-  // On a slow machine 400ms can land in the middle of one: the account menu
-  // was measured while still sliding in. Wait for anything that ends to end
-  // (looping ones never do), but not for ever.
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().endTime === Infinity), null, { timeout: 5_000 }).catch(() => {})
+  // On a slow machine the account menu was still measured while sliding in,
+  // even after waiting for it. So anything that ends is moved to its end
+  // (looping ones never do), and what's measured is where it comes to rest.
+  await page.evaluate(() => {
+    for (const a of document.getAnimations()) {
+      if (a.effect?.getComputedTiming().endTime !== Infinity) { try { a.finish() } catch { /* already gone */ } }
+    }
+  })
 }
 
 const SIGNED_OUT = ['/home', '/auth', '/auth?mode=login', '/terms', '/privacy', '/about', '/explore', '/events', '/communities', '/jobs']
 const SIGNED_IN = ['/home', '/explore', '/communities', '/events', '/jobs', '/services', '/businesses', '/chats', '/notifications',
-  '/settings', '/profile/me', '/badges', '/saved', '/communities/new', '/business/new', '/add', '/id', '/activity']
+  '/settings', '/profile/me', '/badges', '/saved', '/communities/new', '/business/new', '/add', '/id', '/activity', '/tickets', '/adverts', '/settings/plan']
 const SHEETS = [
   { name: 'new post', open: async (page) => { await page.goto('/home'); await page.getByRole('button', { name: /What.s happening in/ }).click() } },
   { name: 'new post (Hub)', open: async (page) => { await page.goto('/add?pick=post') } },
-  { name: 'new event', open: async (page) => { await page.goto('/add?pick=event') } },
+  { name: 'new event', open: async (page) => { await page.goto('/events/new') } },
   { name: 'new event, filled in', open: async (page) => {
-    await page.goto('/add?pick=event')
+    await page.goto('/events/new')
     await page.getByLabel('Event title').fill('Cake dinner night')
     await page.getByLabel('Date', { exact: true }).fill('2035-12-30')
     await page.getByLabel('Time', { exact: true }).fill('18:00')
+    await page.getByLabel('End time', { exact: true }).fill('21:30')
+    await page.getByRole('radio', { name: 'Tickets' }).click()
+    await page.getByRole('button', { name: 'Another kind of ticket' }).click()
   } },
-  { name: 'new job', open: async (page) => { await page.goto('/jobs?post=1') } },
-  { name: 'offer a service', open: async (page) => { await page.goto('/services?new=1') } },
+  { name: 'new job', open: async (page) => { await page.goto('/jobs/new') } },
+  { name: 'offer a service', open: async (page) => { await page.goto('/services/new') } },
   { name: 'sign-up form', signedOut: true, open: async (page) => {
     await page.goto('/auth'); await page.getByRole('checkbox', { name: /or older/ }).check(); await page.getByRole('button', { name: 'Continue with email' }).click()
   } },

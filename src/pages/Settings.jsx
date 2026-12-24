@@ -3,6 +3,7 @@
 // card at the top, then Account, Privacy, Notifications, Verification,
 // Payments (coming soon), Appearance, Security, Preferences, Help &
 // Support, Terms & Policies and Data.
+import { PlanSettings } from '../components/Plans.jsx'
 import { useEffect, useState } from 'react'
 import { askConfirm } from '../components/ConfirmHost.jsx'
 import { Link, NavLink, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -26,6 +27,7 @@ const SECTIONS = [
   { id: 'notifications', icon: 'bell', tone: 'orange', label: 'Notifications', sub: 'What you hear about, and how' },
   { id: 'verification', icon: 'badge-check', tone: 'green', label: 'Verification', sub: 'ID check and the blue Verified check' },
   { id: 'payments', icon: 'wallet', tone: 'teal', label: 'Payments', sub: 'Get paid for jobs, your card for hiring' },
+  { id: 'plan', icon: 'award', tone: 'violet', label: 'Plan', sub: 'Pro and Business Pro, and what you’ve paid for' },
   { id: 'appearance', icon: 'moon', tone: 'indigo', label: 'Appearance', sub: 'Light or dark mode' },
   { id: 'security', icon: 'lock', tone: 'red', label: 'Security', sub: 'Sign-ins and devices' },
   { id: 'preferences', icon: 'sparkle', tone: 'pink', label: 'Preferences', sub: 'Language, location, accessibility, interests' },
@@ -44,7 +46,7 @@ export default function Settings() {
   const current = SECTIONS.find((s) => s.id === section)
   if (!current) return <Navigate to="/settings" replace />
 
-  const Body = { account: Account, privacy: Privacy, security: Security, notifications: Notifications, verification: Verification, payments: Payments, appearance: Appearance, preferences: Preferences, help: Help, terms: Terms, data: Data }[section]
+  const Body = { account: Account, privacy: Privacy, security: Security, notifications: Notifications, verification: Verification, payments: Payments, plan: PlanSettings, appearance: Appearance, preferences: Preferences, help: Help, terms: Terms, data: Data }[section]
   return (
     <div className={`page settings-page settings2 ${picked ? 'is-section' : 'is-index'}`}>
       <header className="page-head"><h1>Settings</h1></header>
@@ -107,9 +109,6 @@ function Verification() {
 // to come (DO-LATER.md).
 const PAY_SOON = [
   ['wallet', 'Wallet', 'Add funds and pay for things on VOIDAJ'],
-  ['rocket', 'Promote a business or post', 'Plans from a few days to two weeks'],
-  ['award', 'Premium', 'Custom profile designs, advanced search, priority support'],
-  ['ticket', 'Event tickets', 'Regular, VIP and group tickets'],
   ['heart', 'Support a creator', 'One-off or monthly tips'],
 ]
 
@@ -620,8 +619,17 @@ const THEME_OPTIONS = [
   { id: 'dark', icon: 'moon', label: 'Dark', sub: 'Always dark' },
 ]
 
+const ACCENT_OPTIONS = [
+  { id: 'mono', label: 'Black and white', sub: 'The usual look' },
+  { id: 'blue', label: 'Ocean' },
+  { id: 'violet', label: 'Violet' },
+  { id: 'green', label: 'Forest' },
+  { id: 'orange', label: 'Sunset' },
+  { id: 'rose', label: 'Rose' },
+]
+
 function ThemeBlock() {
-  const { theme, setTheme } = useApp()
+  const { theme, setTheme, accent, setAccent } = useApp()
   return (
     <Block title="Appearance" sub="Choose how VOIDAJ looks. System follows your phone or computer’s setting.">
       <div className="theme-picker" role="radiogroup" aria-label="Theme">
@@ -631,6 +639,16 @@ function ThemeBlock() {
             <span className="theme-swatch" aria-hidden="true"><span /><span /></span>
             <span className="theme-option-label"><Icon name={o.icon} size={15} /> {o.label}</span>
             <span className="meta-dim">{o.sub}</span>
+          </button>
+        ))}
+      </div>
+      <span className="accent-head">Colour</span>
+      <div className="accent-picker" role="radiogroup" aria-label="Colour theme">
+        {ACCENT_OPTIONS.map((o) => (
+          <button key={o.id} type="button" role="radio" aria-checked={accent === o.id}
+            className={`accent-option ${accent === o.id ? 'on' : ''}`} onClick={() => setAccent(o.id).catch(() => {})}>
+            <span className={`accent-dot accent-${o.id}`} aria-hidden="true">{accent === o.id && <Icon name="check" size={16} />}</span>
+            <span>{o.label}</span>
           </button>
         ))}
       </div>

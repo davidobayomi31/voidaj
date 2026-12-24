@@ -7,15 +7,15 @@ import { Icon } from './Icons.jsx'
 
 // Picking "Other" opens a box to type your own (Nuel, Nov 29). A typed one
 // is sent as "custom:<text>"; left empty it stays plain Other.
-export function CategorySelect({ value, onChange, id = 'category' }) {
+export function CategorySelect({ value, onChange, id = 'category', optional = false }) {
   const custom = isCustom(value)
   const [typing, setTyping] = useState(custom || value === 'other')
   const picked = custom ? 'other' : value || ''
   return (
     <>
-      <select id={id} className="job-select" value={picked} aria-label="Category" required
+      <select id={id} className="job-select" value={picked} aria-label="Category" required={!optional}
         onChange={(e) => { const v = e.target.value; setTyping(v === 'other'); onChange(v) }}>
-        <option value="" disabled>Pick a category</option>
+        <option value="" disabled={!optional}>{optional ? 'None' : 'Pick a category'}</option>
         {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.id === 'other' ? 'Other (type your own)' : c.label}</option>)}
       </select>
       {typing && (

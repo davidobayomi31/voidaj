@@ -20,7 +20,7 @@ const TABS = [
 const day = (t) => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return u } }
 
-export function ChatInfo({ other, group, meId, vanishLabel, blocked, onBlock, onPeople, onClose }) {
+export function ChatInfo({ other, group, meId, vanishLabel, blocked, onBlock, onPeople, onClose, prefs, onPrefs }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [tab, setTab] = useState('media')
@@ -69,6 +69,14 @@ export function ChatInfo({ other, group, meId, vanishLabel, blocked, onBlock, on
               : <Link to={`/profile/${other.id}`} className="btn ghost small">Profile</Link>}
           </div>
           {vanishLabel && <p className="ci-vanish"><Icon name="clock" size={15} /> <span>Disappearing messages: <b>{vanishLabel}</b></span></p>}
+
+          {prefs && (
+            <div className="ci-prefs">
+              <button type="button" className="btn ghost small" aria-pressed={!!prefs.muted} onClick={() => onPrefs({ muted: !prefs.muted }).catch((e) => setError(e.message))}><Icon name="bell" size={14} /> {prefs.muted ? 'Unmute' : 'Mute'}</button>
+              <button type="button" className="btn ghost small" aria-pressed={!!prefs.archived} onClick={() => onPrefs({ archived: !prefs.archived }).catch((e) => setError(e.message))}><Icon name="inbox" size={14} /> {prefs.archived ? 'Move to chats' : 'Archive'}</button>
+              <span className="dm-muted">{prefs.muted ? 'No alerts from this chat. Only you know it’s muted.' : prefs.archived ? 'Tidied away. It comes back when there’s a new message.' : ''}</span>
+            </div>
+          )}
 
           <div className="ci-tabs" role="tablist" aria-label="Shared in this chat">
             {TABS.map((t) => (

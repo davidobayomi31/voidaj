@@ -20,7 +20,7 @@ export default function NewCommunity() {
   const navigate = useNavigate()
   const [form, setForm] = useState({
     name: '', tagline: '', description: '', scope: 'local', city: '',
-    tags: '', rules: ['', ''], icon: 'community', accent: ACCENTS[0], cover: '', category: '', keepFor: '', needsApproval: false,
+    tags: '', rules: ['', ''], icon: 'community', accent: ACCENTS[0], cover: '', category: '', keepFor: '', needsApproval: false, chat: true, staffPosts: false,
   })
   const [busy, setBusy] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -56,7 +56,7 @@ export default function NewCommunity() {
     setBusy(true)
     try {
       const { community, user: me } = await api.createCommunity({
-        ...form,
+        ...form, chatOff: !form.chat,
         city: form.city || user.city,
         tags: form.tags.split(',').map((t) => t.trim()).filter(Boolean),
         rules: form.rules.map((r) => r.trim()).filter(Boolean),
@@ -106,7 +106,7 @@ export default function NewCommunity() {
 
         <label className="field">
           <span>How long should it stay up? <em>It comes down when the time is up</em></span>
-          <select value={form.keepFor} onChange={(e) => pick('keepFor', e.target.value)}>
+          <select className="job-select" value={form.keepFor} onChange={(e) => pick('keepFor', e.target.value)}>
             <option value="">No end. Keep it open</option>
             <option value="1m">1 month</option>
             <option value="3m">3 months</option>
@@ -118,6 +118,18 @@ export default function NewCommunity() {
         <label className="check-row approval-check">
           <input type="checkbox" checked={form.needsApproval} onChange={(e) => pick('needsApproval', e.target.checked)} />
           <span><b>Approve new members</b> · people ask to join and you accept or decline them</span>
+        </label>
+
+        <div className="field">
+          <span>Who can post?</span>
+          <div className="privacy-toggle" role="radiogroup" aria-label="Who can post?">
+            <button type="button" role="radio" aria-checked={!form.staffPosts} className={`toggle-seg ${!form.staffPosts ? 'active' : ''}`} onClick={() => pick('staffPosts', false)}><Icon name="users" size={13} /> Every member</button>
+            <button type="button" role="radio" aria-checked={form.staffPosts} className={`toggle-seg ${form.staffPosts ? 'active' : ''}`} onClick={() => pick('staffPosts', true)}><Icon name="shield" size={13} /> Only you and your team</button>
+          </div>
+        </div>
+        <label className="check-row approval-check">
+          <input type="checkbox" checked={form.chat} onChange={(e) => pick('chat', e.target.checked)} />
+          <span><b>Group chat</b> · {form.needsApproval ? 'members can chat with each other in real time' : 'members can chat in real time, and people who haven’t joined see the latest messages'}</span>
         </label>
 
         <label className="field">

@@ -3,7 +3,7 @@
 // your own under "My services". Each service is a Quick Jobs listing of
 // kind "service" (server/services.js), so hiring and reviews work the same.
 import { useEffect, useState } from 'react'
-import { Link, Navigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { ShareLinkButton } from '../components/ShareLinkButton.jsx'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
@@ -122,7 +122,7 @@ function ServiceSheet({ id, onClose, onEdit }) {
   )
 }
 
-function ServiceForm({ start, onDone, onClose }) {
+export function ServiceForm({ start, onDone, onClose }) {
   const { profile } = useApp()
   const editing = !!start?.id
   const [f, setF] = useState(() => ({
@@ -154,9 +154,7 @@ function ServiceForm({ start, onDone, onClose }) {
     setBusy(false)
   }
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <form className="card modal-card svc-form" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
-        <div className="side-card-head"><Icon name="hand-coins" size={16} /> {editing ? 'Edit your service' : 'Offer a service'}</div>
+      <form className="card svc-form" onSubmit={submit}>
         <label className="field"><span>What do you do?</span>
           <input value={f.title} onChange={set('title')} placeholder="e.g. Home cleaning, wedding photography, maths tutoring" maxLength={100} required />
         </label>
@@ -210,7 +208,6 @@ function ServiceForm({ start, onDone, onClose }) {
           <button className="btn primary small" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save' : 'Publish service'}</button>
         </div>
       </form>
-    </div>
   )
 }
 
@@ -224,7 +221,8 @@ export default function Services() {
   const setP = (k, v) => setParams((p) => { v ? p.set(k, v) : p.delete(k); return p }, { replace: true })
   const [list, setList] = useState(null)
   const [mine, setMine] = useState(null)
-  const [form, setForm] = useState(params.get('new') === '1' ? {} : null)
+  const navigate = useNavigate()
+  const edit = (s) => navigate(`/services/${s.id}/edit`)
 
   useEffect(() => {
     if (view !== 'browse') return
@@ -235,16 +233,13 @@ export default function Services() {
   const loadMine = () => api.myServices().then(setMine).catch(() => setMine([]))
   useEffect(() => { if (user) loadMine() }, [user])
 
+  // The old link to the form (it's a page of its own now).
+  if (params.get('new') === '1') return <Navigate to="/services/new" replace />
   if (loading) return <div className="page"><p className="meta-dim" style={{ marginTop: 40 }}>Loading…</p></div>
   if (view === 'mine' && !user) return <Navigate to="/auth" replace />
 
   const pause = async (s) => { await api.updateService(s.id, { paused: !s.paused }); loadMine() }
   const remove = async (s) => { if (confirm(`Delete “${s.title}”? This can’t be undone.`)) { await api.deleteService(s.id); loadMine() } }
-  const saved = (s) => {
-    setForm(null); setP('new', '')
-    loadMine()
-    setList((l) => (l ? [s, ...l.filter((x) => x.id !== s.id)] : l))
-  }
 
   return (
     <div className="page svc-page">
@@ -253,7 +248,7 @@ export default function Services() {
           <h1>Services</h1>
           <p className="meta-dim">Hire people near you, see their past work and when they’re free, or offer what you can do.</p>
         </div>
-        {user && <button className="btn primary" onClick={() => setForm({})}><Icon name="plus" size={15} /> Offer a service</button>}
+        {user && <Link className="btn primary" to="/services/new"><Icon name="plus" size={15} /> Offer a service</Link>}
       </header>
 
       <div className="seg float-bar biz-views" role="tablist" aria-label="Services">
@@ -279,7 +274,7 @@ export default function Services() {
             <IconTile name="hand-coins" tone="grad" size={52} />
             <strong>{query || category ? 'No services match that yet' : 'No services yet'}</strong>
             <span className="meta-dim">Be the first: say what you can do, add photos of past work and when you’re free.</span>
-            {user ? <button className="btn primary small" onClick={() => setForm({})}>Offer a service</button> : <Link to="/auth" className="btn primary small">Sign in</Link>}
+            {user ? <Link className="btn primary small" to="/services/new">Offer a service</Link> : <Link to="/auth" className="btn primary small">Sign in</Link>}
           </section>
         ) : (
           <div className="svc-grid stagger">
@@ -292,14 +287,14 @@ export default function Services() {
             <IconTile name="hand-coins" tone="grad" size={52} />
             <strong>You’re not offering any services yet</strong>
             <span className="meta-dim">Tell people what you can do, show photos of past work, and say when you’re available.</span>
-            <button className="btn primary small" onClick={() => setForm({})}>Offer a service</button>
+            <Link className="btn primary small" to="/services/new">Offer a service</Link>
           </section>
         ) : (
           <div className="svc-grid stagger">
             {mine.map((s) => (
               <ServiceCard key={s.id} service={s} onOpen={() => setP('s', s.id)} actions={(
                 <span className="svc-actions">
-                  <button className="btn ghost small" onClick={() => setForm(s)} aria-label="Edit"><Icon name="edit" size={13} /></button>
+                  <button className="btn ghost small" onClick={() => edit(s)} aria-label="Edit"><Icon name="edit" size={13} /></button>
                   <button className="btn ghost small" onClick={() => pause(s)}>{s.paused ? 'Resume' : 'Pause'}</button>
                   <button className="btn ghost small danger" onClick={() => remove(s)} aria-label="Delete"><Icon name="trash" size={13} /></button>
                 </span>
@@ -309,8 +304,7 @@ export default function Services() {
         )
       )}
 
-      {openId && <ServiceSheet key={openId} id={openId} onClose={() => setP('s', '')} onEdit={(s) => { setP('s', ''); setForm(s) }} />}
-      {form && user && <ServiceForm start={form} onClose={() => { setForm(null); setP('new', '') }} onDone={saved} />}
+      {openId && <ServiceSheet key={openId} id={openId} onClose={() => setP('s', '')} onEdit={edit} />}
     </div>
   )
 }

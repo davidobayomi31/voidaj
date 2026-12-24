@@ -81,7 +81,7 @@ export function Card({ label, value, sub, compare: c, money, lead, icon, onClick
   return (
     <Tag type={onClick ? 'button' : undefined} className={`adm-kpi fd-card${lead ? ' adm-lead' : ''}${onClick ? ' fd-click' : ''}`} onClick={onClick}>
       <span>{icon && <Icon name={icon} size={13} />} {label}</span>
-      <b>{v == null ? '—' : money ? naira(v) : n0(v)}</b>
+      <b>{v == null ? '—' : money ? naira(v) : typeof v === 'string' ? v : n0(v)}</b>
       <em>{c && <Change c={c} />}{c && c.previous != null && <span className="fd-prev"> vs {money ? naira(c.previous) : n0(c.previous)} before</span>}{sub && <span className="fd-sub">{sub}</span>}</em>
     </Tag>
   )
@@ -331,13 +331,13 @@ export function AdsPromotions({ state }) {
       <Cards>
         <Card lead label="Promotions" value={p.total} sub={`${n0(p.active)} running · ${n0(p.completed)} finished`} />
         <Card label="Started in this period" compare={p.started} />
-        <Card label="Budget booked" value={p.budgetBooked} money />
+        <Card label="Paid for promotions" value={p.budgetBooked} money />
       </Cards>
       <div className="fd-grid">
-        <Panel title="Adverts by reach" icon="tag"><TallyList rows={a.byReach} format={(r) => (r === 'universal' ? 'Everywhere' : 'One city')} /></Panel>
+        <Panel title="Adverts by reach" icon="tag"><TallyList rows={a.byReach} format={(r) => ({ universal: 'Everywhere', city: 'One city', region: 'One state', country: 'One country' }[r] || r)} /></Panel>
         <Panel title="Promotions by goal" icon="zap"><TallyList rows={p.byGoal} /></Panel>
       </div>
-      <Pending text="Advert revenue and promotion revenue come from Revenue & Finance until payments for them are taken in the app." />
+      <Pending text="What adverts and promotions earn is added to Revenue & Finance by itself when someone pays." />
     </>
   )
 }

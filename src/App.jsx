@@ -55,6 +55,11 @@ const About = lazy(() => import('./pages/About.jsx'))
 const Activity = lazy(() => import('./pages/Activity.jsx'))
 const Year = lazy(() => import('./pages/Year.jsx'))
 const Guide = lazy(() => import('./pages/Guide.jsx'))
+const NewEventPage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.NewEventPage })))
+const NewJobPage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.NewJobPage })))
+const ServicePage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.ServicePage })))
+const MyTickets = lazy(() => import('./components/Tickets.jsx'))
+const Adverts = lazy(() => import('./pages/Adverts.jsx'))
 import { Toaster } from './components/Toast.jsx'
 import UploadProgress from './components/UploadProgress.jsx'
 import { COMPANY, COMPANY_COUNTRY } from './company.js'
@@ -112,6 +117,9 @@ const MOBILE = [
 const PARENTS = [
   [/^\/event\/[^/]+\/manage/, (p) => p.replace(/\/manage$/, ''), 'Event'],
   [/^\/event\//, '/events', 'Events'],
+  [/^\/(events\/new|tickets)/, '/events', 'Events'],
+  [/^\/jobs\/new/, '/jobs', 'Quick Jobs'],
+  [/^\/services\/.+/, '/services', 'Services'],
   [/^\/community\//, '/communities', 'Communities'],
   [/^\/communities\/new/, '/communities', 'Communities'],
   [/^\/business\/[^/]+\/(edit|promote)/, null, 'Business'],
@@ -169,7 +177,7 @@ function useInbox() {
 
 function useUnreadMessages() {
   const list = useInbox()
-  return list.reduce((n, c) => n + (c.unread || 0), 0)
+  return list.reduce((n, c) => n + (c.muted ? 0 : c.unread || 0), 0)
 }
 
 // A small pop-up when a new message arrives while you're elsewhere on the
@@ -187,7 +195,7 @@ function MessageAlert() {
     const before = seen.current
     seen.current = now
     if (!before || !user) return
-    const fresh = list.find((c) => (c.unread || 0) > (before[c.other.id] || 0))
+    const fresh = list.find((c) => !c.muted && (c.unread || 0) > (before[c.other.id] || 0))
     if (!fresh) return
     const open = location.pathname === '/chats' && new URLSearchParams(location.search).get('dm') === fresh.other.id
     if (open) return
@@ -614,6 +622,9 @@ export default function App() {
               <Route path="/suggestions" element={<Suggestions />} />
               <Route path="/communities" element={<Communities />} />
               <Route path="/events" element={<Events />} />
+              <Route path="/events/new" element={<NewEventPage />} />
+              <Route path="/tickets" element={<MyTickets />} />
+              <Route path="/adverts" element={<Adverts />} />
               <Route path="/event/:id" element={<EventDetail />} />
               <Route path="/event/:id/manage" element={<EventManage />} />
               <Route path="/tag/:tag" element={<Tag />} />
@@ -644,7 +655,10 @@ export default function App() {
               <Route path="/u/:handle" element={<Profile />} />
               <Route path="/id" element={<IdCard />} />
               <Route path="/jobs" element={<Jobs />} />
+              <Route path="/jobs/new" element={<NewJobPage />} />
               <Route path="/services" element={<Services />} />
+              <Route path="/services/new" element={<ServicePage />} />
+              <Route path="/services/:id/edit" element={<ServicePage key="edit" />} />
               <Route path="/chats" element={<Chats />} />
               <Route path="/vision" element={<ProfileVision />} />
               {/* Public, and they must stay public: Google and Apple fetch

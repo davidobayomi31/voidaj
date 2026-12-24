@@ -27,6 +27,7 @@
       var t = 'light'
       try { var saved = localStorage.getItem('voidaj-theme-choice'); if (saved === 'light' || saved === 'dark' || saved === 'system') t = saved } catch (e) {}
       if (t !== 'system') document.documentElement.dataset.theme = t
+      try { var a = localStorage.getItem('voidaj-accent'); if (['blue', 'violet', 'green', 'orange', 'rose'].indexOf(a) >= 0) document.documentElement.dataset.accent = a } catch (e) {}
       document.documentElement.dataset.mode = t === 'light' || t === 'dark' ? t : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
     </script>
     <title>VOIDAJ — People, Communities &amp; Opportunities</title>

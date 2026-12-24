@@ -60,6 +60,7 @@ export function adminSafetyRoutes(app, { q, requireAuth, requireAdmin, err, audi
     const email = String(row.email || '').trim().toLowerCase()
     const handle = String(row.handle || '').toLowerCase().replace(/^@/, '')
     const done = await eraseAccount(row.id)
+    if (done.tickets) return err(res, 400, 'People have paid for tickets to an event this account is hosting. Settle those first.')
     if (done.owes) return err(res, 400, 'This account has a paid job that isn’t finished. Settle it under Disputes first.')
     await removeOwnedContent(row.id)
     if (email) await q.run('INSERT INTO banned_emails (email, user_name, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING', email, row.name, reason, req.userId, now())

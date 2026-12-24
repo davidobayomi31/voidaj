@@ -9,11 +9,13 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
-import { uploadBlob } from '../upload.js'
+import { uploadBlob, withRetry } from '../upload.js'
 import { Icon } from './Icons.jsx'
 import { compressPhoto } from './Media.jsx'
 import { ADS_CLICKABLE } from '../features.js'
 import { SHOW_SAMPLES } from '../data/seed.js'
+import { COUNTRIES, findCountry } from '../countries.js'
+import { STATE_NAMES } from '../../server/regions.js'
 
 const ACCENTS = ['#C0342A', '#1F5FA8', '#1B7F3B', '#6B3FA0', '#B45309', '#0F6E6E']
 
@@ -170,7 +172,7 @@ function VideoPick({ value, onChange, onBusy }) {
     })
     if (seconds > AD_VIDEO_SECONDS + 0.5) { setState(`Keep it to ${AD_VIDEO_SECONDS} seconds or less.`); return }
     setState('Uploading…'); onBusy(true)
-    try { onChange(await uploadBlob(f, f.type, 'ad')); setState('') } catch (err) { setState(err.message) }
+    try { onChange(await withRetry('Uploading video', () => uploadBlob(f, f.type, 'ad'))); setState('') } catch (err) { setState(err.message) }
     onBusy(false)
   }
   return (
@@ -185,14 +187,25 @@ function VideoPick({ value, onChange, onBusy }) {
   )
 }
 
+// Who sees an advert, in words.
+export const adWhere = (a) => (a.reach === 'city' ? a.city : a.reach === 'region' ? `${a.region} State` : a.reach === 'country' ? findCountry(a.country)?.name || a.country : 'Everywhere')
+const naira = (kobo) => `₦${(kobo / 100).toLocaleString('en-NG')}`
+const REACH = [['city', 'One city'], ['region', 'One state'], ['country', 'One country'], ['universal', 'Everywhere']]
+
 // "Post an advert": a request that the VOIDAJ team reviews before it goes
-// live (server/ads.js). Nothing is charged here.
-function AdvertiseForm({ onClose }) {
+// live (server/ads.js). They pick how long and where; we never promise how
+// many people will see it (Nuel, Dec 23). Nothing is charged here: once it's
+// approved they pay from Your adverts.
+export function AdvertiseForm({ onClose }) {
   const { user } = useApp()
   const [form, setForm] = useState({
     businessName: '', tagline: '', ctaLabel: 'Learn more', accent: ACCENTS[1],
     contactEmail: user?.email || '', phone: '', link: '', logo: '', cover: '', video: '',
+    days: 14, reach: 'city', city: user?.city || '', region: '', country: user?.country || 'NG',
   })
+  const [offer, setOffer] = useState(null)
+  useEffect(() => { api.prices().then(setOffer).catch(() => setOffer({ prices: {} })) }, [])
+  const cost = offer?.prices[`ad_${form.reach}_${form.days}`]
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -215,14 +228,15 @@ function AdvertiseForm({ onClose }) {
           <div className="adform-sent">
             <Icon name="check" size={28} />
             <b>Request sent</b>
-            <p className="meta-dim">We’ll look at it and email you at {form.contactEmail}, usually within a day. Nothing is charged until you’ve agreed the details with us.</p>
+            <p className="meta-dim">We’ll look at it and email you at {form.contactEmail}, usually within a day. {cost ? `Once it’s approved you pay ${naira(cost)} from Your adverts, and it goes live.` : 'You can follow it in Your adverts.'}</p>
+            <Link to="/adverts" className="btn ghost small" onClick={onClose}>Your adverts</Link>
             <button className="btn primary small" onClick={onClose}>Done</button>
           </div>
         ) : (
           <form className="composer-full" onSubmit={submit}>
             <p className="meta-dim">Tell us about your business. Someone on the VOIDAJ team reviews every advert before it goes live.</p>
             <div className="adform-media">
-              <ImagePick round label="Logo" hint="Square works best" value={form.logo} onChange={set('logo')} />
+              <ImagePick round label="Logo" hint="Square" value={form.logo} onChange={set('logo')} />
               <ImagePick label="Cover photo" hint="Shows at the top of your ad" value={form.cover} onChange={set('cover')} />
             </div>
             <VideoPick value={form.video} onChange={set('video')} onBusy={setBusy} />
@@ -241,6 +255,29 @@ function AdvertiseForm({ onClose }) {
               <input className="job-input" type="tel" value={form.phone} onChange={set('phone')} placeholder="Phone or WhatsApp (optional)" maxLength={30} />
             </div>
             <input className="job-input" value={form.link} onChange={set('link')} placeholder="Website or page to send people to (optional)" maxLength={200} />
+            <fieldset className="adform-choice"><legend>How long should it run?</legend>
+              <div className="chip-row">
+                {[7, 14, 30].map((n) => <button key={n} type="button" aria-pressed={form.days === n} className={form.days === n ? 'on' : ''} onClick={() => set('days')(n)}>{n} days</button>)}
+              </div>
+            </fieldset>
+            <fieldset className="adform-choice"><legend>Who should see it?</legend>
+              <div className="chip-row">
+                {REACH.map(([id, label]) => <button key={id} type="button" aria-pressed={form.reach === id} className={form.reach === id ? 'on' : ''} onClick={() => set('reach')(id)}>{label}</button>)}
+              </div>
+              {form.reach === 'city' && <input className="job-input" value={form.city} onChange={set('city')} placeholder="City, e.g. Lagos" maxLength={40} aria-label="City" required />}
+              {form.reach === 'region' && (
+                <select className="job-select" value={form.region} onChange={set('region')} aria-label="State" required>
+                  <option value="" disabled>Pick a state in Nigeria</option>
+                  {STATE_NAMES.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+              )}
+              {form.reach === 'country' && (
+                <select className="job-select" value={form.country} onChange={set('country')} aria-label="Country">
+                  {COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+                </select>
+              )}
+            </fieldset>
+            {offer && <p className="adform-cost" role="status">{cost ? <><b>{naira(cost)}</b> for {form.days} days. You pay after it’s approved.</> : <><b>Free for now.</b> {form.days} days, once it’s approved.</>}</p>}
             <div className="adform-preview">
               <span className="meta-dim">How it will look</span>
               <AdCard ad={preview} still />
@@ -339,7 +376,7 @@ export function AdsRail() {
         {windowOf(ads, active, RAIL_SHOWN).map((ad, i) => <AdCard key={ad.id} ad={ad} active={i === 0} onExample={() => (user ? setShowForm(true) : navigate('/auth'))} />)}
       </div>
       <div className="ads-rail-foot">
-        <span className="meta-dim">Your business here</span>
+        {user ? <Link to="/adverts" className="meta-dim">Your adverts</Link> : <span className="meta-dim">Your business here</span>}
         <button className="btn brand-outline small ads-rail-cta" onClick={() => (user ? setShowForm(true) : navigate('/auth'))}>
           <Icon name="plus" size={13} /> Advertise
         </button>

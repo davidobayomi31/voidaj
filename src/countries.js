@@ -105,18 +105,28 @@ const tzShort = (timeZone, at) => {
 }
 const clockIn = (timeZone, at) => new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).format(at)
 
-// "6:00 PM WAT", and "8:00 PM your time" when the viewer is elsewhere.
+// When it ends. An end time earlier than the start is the next morning.
+export function eventEnd(event) {
+  const start = eventStart(event)
+  const end = start && eventStart({ ...event, time: event.endTime })
+  if (!end) return null
+  return end > start ? end : new Date(end.getTime() + 24 * 60 * 60 * 1000)
+}
+
+// "6:00 PM WAT" (or "6:00 PM – 9:00 PM WAT"), and "8:00 PM your time" when the viewer is elsewhere.
 export function eventTimeLabel(event, viewerTz = deviceTimeZone()) {
   const start = eventStart(event)
-  if (!start) return { local: event?.time || '', yours: '' }
+  if (!start) return { local: [event?.time, event?.endTime].filter(Boolean).join(' – '), yours: '' }
+  const end = eventEnd(event)
+  const span = (tz) => clockIn(tz, start) + (end ? ` – ${clockIn(tz, end)}` : '')
   const tz = event.timezone || 'Africa/Lagos'
-  const local = `${clockIn(tz, start)} ${tzShort(tz, start)}`.trim()
+  const local = `${span(tz)} ${tzShort(tz, start)}`.trim()
   const same = offsetMinutes(tz, start) === offsetMinutes(viewerTz, start)
   if (same) return { local, yours: '' }
   const dayThere = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(start)
   const dayHere = new Intl.DateTimeFormat('en-CA', { timeZone: viewerTz }).format(start)
   const day = dayHere === dayThere ? '' : ` (${new Intl.DateTimeFormat('en-GB', { timeZone: viewerTz, weekday: 'short', day: 'numeric', month: 'short' }).format(start)})`
-  return { local, yours: `${clockIn(viewerTz, start)}${day} your time` }
+  return { local, yours: `${span(viewerTz)}${day} your time` }
 }
 
 // Which places a list shows: your city, your country, or everywhere.

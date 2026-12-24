@@ -11,6 +11,7 @@ import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
 import { EventFunds } from '../components/EventFunds.jsx'
+import { EventTickets } from '../components/Tickets.jsx'
 import { Avatar } from '../components/bits.jsx'
 import { tagOf } from '../categories.js'
 import { CategoryTag } from '../components/Categories.jsx'
@@ -98,7 +99,7 @@ export default function EventDetail() {
   const refresh = () => { api.listRsvps().then(setRsvps).catch(() => {}); setTick((n) => n + 1) }
   const answer = async (want) => {
     if (!user) return navigate('/auth')
-    try { await api.rsvp(event.id, { status: want }) } catch { /* re-read below */ }
+    try { await api.rsvp(event.id, { status: want }) } catch (e) { alert(e.message) }
     refresh()
   }
   const openCircle = async () => {
@@ -144,18 +145,20 @@ export default function EventDetail() {
               {appleLink(event) && <> <a href={appleLink(event)} target="_blank" rel="noopener noreferrer" className="evd-apple-link">Apple Maps</a></>}</span></li>}
             <li><Icon name={c ? 'community' : event.audience === 'city' ? 'map-pin' : 'globe'} size={16} /> <span>{c ? <Link to={`/community/${c.id}?tab=events`}>{where}</Link> : where}{event.country && event.country !== 'NG' ? ` ${flagOf(event.country)}` : ''}</span></li>
             {event.inviteOnly && <li><Icon name="lock" size={16} /> <span>Invite only — the hosts approve who comes</span></li>}
-            <li><Icon name="users" size={16} /> <span>{count} going{interested ? ` · ${interested} interested` : ''}{spots !== null ? ` · ${spots ? `${spots} place${spots === 1 ? '' : 's'} left` : 'Full'}` : ''}</span></li>
+            <li><Icon name="users" size={16} /> <span>{count} going{interested ? ` · ${interested} interested` : ''}{spots !== null && !event.paid ? ` · ${spots ? `${spots} place${spots === 1 ? '' : 's'} left` : 'Full'}` : ''}</span></li>
           </ul>
-          {status === 'invited' && <p className="evd-invited"><Icon name="mail" size={15} /> You’re invited. Tap Going to take your place.</p>}
+          {status === 'invited' && <p className="evd-invited"><Icon name="mail" size={15} /> You’re invited. {event.paid ? 'Get a ticket' : 'Tap Going'} to take your place.</p>}
           <div className="evd-actions">
-            <button className={`btn ${going || status === 'requested' ? 'ghost ev-going' : 'primary'}`} onClick={() => answer('going')}>
+            {event.paid && (going || !event.inviteOnly || host || status === 'invited') ? (
+              <button className={`btn ${going ? 'ghost ev-going' : 'primary'}`} onClick={() => document.getElementById('tickets')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}><Icon name={going ? 'check' : 'ticket'} size={15} /> {going ? 'Going' : 'Get tickets'}</button>
+            ) : <button className={`btn ${going || status === 'requested' ? 'ghost ev-going' : 'primary'}`} onClick={() => answer('going')}>
               {status === 'waitlist' ? <><Icon name="clock" size={15} /> On the waitlist</>
                 : going ? <><Icon name="check" size={15} /> Going</>
                 : status === 'requested' ? <><Icon name="clock" size={15} /> Request sent</>
                 : status === 'invited' ? 'Going'
                 : event.inviteOnly && !host ? 'Ask to join'
                 : full ? 'Join the waitlist' : 'Join event'}
-            </button>
+            </button>}
             <button className={`btn ghost${status === 'interested' ? ' ev-going' : ''}`} onClick={() => answer('interested')} aria-pressed={status === 'interested'}><Icon name="star" size={15} /> Interested</button>
             <button className="btn ghost" onClick={share}><Icon name="share" size={15} /> Share</button>
             <ForwardButton path={`/event/${event.id}`} title={event.title} className="btn ghost" />
@@ -185,6 +188,7 @@ export default function EventDetail() {
         </section>
       )}
 
+      {made && !demo && <EventTickets event={event} onChanged={refresh} />}
       <EventFunds event={event} />
 
       {event.description && (
@@ -211,7 +215,7 @@ export default function EventDetail() {
       <section className="card evd-section">
         <h2>Who’s going <span className="meta-dim">· {count}</span></h2>
         {people.going.length === 0
-          ? <p className="meta-dim">{people.hiddenGoing ? `${people.hiddenGoing} going, keeping it private.` : 'Tap Join to go. You choose whether you show up here.'}</p>
+          ? <p className="meta-dim">{people.hiddenGoing ? `${people.hiddenGoing} going, keeping it private.` : event.paid ? 'Be the first to get a ticket. You choose whether you show up here.' : 'Tap Join to go. You choose whether you show up here.'}</p>
           : <>
               <div className="evd-faces">{people.going.slice(0, 24).map((u) => <Link key={u.id} to={`/profile/${u.id}`} title={u.name}><Avatar user={u} size={38} /></Link>)}</div>
               {people.hiddenGoing > 0 && <p className="meta-dim">+ {people.hiddenGoing} more keeping it private</p>}

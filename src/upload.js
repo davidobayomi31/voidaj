@@ -11,10 +11,59 @@
 //
 // Progress is announced to anyone listening (UploadProgress in App.jsx).
 
+// What the bar shows: { label, done, total, cancel }, or once it has failed
+// { label, failed: 'why', retry, cancel }. A failed upload waits for the
+// person to press Retry instead of losing what they were posting (Nuel).
 const listeners = new Set()
-let current = null // { label, done, total, cancel }
-const emit = () => listeners.forEach((fn) => fn(current))
-export const onUploadProgress = (fn) => { listeners.add(fn); fn(current); return () => listeners.delete(fn) }
+const jobs = new Map()
+let nextJob = 1
+const showing = () => { const all = [...jobs.values()]; return all.find((j) => j.failed) || all[all.length - 1] || null }
+const emit = () => { const s = showing(); listeners.forEach((fn) => fn(s)) }
+export const onUploadProgress = (fn) => { listeners.add(fn); fn(showing()); return () => listeners.delete(fn) }
+
+const cancelled = () => Object.assign(new Error('Upload cancelled.'), { cancelled: true })
+// A dropped connection or a server hiccup is worth another go. "That file is
+// too big" isn't, so those are shown straight away.
+const worthRetrying = (e) => !e?.cancelled && (!e?.status || e.status === 408 || e.status === 429 || e.status >= 500)
+
+// Shows the failure and waits for Retry (true) or Cancel (false).
+const askRetry = (id, label, e) => new Promise((resolve) => {
+  jobs.set(id, { label, failed: e.message || 'The upload didn’t go through.', retry: () => resolve(true), cancel: () => resolve(false) })
+  emit()
+})
+
+// Runs `work` and, if it fails for a reason that might pass, asks the person
+// to retry or cancel. With nobody watching (no bar on the page) it fails as usual.
+async function retrying(id, work) {
+  for (;;) {
+    try { return await work() } catch (e) {
+      if (!worthRetrying(e) || !listeners.size) throw e
+      const before = jobs.get(id)
+      const again = await askRetry(id, before?.label, e)
+      if (before) jobs.set(id, before)
+      emit()
+      if (!again) throw cancelled()
+    }
+  }
+}
+
+// One upload that isn't a post attachment (a cover, logo or badge picture).
+// No bar while it works, because the picker shows its own; the bar appears
+// only if it fails, with Retry.
+export async function withRetry(label, work) {
+  const id = nextJob++
+  try {
+    for (;;) {
+      try { return await work() } catch (e) {
+        if (!worthRetrying(e) || !listeners.size) throw e
+        const again = await askRetry(id, label, e)
+        jobs.delete(id)
+        emit()
+        if (!again) throw cancelled()
+      }
+    }
+  } finally { jobs.delete(id) }
+}
 
 const isStored = (src) => typeof src === 'string' && (src.startsWith('/api/images/') || /^https:\/\/[^/]+\/storage\/v1\/object\/public\//.test(src))
 
@@ -128,14 +177,19 @@ export async function prepareMedia(list, purpose = 'post') {
   const total = blobs.reduce((n, b) => n + b.size, 0)
   let base = 0
   const label = fresh.some((m) => m.kind === 'video') ? 'Uploading video' : fresh.some((m) => m.kind === 'audio') ? 'Sending voice note' : fresh.length > 1 ? `Uploading ${fresh.length} photos` : 'Uploading photo'
-  current = { label, done: 0, total, cancel: () => controller.abort() }
-  emit()
+  const id = nextJob++
+  const update = (patch) => { jobs.set(id, { ...jobs.get(id), ...patch }); emit() }
+  update({ label, done: 0, total, cancel: () => controller.abort() })
   try {
     const out = []
     for (const m of list) {
       if (isStored(m.src)) { out.push(strip(m)); continue }
       const blob = blobs[fresh.indexOf(m)]
-      const src = await uploadBlob(blob, m.type || blob.type, purpose, (n) => { current = { ...current, done: base + n }; emit() }, controller.signal)
+      // Only this file starts again on Retry; the ones before it are kept.
+      const src = await retrying(id, () => {
+        update({ done: base })
+        return uploadBlob(blob, m.type || blob.type, purpose, (n) => update({ done: base + n }), controller.signal)
+      })
       base += blob.size
       const item = { ...strip(m), src, type: String(m.type || blob.type).split(';')[0] }
       if (m.kind === 'video' && !item.poster) {
@@ -146,7 +200,7 @@ export async function prepareMedia(list, purpose = 'post') {
     }
     return out
   } finally {
-    current = null
+    jobs.delete(id)
     emit()
   }
 }
