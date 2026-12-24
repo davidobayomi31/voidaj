@@ -20,6 +20,7 @@ import * as guard from './guard.js'
 import { eventRoutes, eventRole, joinEventCircle, findByHandle } from './events-extra.js'
 import { geocodeEvent } from './geocode.js'
 import { jobFlowRoutes } from './jobs-flow.js'
+import { noticeEmail } from './email-templates.js'
 import { paymentRoutes } from './payments.js'
 import { pricingRoutes, limitsFor } from './pricing.js'
 import { ticketRoutes, cleanTicketTypes, saveTicketTypes, hasTicket } from './tickets.js'
@@ -1665,8 +1666,9 @@ app.post('/api/users/:id/bell', requireAuth, async (req, res) => {
 })
 
 async function notificationsFor(me) {
+  const wantsJobs = readSettings(await getUserById(me)).notify.jobs !== false
   const since = now() - 30 * 24 * 60 * 60 * 1000
-  const [followers, comments, connections, sparks, looms, threads, communityPosts, bellPosts, joinRequests, groupAdds] = await Promise.all([
+  const [followers, comments, connections, sparks, looms, threads, communityPosts, bellPosts, joinRequests, groupAdds, jobInterest] = await Promise.all([
     q.all(`SELECT u.*, f.created_at AS at FROM follows f JOIN users u ON u.id = f.follower_id
       WHERE f.followee_id = ? AND f.created_at > ? AND u.deleted_at IS NULL ORDER BY f.created_at DESC LIMIT 20`, me, since),
     q.all(`SELECT u.*, c.body AS comment, c.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body, p.community_id
@@ -1709,6 +1711,13 @@ async function notificationsFor(me) {
     q.all(`SELECT u.*, m.created_at AS at, c.id AS chat_id, c.name AS chat_name
       FROM chat_members m JOIN chats c ON c.id = m.chat_id JOIN users u ON u.id = m.added_by
       WHERE m.user_id = ? AND m.created_at > ? AND u.deleted_at IS NULL ORDER BY m.created_at DESC LIMIT 20`, me, since),
+    // People who want to do your job, or made an offer (David, Dec 24).
+    // Off when Settings → Notifications has jobs switched off.
+    wantsJobs ? q.all(`SELECT u.*, i.created_at AS at, i.offer AS job_offer, j.id AS job_id, j.title AS job_title, j.kind AS job_kind
+      FROM job_interests i JOIN jobs j ON j.id = i.job_id JOIN users u ON u.id = i.user_id
+      WHERE j.poster_id = ? AND i.created_at > ? AND COALESCE(i.status, 'applied') <> 'withdrawn' AND u.deleted_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE (b.blocker_id = j.poster_id AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = j.poster_id))
+      ORDER BY i.created_at DESC LIMIT 30`, me, since) : [],
   ])
   const title = (r) => (r.post_title || r.post_body || '').slice(0, 60)
   return {
@@ -1720,6 +1729,7 @@ async function notificationsFor(me) {
     threads: threads.map((r) => ({ user: publicUser(r), at: r.at, text: r.comment.slice(0, 120), postId: r.post_id, postTitle: title(r) })),
     joinRequests: joinRequests.map((r) => ({ user: publicUser(r), at: Number(r.at), communityId: r.community_id, communityName: r.community_name })),
     groupAdds: groupAdds.map((r) => ({ user: publicUser(r), at: Number(r.at), chatId: r.chat_id, chatName: r.chat_name })),
+    jobInterest: jobInterest.map((r) => ({ user: publicUser(r), at: Number(r.at), jobId: r.job_id, jobTitle: r.job_title, service: r.job_kind === 'service', offer: r.job_offer || '' })),
     bellPosts: bellPosts.map((r) => ({ user: publicUser(r), at: r.at, postId: r.post_id, postTitle: title(r) })),
     communityPosts: communityPosts.map((r) => ({ user: publicUser(r), at: r.at, postId: r.post_id, postTitle: title(r), communityId: r.community_id, communityName: r.community_name })),
   }
@@ -2497,6 +2507,28 @@ const JOB_TIMINGS = ['Today', 'This week', 'This weekend', 'Flexible']
 const JOB_OPPORTUNITIES = ['paid', 'volunteer', 'free', 'exchange']
 const JOB_ARRANGEMENTS = ['local', 'remote', 'hybrid']
 
+// Emails whoever posted the job that someone wants to do it (David, Dec 24:
+// "do i get a notification"). The bell picks it up from job_interests. One
+// email per person per job a day, however often they tap, and 20 a day in all.
+async function tellPoster(job, me, offer = '') {
+  const poster = await getUserById(job.poster_id)
+  if (!poster?.email || poster.deleted_at || readSettings(poster).notify.jobs === false) return
+  if (await guard.eitherBlocked(job.poster_id, me.id)) return
+  const day = 24 * 60 * 60 * 1000
+  const once = `job-interest:${job.id}:${me.id}${offer ? ':offer' : ''}`
+  const all = `job-interest-to:${job.poster_id}`
+  if (await guard.over(once, { max: 1, windowMs: day }) || await guard.over(all, { max: 20, windowMs: day })) return
+  await guard.record(once)
+  await guard.record(all)
+  const what = job.kind === 'service' ? 'your service' : 'your job'
+  const heading = offer ? `${me.name} made an offer on ${what}` : job.kind === 'service' ? `${me.name} is interested in your service` : `${me.name} wants to do your job`
+  const mail = noticeEmail({
+    subject: `${heading}: ${job.title}`, name: poster.name, heading,
+    paragraphs: [`${heading}, “${job.title}”${offer ? `: ${offer}` : ''}.`, `Open it on voidaj.com in Quick Jobs → My jobs to see who it is${job.kind === 'service' ? '' : ' and hire them'}.`],
+  })
+  await guard.sendMail(poster.email, mail.subject, mail.text, mail.html)
+}
+
 // Make an offer: your own price and a note. Sending it again changes it.
 app.post('/api/jobs/:id/offer', requireAuth, async (req, res) => {
   const job = await q.get('SELECT * FROM jobs WHERE id = ?', req.params.id)
@@ -2510,6 +2542,7 @@ app.post('/api/jobs/:id/offer', requireAuth, async (req, res) => {
   const note = String(req.body?.note || '').trim().slice(0, 300)
   await q.run(`INSERT INTO job_interests (job_id, user_id, created_at, offer, offer_note) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT (job_id, user_id) DO UPDATE SET offer = EXCLUDED.offer, offer_note = EXCLUDED.offer_note`, job.id, req.userId, now(), offer, note)
+  await tellPoster(job, req.userRow, offer).catch((e) => console.error('[jobs] interest email', e.message))
   res.json({ job: await serializeJob(job, req.userId) })
 })
 
@@ -2522,6 +2555,7 @@ app.post('/api/jobs/:id/interest', requireAuth, async (req, res) => {
   const { changes } = await q.run('DELETE FROM job_interests WHERE job_id = ? AND user_id = ?', job.id, req.userId)
   if (!changes && job.status !== 'open') return err(res, 400, 'This job isn’t taking applications any more.')
   if (!changes) await q.run('INSERT INTO job_interests (job_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', job.id, req.userId, now())
+  if (!changes) await tellPoster(job, req.userRow).catch((e) => console.error('[jobs] interest email', e.message))
   res.json({ job: await serializeJob(job, req.userId) })
 })
 

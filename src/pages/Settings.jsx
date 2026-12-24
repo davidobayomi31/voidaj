@@ -5,6 +5,7 @@
 // Support, Terms & Policies and Data.
 import { PlanSettings } from '../components/Plans.jsx'
 import { useEffect, useState } from 'react'
+import { BankPicker } from '../components/BankPicker.jsx'
 import { askConfirm } from '../components/ConfirmHost.jsx'
 import { Link, NavLink, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useApp } from '../state.jsx'
@@ -186,12 +187,7 @@ function PayoutForm({ current, pending, onSaved }) {
   }
   return (
     <form className="settings-form" onSubmit={submit}>
-      <Field label="Bank">
-        <select className="job-select" value={bankCode} onChange={(e) => setBankCode(e.target.value)} required>
-          <option value="">{banks ? 'Choose your bank' : 'Loading banks…'}</option>
-          {(banks || []).map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}
-        </select>
-      </Field>
+      <BankPicker banks={banks} value={bankCode} onChange={setBankCode} />
       {banksError && <p className="auth-error" role="alert">{banksError}</p>}
       <Field label="Account number" hint={current ? 'We check the name on the account with your bank and email you a code. The change takes effect 24 hours later.' : '10 digits. We check the name on the account with your bank and email you a code.'}>
         <input value={account} onChange={(e) => setAccount(e.target.value.replace(/\D/g, '').slice(0, 10))} inputMode="numeric" placeholder="0123456789" required />

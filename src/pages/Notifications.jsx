@@ -57,21 +57,18 @@ export default function Notifications() {
     const want = (k) => notify[k] !== false
     Promise.all([
       want('jobs') && profile.jobSkills?.length ? api.listJobs({ matchMine: 1 }).catch(() => []) : [],
-      want('jobs') ? api.myJobs().catch(() => ({})) : {},
       mod && want('community') ? api.modReports().then((d) => d.reports).catch(() => []) : [],
       api.socialNotifications().catch(() => ({})),
       want('events') ? api.listRsvps().catch(() => ({ mine: [] })) : { mine: [] },
-    ]).then(([matched, mine, reports, social, rsvps]) => {
+    ]).then(([matched, reports, social, rsvps]) => {
       // Opened: the bell's "new" number starts again from here.
       api.notificationsSeen().then(() => window.dispatchEvent(new Event('voidaj:notifs-seen'))).catch(() => {})
       const list = []
-      for (const j of (mine.posted ?? []).filter((j) => j.interested > 0)) {
+      for (const n of social.jobInterest ?? []) {
         list.push({
-          key: `posted-${j.id}`, section: 'jobs', at: j.createdAt,
-          text: j.offerCount > 0
-            ? <><strong>{j.offerCount} {j.offerCount === 1 ? 'offer' : 'offers'}</strong> on your job “{j.title}”</>
-            : <><strong>{j.interested} {j.interested === 1 ? 'person wants' : 'people want'}</strong> to do your job “{j.title}”</>,
-          to: `/jobs?job=${j.id}`,
+          key: `ji-${n.jobId}-${n.user.id}`, section: 'jobs', at: n.at, person: n.user,
+          text: <><strong>{n.user.name}</strong> {n.offer ? <>offered <strong>{n.offer}</strong> on</> : n.service ? 'is interested in' : 'wants to do'} your {n.service ? 'service' : 'job'} “{n.jobTitle}”</>,
+          to: `/jobs?job=${n.jobId}`,
         })
       }
       for (const j of matched.slice(0, 5)) {
