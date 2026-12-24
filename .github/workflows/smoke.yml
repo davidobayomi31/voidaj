@@ -45,3 +45,15 @@ jobs:
           # posting checks. Without these two secrets those checks are skipped.
           SMOKE_EMAIL: ${{ secrets.VOIDAJ_SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.VOIDAJ_SMOKE_PASSWORD }}
+      # The same account then opens the site's pages in a real browser, on a
+      # phone and a desktop. It only looks; nothing is posted or sent.
+      # Uses the Chrome already on GitHub's machines: downloading one can hang.
+      - run: npm ci --ignore-scripts
+        if: ${{ !cancelled() }}
+      - name: Open every page as the test account
+        if: ${{ !cancelled() }}
+        run: node scripts/smoke-pages.mjs https://voidaj.com
+        env:
+          SMOKE_CHANNEL: chrome
+          SMOKE_EMAIL: ${{ secrets.VOIDAJ_SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.VOIDAJ_SMOKE_PASSWORD }}
