@@ -290,7 +290,7 @@ function AddStatus({ onClose, onPosted }) {
           {image && <button type="button" className="btn ghost small" onClick={() => setImage('')}><Icon name="x" size={14} /> Text only</button>}
           {!image && (
             <span className="status-swatches" role="radiogroup" aria-label="Background">
-              {BACKGROUNDS.map((b) => <button key={b} type="button" role="radio" aria-checked={bg === b} className={bg === b ? 'on' : ''} style={{ background: b }} onClick={() => setBg(b)} />)}
+              {BACKGROUNDS.map((b, i) => <button key={b} type="button" role="radio" aria-label={`Background ${i + 1}`} aria-checked={bg === b} className={bg === b ? 'on' : ''} style={{ background: b }} onClick={() => setBg(b)} />)}
               {EXTRA_BACKGROUNDS.map((b) => (
                 <button key={b} type="button" role="radio" aria-checked={bg === b} aria-label={extras ? 'Extra background' : 'Extra background, locked'}
                   className={`${bg === b ? 'on' : ''} ${extras ? '' : 'locked'}`} style={{ background: b, opacity: extras ? 1 : 0.45 }}

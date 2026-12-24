@@ -7,7 +7,7 @@ import q, { getUserById, publicUser } from './db.js'
 import { requireAuth } from './auth.js'
 import * as guard from './guard.js'
 import { isStoredLink } from './storage.js'
-import { noticeEmail } from './email-templates.js'
+import { noticeEmail, adminCodeEmail } from './email-templates.js'
 
 const now = () => Date.now()
 const uid = (p) => `${p}-${crypto.randomBytes(6).toString('hex')}`
@@ -100,8 +100,8 @@ export function dec18Routes(app, { err, requireAdmin, cleanMediaLinks }) {
     const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0')
     await q.run(`INSERT INTO admin_codes (user_id, code_hash, expires_at, tries) VALUES (?, ?, ?, 0)
       ON CONFLICT (user_id) DO UPDATE SET code_hash = EXCLUDED.code_hash, expires_at = EXCLUDED.expires_at, tries = 0`, req.userId, sign(code), now() + 10 * 60 * 1000)
-    const mail = noticeEmail({ subject: 'Your VOIDAJ admin code', name: req.userRow.name, heading: 'Your admin sign-in code', paragraphs: ['Enter this code to open the VOIDAJ admin dashboard. It works for 10 minutes. If this wasn’t you, change your password.'], callout: { label: 'Code', text: code } })
-    const sent = await guard.sendMail(req.userRow.email, mail.subject || 'Your VOIDAJ admin code', mail.text, mail.html).catch(() => ({ sent: false }))
+    const mail = adminCodeEmail({ name: req.userRow.name, code })
+    const sent = await guard.sendMail(req.userRow.email, mail.subject, mail.text, mail.html).catch(() => ({ sent: false }))
     if (!sent?.sent && process.env.NODE_ENV !== 'test') return err(res, 502, 'The code email didn’t send. Try again in a minute.')
     res.json({ ok: true, to: String(req.userRow.email || '').replace(/^(.).*(@.*)$/, '$1•••$2'), ...(process.env.NODE_ENV === 'test' ? { code } : {}) })
   })

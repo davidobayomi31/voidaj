@@ -27,9 +27,12 @@ test('@ in a post suggests people, and picking one puts their username in', asyn
   await expect(box).toHaveValue(`Great day with ${femi.handle} `)
   await expect(list).toHaveCount(0)
   // Keep typing, post, and the mention is a link to their profile.
-  await box.pressSequentially('at the park')
+  const words = `at the park ${unique()}`
+  await box.pressSequentially(words)
+  // Typing straight after picking keeps the words in order.
+  await expect(box).toHaveValue(`Great day with ${femi.handle} ${words}`)
   await composer.getByRole('button', { name: 'Post' }).click()
-  const post = page.locator('.feed-list article.feed-post', { hasText: 'at the park' }).first()
+  const post = page.locator('.feed-list article.feed-post', { hasText: words }).first()
   await expect(post.locator('a.rt-mention')).toHaveText(femi.handle)
   await femi.ctx.close()
 })

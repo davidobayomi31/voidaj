@@ -22,6 +22,7 @@ import { showVerifiedTick } from '../verification.js'
 import { moneyTalk } from '../money-words.js'
 import PageTip from '../components/PageTip.jsx'
 import { LinkCard } from '../components/LinkCard.jsx'
+import { ChatInfo } from '../components/ChatInfo.jsx'
 import { GroupPeople } from '../components/GroupPeople.jsx'
 import { NameBadges } from '../components/Badges.jsx'
 
@@ -352,10 +353,13 @@ export default function Chats() {
   const [chats, setChats] = useState([])
   const [chatsReady, setChatsReady] = useState(false)
   const [showPeople, setShowPeople] = useState(false)
+  const [showInfo, setShowInfo] = useState(false)
+  useEffect(() => { setShowInfo(false) }, [params]) // another chat, another page
   const [activeDm, setActiveDm] = useState(params.get('dm') || null)
   // ?chat=<id> opens that group straight away (an event's Event Circle).
   const [activeGroup, setActiveGroup] = useState(params.get('chat') || null)
   const [dmUser, setDmUser] = useState(null)
+  const [dmGone, setDmGone] = useState(false)
   // Whether a block stands between you and the person in the open chat.
   const [block, setBlock] = useState({ blocked: false, blockedYou: false })
   const [vanish, setVanishState] = useState(0)
@@ -405,10 +409,11 @@ export default function Chats() {
   useEffect(() => {
     if (tab !== 'direct' || !activeDm) return
     setMessages([])
+    setDmGone(false)
     setBlock({ blocked: false, blockedYou: false })
     api.getThread(activeDm).then(({ other, messages, blocked, blockedYou, vanish: v }) => {
       setDmUser(other); setMessages(messages); setBlock({ blocked: !!blocked, blockedYou: !!blockedYou }); setVanishState(Number(v) || 0); loadConversations()
-    }).catch(() => api.getUser(activeDm).then(setDmUser).catch(() => {}))
+    }).catch(() => api.getUser(activeDm).then(setDmUser).catch((e) => { if (e.status === 404) { setDmUser(null); setDmGone(true) } }))
   }, [activeDm, tab]) // eslint-disable-line
 
   // While a chat is open, look for new messages and for the other person
@@ -598,7 +603,7 @@ export default function Chats() {
                   </span>
                 </Link>
                 <VanishPicker value={vanish} onChange={async (secs) => { try { setVanishState(await api.setVanish(dmUser.id, secs)) } catch (e) { alert(e.message) } }} />
-                <Link to={`/profile/${dmUser.id}`} className="dm-icon-btn" aria-label="Profile details"><Icon name="info" size={24} /></Link>
+                <button type="button" className="dm-icon-btn" onClick={() => setShowInfo(true)} aria-label="Chat info"><Icon name="info" size={24} /></button>
               </header>
               {vanish > 0 && <div className="dm-vanish-bar"><Icon name="clock" size={14} /> Disappearing messages are on. New messages vanish after {VANISH_LABEL[vanish]}.</div>}
               {(threadContext || pending) && BANNER.includes((threadContext && !pending ? threadContext : pending)?.kind) && <div className="dm-origin-bar"><OriginCard context={threadContext && !pending ? threadContext : { ...pending, link: pendingLink(pending) }} /></div>}
@@ -639,6 +644,7 @@ export default function Chats() {
                   </span>
                 </button>
                 <button type="button" className="dm-icon-btn" onClick={() => setShowPeople(true)} aria-label="People in this group"><Icon name="users" size={22} /></button>
+                <button type="button" className="dm-icon-btn" onClick={() => setShowInfo(true)} aria-label="Chat info"><Icon name="info" size={24} /></button>
               </header>
               <Thread
                 messages={messages} meId={user.id} isGroup
@@ -652,6 +658,15 @@ export default function Chats() {
               />
               <Composer onSend={sendGroup} />
             </>
+          )}
+
+          {tab === 'direct' && activeDm && !dmUser && dmGone && (
+            <div className="dm-empty">
+              <span className="dm-empty-ring"><Icon name="user" size={44} /></span>
+              <strong>We couldn’t find that person</strong>
+              <span className="dm-muted">The link may be old, or they may have left VOIDAJ.</span>
+              <button className="dm-primary" onClick={closeThread}>Back to your chats</button>
+            </div>
           )}
 
           {tab === 'groups' && activeGroup && !group && chatsReady && (
@@ -676,6 +691,13 @@ export default function Chats() {
         </section>
       </div>
 
+      {showInfo && tab === 'direct' && dmUser && (
+        <ChatInfo other={dmUser} meId={user.id} vanishLabel={VANISH_LABEL[vanish]} blocked={block.blocked} onClose={() => setShowInfo(false)}
+          onBlock={() => api.toggleBlock(dmUser.id).then(() => { setBlock((b) => ({ ...b, blocked: !b.blocked })); loadConversations() })} />
+      )}
+      {showInfo && tab === 'groups' && group && (
+        <ChatInfo group={group} meId={user.id} onClose={() => setShowInfo(false)} onPeople={() => { setShowInfo(false); setShowPeople(true) }} />
+      )}
       {showPeople && group && (
         <GroupPeople group={group} meId={user.id} onChange={loadChats} onClose={() => setShowPeople(false)}
           onLeft={() => { closeThread(); setMessages([]); loadChats() }} />

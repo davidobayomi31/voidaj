@@ -147,7 +147,7 @@ export function CommunityTile({ community: c }) {
       <div className="tile-top"><Icon name={c.icon} size={34} /><Cover src={c.cover} /></div>
       <div className="tile-body">
         <Link to={`/community/${c.id}`} className="tile-title stretched">{c.name}</Link>
-        <span className="tile-meta"><Icon name={c.scope === 'global' ? 'globe' : 'map-pin'} size={12} /> {c.memberCount >= 1000 ? `${(c.memberCount / 1000).toFixed(1)}k` : c.memberCount} members</span>
+        <span className="tile-meta"><Icon name={c.scope === 'global' ? 'globe' : 'map-pin'} size={12} /> {c.memberCount >= 1000 ? `${(c.memberCount / 1000).toFixed(1)}k` : c.memberCount} {c.memberCount === 1 ? 'member' : 'members'}</span>
         <button className={`btn small ${joined ? 'ghost' : 'primary'}`} disabled={joined}
           onClick={() => (user ? joinCommunity(c.id) : navigate('/auth'))}>
           {joined ? <><Icon name="check" size={13} /> Joined</> : 'Join'}
@@ -674,7 +674,7 @@ function Landing({ communities }) {
             {communities.slice(0, 4).map((c) => (
               <div key={c.id} className="landing-comm" style={c.cover ? { '--img': `url(${c.cover})` } : undefined}>
                 <b>{c.name}</b>
-                <span>{c.memberCount ? `${c.memberCount.toLocaleString()} members` : c.tagline || ''}</span>
+                <span>{c.memberCount ? `${c.memberCount.toLocaleString()} ${c.memberCount === 1 ? 'member' : 'members'}` : c.tagline || ''}</span>
               </div>
             ))}
           </div>

@@ -34,7 +34,12 @@
   background: var(--surface); color: var(--text); font-size: 15px; letter-spacing: 0.18em; text-align: center;
 }
 .email-confirm > p { flex-basis: 100%; margin: 0; }
-@media (max-width: 720px) { .email-confirm.card { width: calc(100% - 32px); } }
+@media (max-width: 720px) {
+  .email-confirm.card { width: calc(100% - 32px); position: relative; }
+  /* The close button sat on a line of its own; it goes in the corner. */
+  .email-confirm > .icon-btn { position: absolute; top: 6px; right: 6px; }
+  .email-confirm-text { padding-right: 30px; }
+}
 
 /* Sign-up: country, and the hidden bot trap. */
 .auth-form select {
@@ -466,7 +471,7 @@
 .ob-said textarea { width: 100%; }
 .ob-heard { margin: 0; }
 .ob-safety { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; padding: 14px; border-radius: 16px; background: color-mix(in srgb, var(--text) 4%, transparent); font-size: 14px; }
-.ob-safety span { display: flex; gap: 8px; align-items: flex-start; }
+.ob-safety > span { display: flex; gap: 8px; align-items: flex-start; }
 .ob-safety svg { flex: none; margin-top: 2px; color: var(--text-dim); }
 .ob-nav { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 18px; }
 .ob-nav-right { display: flex; gap: 8px; }
@@ -718,8 +723,8 @@ button.ad2 { font: inherit; text-align: left; width: 100%; }
   border: 0; box-shadow: 0 6px 20px rgba(180, 110, 0, 0.16);
 }
 .ads-standout-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.ads-standout-tag { display: inline-flex; align-items: center; gap: 5px; background: var(--ad-warm); color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; }
-.ads-standout-tag .icon { color: #fff; }
+.ads-standout-tag { display: inline-flex; align-items: center; gap: 5px; background: var(--ad-warm); color: #3D2400; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; }
+.ads-standout-tag .icon { color: inherit; }
 .ads-standout-sub { font-size: 13px; font-weight: 600; color: var(--ad-warm-ink); }
 .ads-standout .ad2 { background: #fff; border-color: rgba(180, 110, 0, 0.18); }
 .ads-standout .ad2-tag { background: var(--ad-warm); color: #fff; }
@@ -1435,3 +1440,11 @@ button.me-tile { border: 0; background: none; font: inherit; font-size: 12px; fo
 .gp-leave { min-height: 48px; border: 0; border-top: 1px solid var(--dm-line, #dbdbdb); background: none; color: #d92d20; font: inherit; font-weight: 700; cursor: pointer; }
 /* The general span rule above it pushed the group icon off centre. */
 .dm-pane-who > .dm-face { flex-direction: row; align-items: center; justify-content: center; }
+
+/* Hashtags, @names and the Year heading were pale blue on white in light
+   mode, too faint to read (Dec 24). */
+:root[data-mode="light"] .rt-tag, :root[data-mode="light"] .rt-mention, :root[data-mode="light"] .yr-kicker { color: #1D4ED8; }
+/* The Communities banner sits on a normal card now, so its white words
+   vanished on the white card. */
+.cm-hero .cm-hero-text strong { color: var(--text); }
+.cm-hero .cm-hero-text span { color: var(--text-dim); }

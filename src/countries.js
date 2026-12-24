@@ -42,6 +42,8 @@ export function currencySymbol(currency = 'NGN') {
 export function withCurrency(text, currency = 'NGN') {
   const t = String(text || '').trim()
   if (!t) return ''
+  // "45000" reads as "₦45,000"; anything already grouped stays as typed.
+  if (/^[0-9]{4,}$/.test(t)) return `${currencySymbol(currency)}${t.replace(/\B(?=(\d{3})+$)/g, ',')}`
   if (/^[0-9][0-9,. ]*$/.test(t)) return `${currencySymbol(currency)}${t}`
   return t
 }

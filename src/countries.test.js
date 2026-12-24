@@ -33,6 +33,8 @@ describe('money', () => {
   it('puts the listing’s currency on a bare number', () => {
     expect(withCurrency('15,000', 'NGN')).toBe('₦15,000')
     expect(withCurrency('40', 'GBP')).toBe('£40')
+    expect(withCurrency('45000', 'NGN')).toBe('₦45,000')
+    expect(withCurrency('1250000', 'NGN')).toBe('₦1,250,000')
     expect(withCurrency('₦8,000/run', 'NGN')).toBe('₦8,000/run')
     expect(withCurrency('', 'USD')).toBe('')
     expect(currencySymbol('KES')).toBeTruthy()

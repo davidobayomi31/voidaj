@@ -146,6 +146,11 @@ input { font-family: inherit; }
 a.card-title:hover { color: var(--brand-strong); }
 .card-desc { color: var(--text-dim); font-size: 13.8px; }
 .meta-dim { color: var(--text-dim); font-size: 13px; display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+/* The row layout above is for an icon with a few words. A sentence with a
+   bold word or a link in it must stay a sentence: as a flex row each piece
+   became its own block and the words split up (David, Dec 24). */
+p.meta-dim:where(:has(> b, > strong, > em, > a, > button, > code):not(:has(> .icon))) { display: block; }
+span.meta-dim:where(:has(> b, > strong, > em, > a, > button, > code):not(:has(> .icon))) { display: inline; }
 .meta-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .card-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; }
 
@@ -714,6 +719,8 @@ a.post-stat:hover { color: var(--text); }
 .auth-form { display: flex; flex-direction: column; gap: 14px; }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field span { font-size: 13px; color: var(--text-dim); display: inline-flex; align-items: center; gap: 6px; }
+/* A label with a note after it reads as one line, not two columns. */
+.field > span:where(:has(> em):not(:has(> .icon))) { display: block; }
 .field input {
   background: var(--bg-raised); border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
   color: var(--text); padding: 12px 14px; font-size: 15px;
@@ -1005,7 +1012,7 @@ a.post-stat:hover { color: var(--text); }
   transition: color .15s, border-color .15s, background .15s;
 }
 .vision-tab:hover { color: var(--text); border-color: var(--border-strong); }
-.vision-tab.active { color: #ffffff; background: var(--brand); border-color: var(--brand); }
+.vision-tab.active { color: var(--gl-btn-text); background: var(--gl-btn); border-color: var(--gl-btn); }
 
 .vision-facet { padding: 22px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .vision-facet-title { display: flex; gap: 13px; align-items: flex-start; padding-bottom: 18px; border-bottom: 1px solid var(--border); }

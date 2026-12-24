@@ -307,9 +307,10 @@
 .hero-x-reveal svg { transition: transform .35s var(--ease-out); }
 .hero-x-see .hero-x-reveal svg { transform: rotate(180deg); }
 .hero-x-reveal:hover { background: rgba(12, 14, 20, .72); }
-/* Nuel, Dec 20: See map in its own standout colour, moved to the side. */
-.hero-x-mapped .hero-x-reveal { left: auto; right: 14px; transform: none; background: #F5B83D; color: #14110A; border-color: transparent; box-shadow: 0 6px 18px rgba(245, 184, 61, .35); }
-.hero-x-mapped .hero-x-reveal:hover { background: #FFC955; }
+/* Nuel, Dec 20: See map in its own standout colour, moved to the side.
+   Dec 23: that colour is VOIDAJ purple, the same as the level bar below it. */
+.hero-x-mapped .hero-x-reveal { left: auto; right: 14px; transform: none; background: #7C3AED; color: #fff; border-color: transparent; box-shadow: 0 6px 18px rgba(124, 58, 237, .4); }
+.hero-x-mapped .hero-x-reveal:hover { background: #6D28D9; }
 .hero-x-see .hero-x-reveal svg { transform: none; }
 .hero-x-locate { position: absolute; z-index: 3; top: 58px; right: 14px; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 999px;
   background: rgba(12, 14, 20, .7); color: #fff; font: 600 12.5px/1 inherit; text-decoration: none; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,.22); }

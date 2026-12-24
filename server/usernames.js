@@ -10,7 +10,7 @@
 import crypto from 'crypto'
 import q, { getUserById, publicUser } from './db.js'
 import { requireAuth } from './auth.js'
-import { USERNAME_RE, usernameTaken, reservedReason, RESTRICTED } from './handles.js'
+import { USERNAME_RE, USERNAME_RULE, usernameTaken, reservedReason, RESTRICTED } from './handles.js'
 
 const now = () => Date.now()
 const err = (res, code, msg) => res.status(code).json({ error: msg })
@@ -43,7 +43,7 @@ export function registerUsernameAdmin(app) {
   // Is this username free, taken, or held back — and why.
   app.get('/api/admin/usernames/check', requireAuth, admin, async (req, res) => {
     const h = cleanName(req.query.h)
-    if (!USERNAME_RE.test(h)) return res.json({ handle: h, status: 'invalid', reason: 'Use 3–20 letters, numbers or underscores.' })
+    if (!USERNAME_RE.test(h)) return res.json({ handle: h, status: 'invalid', reason: `Use ${USERNAME_RULE}.` })
     const owner = await q.get('SELECT id FROM users WHERE LOWER(handle) = ?', `@${h}`)
     if (owner) return res.json({ handle: h, status: 'taken', user: publicUser(await getUserById(owner.id)) })
     const why = await reservedReason(h)
@@ -53,7 +53,7 @@ export function registerUsernameAdmin(app) {
   // Hold a username back.
   app.post('/api/admin/usernames', requireAuth, admin, async (req, res) => {
     const h = cleanName(req.body?.handle)
-    if (!USERNAME_RE.test(h)) return err(res, 400, 'Usernames are 3–20 letters, numbers or underscores.')
+    if (!USERNAME_RE.test(h)) return err(res, 400, `Usernames are ${USERNAME_RULE}.`)
     const category = CATEGORIES.includes(req.body?.category) ? req.body.category : 'official'
     const note = String(req.body?.note || '').trim().slice(0, 200)
     if (await q.get('SELECT 1 FROM reserved_handles WHERE handle = ?', h)) return err(res, 409, `@${h} is already reserved.`)
@@ -77,7 +77,7 @@ export function registerUsernameAdmin(app) {
   // becomes free; the reservation stays, pointing at them.
   app.post('/api/admin/usernames/:handle/assign', requireAuth, admin, async (req, res) => {
     const h = cleanName(req.params.handle)
-    if (!USERNAME_RE.test(h)) return err(res, 400, 'Usernames are 3–20 letters, numbers or underscores.')
+    if (!USERNAME_RE.test(h)) return err(res, 400, `Usernames are ${USERNAME_RULE}.`)
     const key = String(req.body?.user || '').trim()
     const target = key.startsWith('@')
       ? await q.get('SELECT * FROM users WHERE LOWER(handle) = LOWER(?) AND deleted_at IS NULL', key)
