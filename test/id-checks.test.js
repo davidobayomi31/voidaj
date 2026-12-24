@@ -33,6 +33,29 @@ describe('ID checks', () => {
     expect((await send(agent, { video: img() })).status).toBe(400)
   })
 
+  it('asks an admin for the emailed code before showing or deciding a check', async () => {
+    const member = await signUp()
+    const { check } = (await send(member.agent)).body
+    const boss = await admin()
+    const was = process.env.ADMIN_TWO_STEP
+    process.env.ADMIN_TWO_STEP = 'on'
+    try {
+      const tries = () => Promise.all([
+        boss.agent.get('/api/admin/verifications'),
+        boss.agent.post(`/api/admin/verifications/${check.id}`).send({ decision: 'approve' }),
+        boss.agent.post(`/api/admin/verifications/revoke/${member.user.id}`).send({}),
+      ])
+      for (const r of await tries()) { expect(r.status).toBe(403); expect(r.body.code).toBe('two_step'); expect(r.body.checks).toBeUndefined() }
+      expect((await member.agent.get('/api/auth/me')).body.user.idVerified).toBe(false)
+
+      const { code } = (await boss.agent.post('/api/admin/two-step/send')).body
+      expect((await boss.agent.post('/api/admin/two-step/verify').send({ code })).status).toBe(200)
+      expect((await boss.agent.get('/api/admin/verifications')).status).toBe(200)
+      expect((await boss.agent.post(`/api/admin/verifications/${check.id}`).send({ decision: 'approve' })).status).toBe(200)
+      expect((await member.agent.get('/api/auth/me')).body.user.idVerified).toBe(true)
+    } finally { if (was === undefined) delete process.env.ADMIN_TWO_STEP; else process.env.ADMIN_TWO_STEP = was }
+  })
+
   it('goes from sent to approved, verifies the member, and deletes the photos', async () => {
     const member = await signUp()
     const res = await send(member.agent)

@@ -25,19 +25,46 @@ Status key: [x] built · [PR] built, waiting in an open pull request · [ ] not 
 
 ## Found on the way (David, Dec 23)
 - [x] **Sign-up page with VOIDAJ set to light:** the Terms and Privacy links and the main button were near-black on black, and the Country box was white. The card now keeps its dark colours in both themes.
+- [x] **Face checks ask for the emailed admin code** before anyone can see, approve or remove one, like the rest of the dashboard.
+- [x] **Privacy and Terms describe the face video** instead of ID photos. Unreviewed videos are now cleared by the hourly job, so the 14-day promise holds.
 
 ## Content, not code
-16. [ ] **3:43 to 4:36 AM: first social post.** He wants a strong photo now, videos in the new year. He sent promotional copy (tagline "Connect. Discover. Grow.", six speaking lines) and a sample poster. The end of the copy was behind "Read more".
+16. [ ] **3:43 to 4:36 AM: first social post.** He wants a strong photo now, videos in the new year. He sent promotional copy (tagline "Connect. Discover. Grow.", six speaking lines) and a sample poster. David pasted the full copy on Dec 23; it also has ten video scripts, listed below.
 17. [ ] **3:40 AM: he likes the earlier ads, with small tweaks.** The reworked ads (new voices, music, timing) are in `ads/`.
 
+### The ten video scripts (each a different speaker, place and style)
+1. What is VOIDAJ? Confident introduction, 30 to 40 seconds.
+2. Not just another social platform. Casual, 25 to 35 seconds.
+3. For business owners. Professional, 25 to 35 seconds.
+4. For opportunity seekers. Motivational, 25 to 35 seconds.
+5. Communities. Friendly and energetic, 25 to 35 seconds.
+6. Jobs and services. Informative, 25 to 35 seconds.
+7. Events and experiences. Exciting, 20 to 30 seconds.
+8. The bigger picture. Thought-provoking, 30 to 40 seconds.
+9. First-time discovery. A natural recommendation, 20 to 30 seconds.
+10. The official campaign video. Cinematic and premium, 40 to 50 seconds.
+
+Production notes: natural delivery, not read from a script; VOIDAJ branding at the start or end; show real features where possible; finish on the name and "Connect. Discover. Grow." The full wording is in the WhatsApp message (Dec 23, 4:01 AM).
+
 ## Messaging System Requirements (item 10), as sent
-The end of the message was behind "Read more" and wasn't read.
+David pasted the full message on Dec 23.
 1. Core: one-to-one and group chats; text, image, video and voice notes; replies, forwarding and reactions; editing and deletion; timestamps and delivery status.
 2. Contextual: start a chat from profiles, business listings, jobs and services, communities, events, shared posts and map listings, and keep a reference to where it started.
 3. Privacy: message requests, block and report, read receipt choice, online visibility, last seen, group invitation controls, mute and archive.
 4. Personalisation: wallpapers, light and dark chat, pinned conversations, saved messages, message search.
 5. Technical: real-time delivery, secure access, sound database relationships, media storage, pagination, notifications, phone and desktop.
-6. Approach: core messaging, contextual chats, privacy and media sharing first.
+6. Approach: core messaging, contextual chats, privacy and media sharing first. Voice and video calls, disappearing messages and other advanced features can come later. It must scale and use the same single VOIDAJ account.
+
+### What exists today (read from the code, Dec 23)
+| Part | Already there | Missing |
+|---|---|---|
+| Core | One-to-one and group chats; text, photos, videos, voice notes; sending posts, services and so on into a chat; times; sent, delivered and read ticks (one-to-one) | Replies, reactions, editing, deleting, forwarding a message, ticks in groups |
+| Contextual | Chats from profiles, businesses, jobs, services, communities, events, posts and the map, with a card showing where it started | Nothing found |
+| Privacy | Message requests, blocking, who can message you | Read receipt choice, online and last-seen choices, group invitations, mute, archive |
+| Personalisation | The app's light and dark modes; searching chats by name | Wallpapers, pinned chats, saved messages, searching inside messages |
+| Technical | Only the people in a one-to-one chat can read it; media in storage | Instant delivery (an open one-to-one chat checks every 5 seconds, a group doesn't refresh by itself), loading older than the latest 200 |
+
+Disappearing messages, which the plan puts in a later phase, are already built.
 
 ## Merging with the referral unlocks (PR #30)
 Both branches had built disappearing messages and photo filters. Now there is one of each:

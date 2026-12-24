@@ -113,7 +113,7 @@ export function IdVerify({ onDone }) {
     return <p className="meta-dim">ID verification isn’t available in your country yet. Wrong country? Change it in <Link to="/settings/preferences">Settings → Preferences → Location</Link>.</p>
   }
   if (user?.idVerified || state?.verified) {
-    return <p className="settings-ok"><Icon name="badge-check" size={16} /> You’re verified. Your ID was checked by the VOIDAJ team.</p>
+    return <p className="settings-ok"><Icon name="badge-check" size={16} /> You’re ID checked. The VOIDAJ team confirmed you’re a real person.</p>
   }
   if (!state) return <p className="meta-dim">{error || 'Loading…'}</p>
 
@@ -131,7 +131,7 @@ export function IdVerify({ onDone }) {
     return (
       <div className="idv-status bad">
         <Icon name="info" size={18} />
-        <p><b>{check.status === 'expired' ? 'Your ID check timed out.' : 'We couldn’t verify that ID.'}</b><br />
+        <p><b>{check.status === 'expired' ? 'Your check timed out.' : 'We couldn’t approve that check.'}</b><br />
           <span className="meta-dim">“{check.reason}”</span></p>
         <button className="btn primary small" onClick={() => setRetry(true)}>Try again</button>
       </div>

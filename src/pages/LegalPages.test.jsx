@@ -28,6 +28,7 @@ describe('Terms', () => {
   it('explains both badges: ID checked (a real person) and the blue Verified check', () => {
     show(<Terms />)
     expect(screen.getByText(/not a background check/i)).toBeTruthy()
+    expect(screen.getByText(/does not confirm a legal name/i)).toBeTruthy()
     expect(screen.getAllByText(/ID checked/).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/blue “Verified” check/).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/not a scam check/i).length).toBeGreaterThan(0)

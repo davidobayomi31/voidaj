@@ -1,6 +1,6 @@
 // ── ID verification, checked by a person ─────────────────────────────
-// A member sends a photo of an official ID and a selfie holding it. Someone
-// on the VOIDAJ team looks at both on the Admin page and approves or
+// A member sends a short face video (Dec 20; before that, a photo of an
+// official ID and a selfie holding it). Someone on the VOIDAJ team looks at it on the Admin page and approves or
 // rejects. Approving is the only thing that sets users.id_verified.
 //
 // The photos are kept only while the check is waiting. The moment it is
@@ -16,6 +16,7 @@ import q, { publicUser, getUserById, transaction } from './db.js'
 import { requireAuth } from './auth.js'
 import { featureOn } from './countries.js'
 import * as guard from './guard.js'
+import { twoStepPassed } from './dec18.js'
 
 const now = () => Date.now()
 
@@ -44,7 +45,7 @@ export function unseal(stored) {
 // photos deleted, so IDs never pile up. The member can send it again.
 export const RETENTION_MS = 14 * 24 * 3600 * 1000
 export const expireOldChecks = () => q.run(`UPDATE id_checks SET status = 'expired', document = NULL, selfie = NULL, legal_name = NULL,
-  reason = 'Not reviewed in time, so your photos were deleted. Please send them again.', reviewed_at = ?
+  reason = 'Not reviewed in time, so what you sent was deleted. Please send it again.', reviewed_at = ?
   WHERE status = 'pending' AND created_at < ?`, now(), now() - RETENTION_MS)
 const err = (res, code, msg) => res.status(code).json({ error: msg })
 
@@ -77,10 +78,12 @@ const mine = (c) => c && ({
 export const latestCheck = (userId) =>
   q.get('SELECT * FROM id_checks WHERE user_id = ? ORDER BY created_at DESC LIMIT 1', userId)
 
+// Admins only, and only after the emailed code, like the rest of the
+// dashboard (David, Dec 23: face videos could be watched without it).
 const requireAdmin = (req, res) => {
-  if (req.userRow?.is_admin) return true
-  err(res, 403, 'Admins only.')
-  return false
+  if (!req.userRow?.is_admin) { err(res, 403, 'Admins only.'); return false }
+  if (!twoStepPassed(req)) { res.status(403).json({ error: 'Confirm the code we emailed you first.', code: 'two_step' }); return false }
+  return true
 }
 
 export function idCheckRoutes(app) {
@@ -95,7 +98,7 @@ export function idCheckRoutes(app) {
     if (u.id_verified) return err(res, 400, 'You’re already verified.')
     if (!(await guard.writeGuard(req, res))) return
     const last = await latestCheck(u.id)
-    if (last?.status === 'pending') return err(res, 400, 'Your ID is already waiting to be checked.')
+    if (last?.status === 'pending') return err(res, 400, 'Your check is already waiting to be reviewed.')
     // Three tries a day is plenty for someone retaking a blurry photo.
     const recent = await q.get('SELECT COUNT(*)::int AS n FROM id_checks WHERE user_id = ? AND created_at > ?', u.id, now() - 24 * 3600 * 1000)
     if ((recent?.n || 0) >= 3) return err(res, 429, 'You’ve sent your ID three times today. Try again tomorrow.')
