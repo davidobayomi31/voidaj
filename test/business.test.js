@@ -60,10 +60,10 @@ describe('business on VOIDAJ', () => {
     const { listing } = (await owner.agent.post(`/api/businesses/${biz.id}/listings`).send({ kind: 'property', title: 'Duplex', price: 1000 })).body
 
     const promo = await owner.agent.post(`/api/businesses/${biz.id}/promote`)
-      .send({ listingId: listing.id, goal: 'enquiries', audience: 'nearby', days: 7, budget: 15000 })
+      .send({ listingId: listing.id, goal: 'enquiries', audience: 'nearby', days: 7 })
     expect(promo.status).toBe(200)
-    expect(promo.body.promotion).toMatchObject({ live: true, reach: { low: 8000, high: 25000 } })
-    expect((await owner.agent.post(`/api/businesses/${biz.id}/promote`).send({ listingId: listing.id, goal: 'enquiries', audience: 'nearby', days: 7, budget: 15000 })).status).toBe(409)
+    expect(promo.body.promotion).toMatchObject({ live: true, days: 7 })
+    expect((await owner.agent.post(`/api/businesses/${biz.id}/promote`).send({ listingId: listing.id, goal: 'enquiries', audience: 'nearby', days: 7 })).status).toBe(409)
 
     const list = (await request(app).get('/api/businesses?city=Lagos')).body.businesses.filter((b) => [biz.id, quiet.id].includes(b.id))
     expect(list.map((b) => b.id)).toEqual([biz.id, quiet.id])

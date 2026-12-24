@@ -29,7 +29,7 @@ describe('advert requests', () => {
   it('no longer lets anyone switch an ad on by paying', async () => {
     const { agent } = await signUp()
     const { ad } = (await req(agent)).body
-    expect((await agent.post(`/api/ads/${ad.id}/pay`)).status).toBe(410)
+    expect((await agent.post(`/api/ads/${ad.id}/pay`)).status).toBe(400)
     expect(await liveNames()).not.toContain('Test Bakery')
   })
 

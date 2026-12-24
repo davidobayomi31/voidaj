@@ -1,7 +1,7 @@
 // ── Frontend API client ──────────────────────────────────────────────
 // Thin fetch wrapper around the Express API in server/. Vite proxies
 // /api/* to http://localhost:8787 in dev (see vite.config.js).
-import { prepareMedia } from './upload.js'
+import { prepareMedia, withRetry } from './upload.js'
 
 // What the person sees when the server answers with something that isn't one
 // of our JSON errors: no connection at all, or an error page from Vercel
@@ -149,7 +149,7 @@ export const myPosts = (kind = 'viewed') => req(`/me/posts?kind=${kind}`).then((
 // body: { status: 'going' | 'interested', visible, visibleOnly } — all optional.
 export const rsvp = (id, body = {}) => req(`/events/${id}/rsvp`, { method: 'POST', body })
 export const reportEvent = (id, reason) => req(`/events/${encodeURIComponent(id)}/report`, { method: 'POST', body: { reason } })
-export const uploadImage = (image, kind) => req('/uploads', { method: 'POST', body: { image, kind } }).then((d) => d.url)
+export const uploadImage = (image, kind) => withRetry('Uploading photo', () => req('/uploads', { method: 'POST', body: { image, kind } })).then((d) => d.url)
 export const setCommunityCover = (id, cover) => req(`/communities/${id}/cover`, { method: 'PUT', body: { cover } }).then((d) => d.community)
 export const createEvent = (communityId, body) => req(`/communities/${communityId}/events`, { method: 'POST', body }).then((d) => d.event)
 export const createOpenEvent = (body) => req('/events', { method: 'POST', body }).then((d) => d.event)
@@ -219,7 +219,7 @@ export const listConversations = () => req('/messages').then((d) => d.conversati
 export const getThread = (userId) => req(`/messages/${userId}`)
 export const sharedInThread = (userId) => req(`/messages/${userId}/shared`)
 export const setVanish = (userId, seconds) => req(`/messages/${userId}/vanish`, { method: 'POST', body: { seconds } }).then((d) => d.vanish)
-export const sendMessage = async (userId, body, media = [], context = null) => req(`/messages/${userId}`, { method: 'POST', body: { body, media: await prepareMedia(media, 'message'), context } }).then((d) => d.message)
+export const sendMessage = async (userId, body, media = [], context = null, replyTo = null) => req(`/messages/${userId}`, { method: 'POST', body: { body, media: await prepareMedia(media, 'message'), context, replyTo } }).then((d) => d.message)
 
 // Group chats
 export const listChats = () => req('/chats').then((d) => d.chats)
@@ -231,7 +231,7 @@ export const addToChat = (id, userId) => req(`/chats/${id}/members`, { method: '
 export const removeFromChat = (id, userId) => req(`/chats/${id}/members/${userId}`, { method: 'DELETE' })
 export const sharedInChat = (id) => req(`/chats/${id}/shared`)
 export const listChatMessages = (id) => req(`/chats/${id}/messages`).then((d) => d.messages)
-export const sendChatMessage = async (id, body, media = []) => req(`/chats/${id}/messages`, { method: 'POST', body: { body, media: await prepareMedia(media, 'chat') } }).then((d) => d.message)
+export const sendChatMessage = async (id, body, media = [], replyTo = null) => req(`/chats/${id}/messages`, { method: 'POST', body: { body, media: await prepareMedia(media, 'chat'), replyTo } }).then((d) => d.message)
 
 // Ads
 export const listAds = (params = {}) => {
@@ -241,9 +241,10 @@ export const listAds = (params = {}) => {
 export const getAd = (id) => req(`/ads/${id}`).then((d) => d.ad)
 export const listMyAds = () => req('/ads/mine').then((d) => d.ads)
 export const createAd = (body) => req('/ads', { method: 'POST', body }).then((d) => d.ad)
+export const payAd = (id) => req(`/ads/${id}/pay`, { method: 'POST' })
 export const myAds = () => req('/ads/mine').then((d) => d.ads)
 export const adminAds = () => req('/admin/ads').then((d) => d.ads)
-export const decideAd = (id, decision, note, days) => req(`/admin/ads/${id}`, { method: 'POST', body: { decision, note, ...(days ? { days } : {}) } }).then((d) => d.ad)
+export const decideAd = (id, decision, note, days, free) => req(`/admin/ads/${id}`, { method: 'POST', body: { decision, note, ...(days ? { days } : {}), ...(free ? { free: true } : {}) } }).then((d) => d.ad)
 export const deleteAd = (id) => req(`/admin/ads/${id}`, { method: 'DELETE' })
 
 // Live streaming
@@ -271,6 +272,8 @@ export const eventPeople = (id, params = {}) => req(`/events/${encodeURIComponen
 export const badgesFor = (ids) => req(`/badges?ids=${ids.map(encodeURIComponent).join(',')}`).then((d) => d.badges)
 export const journey = (userId = 'me') => req(`/users/${encodeURIComponent(userId)}/journey`)
 export const createBadge = (name, style, image = '') => req('/badges', { method: 'POST', body: { name, style, image } })
+// Which badge (or your level) sits on your photo: a badge id, 'level', 'none' or '' for the usual.
+export const setPhotoBadge = (id) => req('/me/photo-badge', { method: 'PUT', body: { id } }).then((d) => d.user)
 export const setBadgeHidden = (id, hidden) => req(`/badges/${encodeURIComponent(id)}/visibility`, { method: 'POST', body: { hidden } })
 export const deleteBadge = (id) => req(`/badges/${encodeURIComponent(id)}`, { method: 'DELETE' })
 
@@ -292,7 +295,7 @@ export const deleteListing = (id, listingId) => req(`/businesses/${id}/listings/
 export const viewListing = (id, listingId) => req(`/businesses/${id}/listings/${listingId}/view`, { method: 'POST' }).catch(() => {})
 export const businessReviews = (id) => req(`/businesses/${id}/reviews`).then((d) => d.reviews)
 export const reviewBusiness = (id, body) => req(`/businesses/${id}/reviews`, { method: 'POST', body })
-export const promoteListing = (id, body) => req(`/businesses/${id}/promote`, { method: 'POST', body }).then((d) => d.promotion)
+export const promoteListing = (id, body) => req(`/businesses/${id}/promote`, { method: 'POST', body })
 export const businessPromotions = (id) => req(`/businesses/${id}/promotions`).then((d) => d.promotions)
 
 // ── Nov 12 plan (PLAN-NOTES-AND-GLOBAL.md) ──────────────────────────
@@ -389,3 +392,26 @@ export const restorePost = (id) => req(`/posts/${id}/restore`, { method: 'POST' 
 // The year-in-review globe (server/globe.js).
 export const myYear = (year) => req(`/me/year${year ? `?year=${year}` : ''}`)
 export const globeCities = () => req('/globe')
+
+// ── Dec 24: tickets, prices and plans, chat extras ──
+const ticketsOf = (id) => `/events/${encodeURIComponent(id)}/tickets`
+export const eventTickets = (id) => req(ticketsOf(id))
+export const setEventTickets = (id, types) => req(ticketsOf(id), { method: 'PUT', body: { types } })
+export const ticketQuote = (id, type, quantity) => req(`${ticketsOf(id)}/quote?type=${encodeURIComponent(type)}&quantity=${quantity}`)
+export const buyTickets = (id, typeId, quantity) => req(`${ticketsOf(id)}/checkout`, { method: 'POST', body: { typeId, quantity } })
+export const ticketsSold = (id) => req(`${ticketsOf(id)}/sold`)
+export const checkInTicket = (id, code) => req(`${ticketsOf(id)}/check-in`, { method: 'POST', body: { code } })
+export const eventTicketsIHold = () => req('/me/tickets').then((d) => d.events)
+
+export const prices = () => req('/prices')
+export const planCheckout = (plan, period) => req('/plans/checkout', { method: 'POST', body: { plan, period } })
+export const myPlan = () => req('/me/plan')
+export const adminPrices = () => req('/admin/prices')
+export const saveAdminPrices = (list) => req('/admin/prices', { method: 'PUT', body: { prices: list } })
+export const promotionOffer = () => req('/promotions/offer')
+
+export const reactToMessage = (kind, id, emoji) => req(`/chat-messages/${kind}/${id}/reaction`, { method: 'PUT', body: { emoji } }).then((d) => d.message)
+export const editMessage = (kind, id, body) => req(`/chat-messages/${kind}/${id}`, { method: 'PATCH', body: { body } }).then((d) => d.message)
+export const setChatPrefs = (kind, id, prefs) => req(`/chat-prefs/${kind}/${id}`, { method: 'PUT', body: prefs })
+export const knownPeople = () => req('/people/known').then((d) => d.people)
+export const chatPreview = (id) => req(`/communities/${id}/chat-preview`).then((d) => d.messages)

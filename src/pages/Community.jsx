@@ -19,6 +19,7 @@ import { EventForm } from '../components/EventForm.jsx'
 import { tagOf } from '../categories.js'
 import { CategoryTag } from '../components/Categories.jsx'
 import { ForwardButton } from '../components/ForwardButton.jsx'
+import { PostOptions, noOptions, photosFor } from '../components/PostOptions.jsx'
 import { MentionTextarea } from '../components/Mentions.jsx'
 
 export default function Community() {
@@ -45,6 +46,7 @@ export default function Community() {
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const [media, setMedia] = useState([])
+  const [opts, setOpts] = useState(noOptions)
   const [posting, setPosting] = useState(false)
   const [live, setLive] = useState(null)
   const [meta, setMeta] = useState(null)
@@ -86,13 +88,14 @@ export default function Community() {
   const moderators = USERS.filter((u) => community.moderators.includes(u.id))
   if (creator && !moderators.some((u) => u.id === creator.id)) moderators.unshift(creator)
 
+  const canPost = joined && (!meta?.staffPosts || isMod)
   const submitPost = async (e) => {
     e.preventDefault()
     if (!title.trim() || posting) return
     setPosting(true)
     try {
-      const post = await api.createPost({ communityId: community.id, title, body, media })
-      setPosts((p) => [post, ...p]); setTitle(''); setBody(''); setMedia([])
+      const post = await api.createPost({ communityId: community.id, title, body, media, ...opts })
+      setPosts((p) => [post, ...p]); setTitle(''); setBody(''); setMedia([]); setOpts(noOptions)
     } catch (err) { alert(err.message) }
     setPosting(false)
   }
@@ -167,16 +170,17 @@ export default function Community() {
 
           {tab === 'discussions' && (
             <div className="stack">
-              {joined ? (
+              {canPost ? (
                 <form className="card composer-full" onSubmit={submitPost}>
                   <input className="composer-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={`Start a discussion in ${community.name}…`} aria-label="Post title" />
                   {(title || body || media.length > 0) && (
                     <MentionTextarea className="composer-body" value={body} onChange={(e) => setBody(e.target.value)} placeholder="Add details (optional)…" rows={3} />
                   )}
-                  <MediaTray media={media} setMedia={setMedia} large />
+                  <MediaTray media={media} setMedia={setMedia} large max={photosFor(user)} />
+                  {(title || body || media.length > 0) && <PostOptions value={opts} onChange={setOpts} />}
                   <div className="composer-foot">
                     <span className="composer-foot-left">
-                      <MediaButtons media={media} setMedia={setMedia} />
+                      <MediaButtons media={media} setMedia={setMedia} max={photosFor(user)} />
                       <span className="meta-dim">Posting as {user.name}</span>
                     </span>
                     <button className="btn primary small" disabled={!title.trim() || posting}>Post</button>
@@ -184,7 +188,7 @@ export default function Community() {
                 </form>
               ) : (
                 <div className="card sign-in-nudge">
-                  <span className="meta-dim">{user ? 'Join this community to start a discussion.' : 'Sign in and join to post here.'}</span>
+                  <span className="meta-dim">{joined ? 'Only the people who run this community post here. You can share your take on any post.' : user ? 'Join this community to start a discussion.' : 'Sign in and join to post here.'}</span>
                   {!user && <Link to="/auth" className="btn primary small">Sign in</Link>}
                 </div>
               )}
@@ -210,7 +214,7 @@ export default function Community() {
             </div>
           )}
 
-          {tab === 'chat' && <CommunityChat community={community} isMember={joined} />}
+          {tab === 'chat' && <CommunityChat community={{ ...community, ...(meta || {}) }} isMember={joined} />}
 
           {tab === 'live' && <LiveTab community={community} isMember={joined} />}
 
@@ -385,6 +389,10 @@ function OwnerTools({ community, role, meta, setMeta }) {
     setBusy(true)
     try { setMeta(await api.communitySettings(community.id, { needsApproval: next })); load() } catch (e) { alert(e.message) } finally { setBusy(false) }
   }
+  const flip = async (key, value) => {
+    setBusy(true)
+    try { setMeta(await api.communitySettings(community.id, { [key]: value })) } catch (e) { alert(e.message) } finally { setBusy(false) }
+  }
   const remove = async () => {
     if (!(await askConfirm({ title: `Delete ${community.name}?`, body: 'Its posts, chat, events and members are removed for everyone. This can’t be undone.', confirm: 'Delete community', danger: true }))) return
     try { await api.deleteCommunity(community.id); await refreshCommunities(); await refreshMe(); navigate('/communities?tab=mine', { replace: true }) } catch (e) { alert(e.message) }
@@ -418,6 +426,16 @@ function OwnerTools({ community, role, meta, setMeta }) {
             ))}
           </ul>
         )}
+      {canSwitch && meta && (
+        <div className="owner-switches">
+          <h3><Icon name="settings" size={16} /> Posting and chat</h3>
+          <label className="check-row"><input type="checkbox" checked={!meta.staffPosts} disabled={busy} onChange={(e) => flip('staffPosts', !e.target.checked)} /><span><b>Every member can post</b> · off means only the owner, admins and moderators</span></label>
+          <label className="check-row"><input type="checkbox" checked={!meta.chatOff} disabled={busy} onChange={(e) => flip('chatOff', !e.target.checked)} /><span><b>Group chat</b> · off keeps old messages readable, with no new ones</span></label>
+          {!meta.needsApproval && !meta.chatOff && (
+            <label className="check-row"><input type="checkbox" checked={!!meta.chatPreview} disabled={busy} onChange={(e) => flip('previewOff', !e.target.checked)} /><span><b>Show recent chat to visitors</b> · people who haven’t joined see the last few messages. Your members are told.</span></label>
+          )}
+        </div>
+      )}
       {role === 'owner' && (
         <div className="owner-danger">
           <span><b>Delete community</b><em>Removes it for everyone. Can’t be undone.</em></span>

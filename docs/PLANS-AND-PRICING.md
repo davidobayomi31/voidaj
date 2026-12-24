@@ -1,5 +1,11 @@
 # Plans and prices: what needs a price (Dec 18)
 
+> **Update, Dec 24:** plans, adverts, promoted listings and tickets are built.
+> Prices are typed in at Founder Dashboard → Money → Prices & Plans. What each
+> plan gives today is what the Plan page in Settings lists; the table below is
+> the full wish list. Payments are one-off (a month or a year), not recurring.
+> Still to build: Keep Active renewal, ID card, priority verification.
+
 From Nuel's three-tier spec (Dec 6: Free / Pro / Business Pro, "doesn't
 necessarily need to be implemented immediately"), his request for a list of
 Pro features (Dec 6) and "the list of things you need price for" (Dec 11).

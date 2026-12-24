@@ -22,11 +22,12 @@ export function IdCheck({ size = 14, className = '' }) {
   return <span className={`id-check ${className}`} title={verifiedLongLabel()}><Icon name="badge-check" size={size} /></span>
 }
 
-// What goes right after a member's name: the blue check, then the shield.
+// What goes right after a member's name: the blue check, the shield, then
+// Plus for a paid plan (which says nothing about who they are).
 export function NameBadges({ user, size = 14 }) {
   if (!user) return null
   const blue = hasBlueCheck(user)
   const id = showVerifiedTick() && user.idVerified
-  if (!blue && !id) return null
-  return <span className="name-badges">{blue && <BlueCheck size={size + 1} />}{id && <IdCheck size={size} />}</span>
+  if (!blue && !id && !user.plus) return null
+  return <span className="name-badges">{blue && <BlueCheck size={size + 1} />}{id && <IdCheck size={size} />}{user.plus && <span className="plus-badge" title="Has a paid VOIDAJ plan. It isn’t a verification.">Plus</span>}</span>
 }

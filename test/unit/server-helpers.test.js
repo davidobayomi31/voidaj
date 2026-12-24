@@ -5,7 +5,6 @@
 // this browser was given.
 import { describe, expect, it, vi } from 'vitest'
 import { timeAgo, visibleLocation, publicUser, levelTitle, LEVELS, DEFAULT_TITLE, isActive, readSettings, DEFAULT_SETTINGS } from '../../server/db.js'
-import { estimateReach, PROMOTION } from '../../server/business.js'
 import { checkState, newState } from '../../server/social.js'
 import { hashPassword, checkPassword } from '../../server/auth.js'
 
@@ -86,30 +85,6 @@ describe('readSettings', () => {
     expect(s.notify).toEqual({ ...DEFAULT_SETTINGS.notify, jobs: false })
   })
   it('falls back to defaults when stored JSON is broken', () => expect(readSettings({ settings: '{oops' })).toEqual(DEFAULT_SETTINGS))
-})
-
-describe('estimateReach (Promote Post)', () => {
-  it('matches the mockup: ₦15,000 for 7 days nearby is 8,000–25,000', () => {
-    expect(estimateReach({ budget: 15000, days: 7, audience: 'nearby' })).toEqual({ low: 8000, high: 25000 })
-  })
-  it('grows with budget, days and audience', () => {
-    const base = estimateReach({ budget: 5000, days: 3, audience: 'city' })
-    expect(estimateReach({ budget: 30000, days: 3, audience: 'city' }).low).toBeGreaterThan(base.low)
-    expect(estimateReach({ budget: 5000, days: 14, audience: 'city' }).low).toBeGreaterThan(base.low)
-    expect(estimateReach({ budget: 5000, days: 3, audience: 'nigeria' }).low).toBeGreaterThan(base.low)
-  })
-  it('always gives a low below the high, rounded to 500, never under 500', () => {
-    for (const budget of PROMOTION.budgets) for (const days of PROMOTION.days) for (const a of PROMOTION.audiences) {
-      const r = estimateReach({ budget, days, audience: a.id })
-      expect(r.low).toBeGreaterThanOrEqual(500)
-      expect(r.high).toBeGreaterThan(r.low)
-      expect(r.low % 500).toBe(0)
-      expect(r.high % 500).toBe(0)
-    }
-  })
-  it('treats an unknown audience like "nearby"', () => {
-    expect(estimateReach({ budget: 15000, days: 7, audience: 'mars' })).toEqual(estimateReach({ budget: 15000, days: 7, audience: 'nearby' }))
-  })
 })
 
 describe('OAuth state (login CSRF protection)', () => {

@@ -158,6 +158,8 @@ export default function Events() {
     const was = rsvps.status?.[e.id]
     const same = was === status || (status === 'going' && (was === 'waitlist' || was === 'requested'))
     const goingBefore = was === 'going'
+    // A ticketed event: Going is what a ticket gives you, so go and get one.
+    if (e.paid && status === 'going' && !['going', 'waitlist'].includes(was)) return navigate(`/event/${e.id}#tickets`)
     // Invite-only events: the server turns Going into a request.
     if (e.inviteOnly && status === 'going' && was !== 'invited') {
       try { await api.rsvp(e.id, { status }) } catch { /* re-read below */ }
@@ -182,6 +184,7 @@ export default function Events() {
       <div className="seg float-bar" role="tablist">
         {TABS.map((t) => <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)}>{t.label}{t.id === 'mine' && rsvps.mine.length > 0 ? ` (${rsvps.mine.length})` : ''}</button>)}
       </div>
+      {user && tab === 'mine' && <Link to="/tickets" className="btn ghost small ev-tickets-link"><Icon name="ticket" size={14} /> My tickets</Link>}
       <ReachChips value={reach} onChange={setReach} me={user} />
       <CategoryChips value={category} onChange={setCategory} counts={catCounts} />
 
@@ -203,7 +206,7 @@ export default function Events() {
           <span className="meta-dim">{category ? 'Be the first: create one, or try another category.' : tab === 'upcoming' ? 'A meetup, a class, a party: anything people nearby would come to.' : 'Tap Join on an event and it shows up here.'}</span>
           <span className="composer-foot">
             {(category || tab !== 'upcoming') && <button className="btn ghost small" onClick={() => (category ? setCategory('') : setTab('upcoming'))}>{category ? 'Show all categories' : 'See upcoming events'}</button>}
-            <Link to="/add?pick=event" className="btn primary small">Create an event</Link>
+            <Link to="/events/new" className="btn primary small">Create an event</Link>
           </span>
         </div>
       ) : (
@@ -212,7 +215,7 @@ export default function Events() {
         </div>
       )}
 
-      <Link to={user ? '/add?pick=event' : '/auth'} className="card cm-create card-link">
+      <Link to={user ? '/events/new' : '/auth'} className="card cm-create card-link">
         <IconTile name="plus" tone="pink" size={44} />
         <span><b>Create an event</b><em>Plan a meetup, class or gathering — for everyone, your city or a community</em></span>
         <Icon name="chevron-right" size={20} />

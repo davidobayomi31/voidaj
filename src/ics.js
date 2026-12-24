@@ -2,7 +2,7 @@
 // calendar app opens. When the time can be read it's written in UTC from
 // the event's own time zone (so it lands at the right moment wherever the
 // calendar is); otherwise it's an all-day entry.
-import { eventStart } from './countries.js'
+import { eventStart, eventEnd } from './countries.js'
 
 const utc = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
 
@@ -15,7 +15,7 @@ export function icsFor(event, url) {
   const at = eventStart(event)
   if (at) {
     start = `:${utc(at)}`
-    end = `:${utc(new Date(at.getTime() + 2 * 60 * 60 * 1000))}`
+    end = `:${utc(eventEnd(event) || new Date(at.getTime() + 2 * 60 * 60 * 1000))}`
   }
   const esc = (t) => String(t || '').replace(/[\\,;]/g, (c) => `\\${c}`).replace(/\n/g, '\\n')
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//VOIDAJ//Events//EN', 'BEGIN:VEVENT',

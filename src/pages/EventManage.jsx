@@ -11,6 +11,7 @@ import { Icon, IconTile } from '../components/Icons.jsx'
 import { Avatar } from '../components/bits.jsx'
 import { EventForm } from '../components/EventForm.jsx'
 import { eventTimeLabel } from '../countries.js'
+import { TicketDoor } from '../components/Tickets.jsx'
 
 const ROLE_LABEL = { creator: 'Creator', cohost: 'Co-host', moderator: 'Moderator' }
 
@@ -131,6 +132,8 @@ export default function EventManage() {
           </ul>
         </section>
       )}
+
+      {event.paid && <TicketDoor eventId={id} />}
 
       <section className="card evd-section">
         <h2><Icon name="megaphone" size={17} /> Announcements</h2>

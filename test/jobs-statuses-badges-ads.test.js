@@ -131,7 +131,7 @@ describe('ads', () => {
     const ad = (await owner.agent.post('/api/ads').send({ businessName: 'Kola Test Foods', contactEmail: 'kola@example.com' })).body.ad
     expect(ad.businessName).toBe('Kola Test Foods')
     expect(ad.status).toBe('pending')
-    expect((await owner.agent.post(`/api/ads/${ad.id}/pay`)).status).toBe(410)
+    expect((await owner.agent.post(`/api/ads/${ad.id}/pay`)).status).toBe(400)
     expect((await request(app).get('/api/ads')).body.ads.map((a) => a.id)).not.toContain(ad.id)
     expect((await owner.agent.get('/api/ads/mine')).body.ads.map((a) => a.id)).toContain(ad.id)
   })

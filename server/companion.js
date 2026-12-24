@@ -7,6 +7,7 @@
 // app always works out of the box.
 import Anthropic from '@anthropic-ai/sdk'
 import q, { selfUser, publicUser, serializeCommunity, serializePost, getUserById } from './db.js'
+import { visibleSql, viewerArgs } from './post-access.js'
 import { samplesShown, realCommunity, notBySample } from './samples.js'
 import { extractTags, tagLabel } from '../src/ai.js'
 
@@ -39,7 +40,7 @@ async function buildCatalog(viewerId) {
   const people = (await (samplesShown() ? q.all('SELECT * FROM users WHERE is_seed = 1') : []))
     .filter((u) => u.id !== viewerId)
     .map((u) => ({ id: u.id, name: u.name, title: u.title, area: u.area, interests: JSON.parse(u.interests) }))
-  const posts = (await q.all(`SELECT * FROM posts WHERE hidden = 0 AND ${notBySample('author_id')} ORDER BY created_at DESC LIMIT 20`))
+  const posts = (await q.all(`SELECT * FROM posts WHERE hidden = 0 AND ${notBySample('author_id')} AND ${visibleSql()} ORDER BY created_at DESC LIMIT 20`, ...viewerArgs(viewerId)))
     .map((p) => ({ id: p.id, communityId: p.community_id, title: p.title, snippet: p.body.slice(0, 120) }))
   return { communities, people, posts }
 }
@@ -57,7 +58,7 @@ async function resolve(kind, picks, viewerId) {
       const row = await getUserById(pick.id)
       if (row && row.is_seed) out.push({ item: publicUser(row), because: pick.because })
     } else if (kind === 'posts') {
-      const row = await q.get('SELECT * FROM posts WHERE id = ? AND hidden = 0', pick.id)
+      const row = await q.get(`SELECT * FROM posts WHERE id = ? AND hidden = 0 AND ${visibleSql()}`, pick.id, ...viewerArgs(viewerId))
       if (row) out.push({ item: await serializePost(row, viewerId), because: pick.because })
     }
     if (out.length >= 3) break
@@ -102,7 +103,7 @@ async function ruleFallback(message, self, viewerId) {
     .map(({ r, shared }) => ({ item: publicUser(r), because: becauseOf(shared) }))
 
   const commTags = Object.fromEntries(commRows.map((c) => [c.id, JSON.parse(c.tags)]))
-  const postRows = await q.all(`SELECT * FROM posts WHERE hidden = 0 AND ${notBySample('author_id')}`)
+  const postRows = await q.all(`SELECT * FROM posts WHERE hidden = 0 AND ${notBySample('author_id')} AND ${visibleSql()}`, ...viewerArgs(viewerId))
   const posts = await Promise.all(rank(postRows, (p) => commTags[p.community_id] || [])
     .map(async ({ r, shared }) => ({ item: await serializePost(r, viewerId), because: becauseOf(shared) })))
 

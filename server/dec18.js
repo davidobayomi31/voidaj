@@ -5,6 +5,7 @@
 import crypto from 'crypto'
 import q, { getUserById, publicUser } from './db.js'
 import { requireAuth } from './auth.js'
+import { limitsFor } from './plans.js'
 import * as guard from './guard.js'
 import { isStoredLink } from './storage.js'
 import { noticeEmail, adminCodeEmail } from './email-templates.js'
@@ -39,14 +40,14 @@ export async function notice(userId, { title, body = '', link = '', email = true
 // for prices.
 export const POST_LIFESPAN_DAYS = 90
 export const ARCHIVED = 3 // posts.hidden: 1 taken down, 2 suspended, 3 archived
-export const startLifespan = (postId) =>
-  q.run("UPDATE posts SET active_until = ? WHERE id = ? AND COALESCE(audience, 'public') IN ('public', 'city')", now() + POST_LIFESPAN_DAYS * DAY, postId)
+export const startLifespan = (postId, days = POST_LIFESPAN_DAYS) =>
+  q.run("UPDATE posts SET active_until = ? WHERE id = ? AND COALESCE(audience, 'public') IN ('public', 'city')", now() + days * DAY, postId)
 
 export async function keepActiveTick() {
   const soon = await q.all("SELECT id, author_id, title, body FROM posts WHERE active_until IS NOT NULL AND active_until < ? AND COALESCE(expiry_noticed, 0) = 0 AND hidden = 0 LIMIT 100", now() + 7 * DAY).catch(() => [])
   for (const p of soon) {
     await q.run('UPDATE posts SET expiry_noticed = 1 WHERE id = ?', p.id)
-    await notice(p.author_id, { title: 'Your post leaves the feed in 7 days', body: `“${clip(p.title || p.body, 80)}” has been up for almost ${POST_LIFESPAN_DAYS} days. After that it moves to your archive, where you can bring it back.`, link: `/post/${p.id}` })
+    await notice(p.author_id, { title: 'Your post leaves the feed in 7 days', body: `“${clip(p.title || p.body, 80)}” has been up for a while. In 7 days it moves to your archive, where you can bring it back.`, link: `/post/${p.id}` })
   }
   const due = await q.run('UPDATE posts SET hidden = ? WHERE active_until IS NOT NULL AND active_until < ? AND hidden = 0', ARCHIVED, now()).catch(() => null)
   return { noticed: soon.length, archived: due?.changes ?? due?.rowCount ?? 0 }
@@ -54,7 +55,7 @@ export async function keepActiveTick() {
 
 // ── The limits the site enforces, in one place (Nuel, Dec 11) ──
 export const LIMITS = [
-  ['Photos per post', '5'], ['Video per post', '1, up to 60 seconds'], ['Photo size', '5 MB (GIFs 8 MB), compressed before upload'],
+  ['Photos per post', '5, or 10 on a paid plan'], ['Video per post', '1, up to 60 seconds'], ['Photo size', '5 MB (GIFs 8 MB), compressed before upload'],
   ['Video size', '50 MB with Supabase Storage, otherwise 25 MB'], ['Voice note size', '5 MB'],
   ['GIFs', 'In posts and chats; not as a profile or cover photo'],
   ['Public post lifespan', `${POST_LIFESPAN_DAYS} days, then the owner's archive (community and private posts never expire)`],
@@ -277,7 +278,7 @@ export function dec18Routes(app, { err, requireAdmin, cleanMediaLinks }) {
     const p = await q.get('SELECT id, author_id, hidden FROM posts WHERE id = ?', String(req.params.id).slice(0, 80))
     if (!p || p.author_id !== req.userId) return err(res, 404, 'Post not found.')
     if (Number(p.hidden) !== ARCHIVED) return err(res, 400, 'That post isn’t in your archive.')
-    await q.run('UPDATE posts SET hidden = 0, expiry_noticed = 0, active_until = ? WHERE id = ?', now() + POST_LIFESPAN_DAYS * DAY, p.id)
+    await q.run('UPDATE posts SET hidden = 0, expiry_noticed = 0, active_until = ? WHERE id = ?', now() + limitsFor(req.userRow).postDays * DAY, p.id)
     res.json({ ok: true, activeUntil: now() + POST_LIFESPAN_DAYS * DAY })
   })
 }

@@ -17,6 +17,7 @@ import { CoverPicker } from '../components/CoverPicker.jsx'
 import { BusinessLogo, ListingCard, LISTING_KIND, LISTING_STATUS, Verified, naira } from '../components/BusinessBits.jsx'
 import AdBusiness from './AdBusiness.jsx'
 import { countryName } from '../countries.js'
+import { usePaid, PaidNote } from '../components/Plans.jsx'
 
 const TABS = ['Posts', 'About', 'Reviews']
 
@@ -190,6 +191,8 @@ function BusinessPage({ id }) {
   }, [id])
   useEffect(() => { if (biz?.isOwner) api.businessPromotions(biz.id).then(setPromos).catch(() => {}) }, [biz?.id, biz?.isOwner])
 
+  const paid = usePaid('promotion', () => { api.getBusiness(id).then(setBiz).catch(() => {}); api.businessPromotions(id).then(setPromos).catch(() => {}) })
+
   if (missing) return <div className="page"><div className="card feed-empty"><strong>We couldn’t find that business.</strong><Link to="/businesses">Explore businesses</Link></div></div>
   if (!biz) return <div className="page"><p className="meta-dim" style={{ marginTop: 40 }}>Loading…</p></div>
 
@@ -225,7 +228,7 @@ function BusinessPage({ id }) {
                 <Icon name={biz.isFollowing ? 'check' : 'plus'} size={15} /> {biz.isFollowing ? 'Following' : 'Follow'}
               </button>
               {/* An admin can take a business down (Nuel, Dec 3). */}
-              {user?.admin && (
+              {user?.isAdmin && (
                 <button className="btn danger" onClick={async () => {
                   if (!window.confirm(`Take down ${biz.name}? Its page, listings and reviews are removed for everyone.`)) return
                   try { await api.deleteBusiness(biz.id); navigate('/businesses', { replace: true }) } catch (e) { window.alert(e.message) }
@@ -249,6 +252,7 @@ function BusinessPage({ id }) {
         </section>
 
         <div className="biz-content">
+          <PaidNote state={paid}>Payment received. Your promotion is live.</PaidNote>
           <div className="seg float-bar">
             {TABS.map((t) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t}</button>)}
           </div>

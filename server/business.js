@@ -15,6 +15,8 @@
 import { notBySample } from './samples.js'
 import crypto from 'crypto'
 import q, { publicUser, getUserById } from './db.js'
+import * as guard from './guard.js'
+import { PROMO_DAYS, limitsFor, priceOf, checkout, sells } from './pricing.js'
 import { requireAuth } from './auth.js'
 import { cleanCover } from './storage.js'
 
@@ -56,18 +58,8 @@ export const PROMOTION = {
     { id: 'nearby', label: 'Your city and nearby areas' },
     { id: 'nigeria', label: 'Everywhere on VOIDAJ' },
   ],
-  days: [3, 7, 14],
-  budgets: [5000, 15000, 30000],
+  days: PROMO_DAYS,
 }
-// A rough estimate of how many people a promotion reaches. It's shown as a
-// range, not a promise: ₦15,000 for 7 days in a big city and nearby ≈ 8,000–25,000.
-export function estimateReach({ budget, days, audience }) {
-  const spread = { city: 0.8, nearby: 1, nigeria: 1.6 }[audience] ?? 1
-  const round = (n) => Math.max(500, Math.round(n / 500) * 500)
-  const low = round((budget * 0.5 + days * 100) * spread)
-  return { low, high: round(low * 3.1) }
-}
-
 // The tables (businesses, business_listings, business_follows,
 // business_reviews, business_promotions) are in db.js's SCHEMA.
 
@@ -168,6 +160,18 @@ function cleanListing(b) {
 }
 
 // ── Routes ───────────────────────────────────────────────────────────
+async function startPromotion(db, m, via, paidNaira = 0) {
+  const id = uid('promo')
+  const l = await db.get('SELECT views, enquiries FROM business_listings WHERE id = ?', m.listingId)
+  // Paid twice, or still running: the new days follow the ones left.
+  const last = await db.get('SELECT MAX(ends_at) AS at FROM business_promotions WHERE listing_id = ? AND ends_at > ?', m.listingId, now())
+  const end = (Number(last?.at) || now()) + m.days * DAY
+  await db.run(`INSERT INTO business_promotions (id, business_id, listing_id, goal, audience, days, budget, views_at_start, enquiries_at_start, starts_at, ends_at, via)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, m.businessId, m.listingId, m.goal, m.audience, m.days, paidNaira, l?.views || 0, l?.enquiries || 0, now(), end, via)
+  return id
+}
+sells('promotion', { fulfil: (t, p, meta) => startPromotion(t, meta, 'paid', Math.round(Number(p.amount) / 100)) })
+
 export function businessRoutes(app) {
   // `adminToo` lets an admin do it as well: taking a business down (Nuel,
   // Dec 3: "I've tried so many times to take it down").
@@ -312,8 +316,21 @@ export function businessRoutes(app) {
     res.json({ ok: true })
   })
 
-  // Promote Post. Free during beta (no payments yet); the estimate is what
-  // the screen shows before you confirm.
+  // Promote a listing for a set number of days. No view estimates are shown
+  // (Nuel, Dec 23: "please don't give people estimated views just how long").
+  // Free until a founder sets a price for that many days (server/pricing.js);
+  // after that Business Pro still gets one free a month.
+  const freeLeft = async (userRow) => {
+    const allowed = limitsFor(userRow).freePromos
+    if (!allowed) return 0
+    const used = await q.get("SELECT COUNT(*)::int AS n FROM business_promotions p JOIN businesses b ON b.id = p.business_id WHERE b.owner_id = ? AND p.via = 'plan' AND p.starts_at > ?", userRow.id, now() - 30 * DAY)
+    return Math.max(0, allowed - used.n)
+  }
+  app.get('/api/promotions/offer', requireAuth, async (req, res) => {
+    const prices = {}
+    for (const d of PROMO_DAYS) prices[d] = await priceOf(`promo_${d}`)
+    res.json({ prices, freeLeft: await freeLeft(req.userRow) })
+  })
   app.post('/api/businesses/:id/promote', requireAuth, async (req, res) => {
     const row = await owned(req, res); if (!row) return
     const b = req.body || {}
@@ -321,16 +338,22 @@ export function businessRoutes(app) {
     if (!listing) return err(res, 400, 'Pick one of your listings to promote.')
     if (!PROMOTION.goals.some((g) => g.id === b.goal)) return err(res, 400, 'Pick a goal.')
     if (!PROMOTION.audiences.some((a) => a.id === b.audience)) return err(res, 400, 'Pick who should see it.')
-    const days = Number(b.days), budget = Number(b.budget)
+    const days = Number(b.days)
     if (!PROMOTION.days.includes(days)) return err(res, 400, 'Pick how long it runs.')
-    if (!PROMOTION.budgets.includes(budget)) return err(res, 400, 'Pick a budget.')
-    const reach = estimateReach({ budget, days, audience: b.audience })
     const live = await q.get('SELECT id FROM business_promotions WHERE listing_id = ? AND ends_at > ?', listing.id, now())
     if (live) return err(res, 409, 'That listing is already being promoted.')
-    const id = uid('promo')
-    await q.run(`INSERT INTO business_promotions (id, business_id, listing_id, goal, audience, days, budget, reach_low, reach_high, views_at_start, enquiries_at_start, starts_at, ends_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, row.id, listing.id, b.goal, b.audience, days, budget, reach.low, reach.high,
-    listing.views || 0, listing.enquiries || 0, now(), now() + days * DAY)
+    const price = await priceOf(`promo_${days}`)
+    const planned = price && days <= 7 && await freeLeft(req.userRow) > 0
+    const meta = { businessId: row.id, listingId: listing.id, goal: b.goal, audience: b.audience, days }
+    if (price && !planned) {
+      if (await guard.over(`buy:${req.userId}`, { max: 20, windowMs: 3600000 })) return err(res, 429, 'That’s a lot of attempts. Try again in a while.')
+      await guard.record(`buy:${req.userId}`)
+      try {
+        const c = await checkout(req, { kind: 'promotion', itemId: listing.id, amount: price, meta, back: `/business/${encodeURIComponent(row.id)}`, label: `Promoting “${listing.title}”, ${days} days`.slice(0, 160) })
+        return res.json(await c.start())
+      } catch (e) { return err(res, e.status || 500, e.message) }
+    }
+    const id = await startPromotion(q, meta, planned ? 'plan' : '')
     res.json({ promotion: await serializePromotion(await q.get('SELECT * FROM business_promotions WHERE id = ?', id)) })
   })
 
@@ -347,7 +370,7 @@ async function serializePromotion(p) {
   const l = await q.get('SELECT * FROM business_listings WHERE id = ?', p.listing_id)
   return {
     id: p.id, businessId: p.business_id, listingId: p.listing_id, goal: p.goal, audience: p.audience,
-    days: p.days, budget: p.budget, reach: { low: p.reach_low, high: p.reach_high },
+    days: p.days, paid: p.via === 'paid' ? p.budget : 0,
     startsAt: p.starts_at, endsAt: p.ends_at, live: p.ends_at > now(),
     listing: l ? serializeListing(l, new Set([l.id]), { inline: false }) : null,
     views: Math.max(0, (l?.views || 0) - (p.views_at_start || 0)),

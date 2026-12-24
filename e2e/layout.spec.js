@@ -96,19 +96,22 @@ async function settle(page) {
 
 const SIGNED_OUT = ['/home', '/auth', '/auth?mode=login', '/terms', '/privacy', '/about', '/explore', '/events', '/communities', '/jobs']
 const SIGNED_IN = ['/home', '/explore', '/communities', '/events', '/jobs', '/services', '/businesses', '/chats', '/notifications',
-  '/settings', '/profile/me', '/badges', '/saved', '/communities/new', '/business/new', '/add', '/id', '/activity']
+  '/settings', '/profile/me', '/badges', '/saved', '/communities/new', '/business/new', '/add', '/id', '/activity', '/tickets', '/adverts', '/settings/plan']
 const SHEETS = [
   { name: 'new post', open: async (page) => { await page.goto('/home'); await page.getByRole('button', { name: /What.s happening in/ }).click() } },
   { name: 'new post (Hub)', open: async (page) => { await page.goto('/add?pick=post') } },
-  { name: 'new event', open: async (page) => { await page.goto('/add?pick=event') } },
+  { name: 'new event', open: async (page) => { await page.goto('/events/new') } },
   { name: 'new event, filled in', open: async (page) => {
-    await page.goto('/add?pick=event')
+    await page.goto('/events/new')
     await page.getByLabel('Event title').fill('Cake dinner night')
     await page.getByLabel('Date', { exact: true }).fill('2035-12-30')
     await page.getByLabel('Time', { exact: true }).fill('18:00')
+    await page.getByLabel('End time', { exact: true }).fill('21:30')
+    await page.getByRole('radio', { name: 'Tickets' }).click()
+    await page.getByRole('button', { name: 'Another kind of ticket' }).click()
   } },
-  { name: 'new job', open: async (page) => { await page.goto('/jobs?post=1') } },
-  { name: 'offer a service', open: async (page) => { await page.goto('/services?new=1') } },
+  { name: 'new job', open: async (page) => { await page.goto('/jobs/new') } },
+  { name: 'offer a service', open: async (page) => { await page.goto('/services/new') } },
   { name: 'sign-up form', signedOut: true, open: async (page) => {
     await page.goto('/auth'); await page.getByRole('checkbox', { name: /or older/ }).check(); await page.getByRole('button', { name: 'Continue with email' }).click()
   } },

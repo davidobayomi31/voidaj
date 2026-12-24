@@ -6,7 +6,7 @@
 // an offer (Nuel, Oct 27).
 // ID verification is a simulated demo badge (no real KYC provider wired up).
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { ShareLinkButton } from '../components/ShareLinkButton.jsx'
 import { useApp } from '../state.jsx'
 import { JOB_CATEGORIES } from '../data/seed.js'
@@ -150,16 +150,15 @@ function VisitorSide() {
 }
 
 // Opened by the "Post a quick job" button beside Find work / Find people.
-function PostJobForm({ onCreated, onClose, startCategory, startKind }) {
+export function PostJobForm({ onCreated, onClose, startCategory }) {
   const { profile } = useApp()
   const payCfg = usePaymentsConfig()
   // Prices are in the poster's own currency unless they pick another.
   const blank = { kind: 'job', opportunity: 'paid', arrangement: 'local', exchange: '', title: '', category: JOB_CATEGORIES[0].id, area: '', budget: '', currency: currencyOf(profile.country), description: '', verifiedOnly: false, timing: 'Flexible', openToOffers: true, workersNeeded: 1 }
-  const [form, setForm] = useState({ ...blank, kind: startKind === 'service' ? 'service' : 'job', category: JOB_CATEGORIES.some((c) => c.id === startCategory) ? startCategory : JOB_CATEGORIES[0].id })
+  const [form, setForm] = useState({ ...blank, category: JOB_CATEGORIES.some((c) => c.id === startCategory) ? startCategory : JOB_CATEGORIES[0].id })
   const [busy, setBusy] = useState(false)
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }))
   const pick = (k, v) => setForm((f) => ({ ...f, [k]: v }))
-  const service = form.kind === 'service'
   const paid = form.opportunity === 'paid'
   const ready = form.title.trim() && (form.opportunity !== 'exchange' || form.exchange.trim())
 
@@ -170,19 +169,14 @@ function PostJobForm({ onCreated, onClose, startCategory, startKind }) {
     try {
       const job = await api.createJob(form)
       onCreated(job)
-      setForm(blank)
-      onClose()
+      return
     } catch (err) { alert(err.message) }
     setBusy(false)
   }
 
   return (
     <form className="card composer-full job-form" onSubmit={submit}>
-      <div className="fc-audience" role="radiogroup" aria-label="Job or service">
-        <button type="button" role="radio" aria-checked={!service} className={!service ? 'on' : ''} onClick={() => pick('kind', 'job')}><Icon name="briefcase" size={14} /> Post a job <em>I need help</em></button>
-        <button type="button" role="radio" aria-checked={service} className={service ? 'on' : ''} onClick={() => pick('kind', 'service')}><Icon name="hand-coins" size={14} /> Offer a service <em>I can help</em></button>
-      </div>
-      <input className="composer-title" value={form.title} onChange={set('title')} placeholder={service ? 'What do you offer? e.g. Home tutoring in maths' : 'What do you need done? e.g. Fix a leaking kitchen pipe'} autoFocus />
+      <input className="composer-title" value={form.title} onChange={set('title')} placeholder="What do you need done? e.g. Fix a leaking kitchen pipe" autoFocus />
       <div className="job-timing" role="radiogroup" aria-label="Kind of opportunity">
         {OPPORTUNITIES.map((o) => <button key={o.id} type="button" role="radio" aria-checked={form.opportunity === o.id} className={form.opportunity === o.id ? 'on' : ''} onClick={() => pick('opportunity', o.id)}><Icon name={o.icon} size={13} /> {o.label}</button>)}
       </div>
@@ -196,29 +190,25 @@ function PostJobForm({ onCreated, onClose, startCategory, startKind }) {
             <select value={form.currency} onChange={set('currency')} aria-label="Currency">
               {CURRENCIES.map((c) => <option key={c} value={c}>{currencySymbol(c) === c ? c : `${currencySymbol(c)} ${c}`}</option>)}
             </select>
-            <input className="job-input" value={form.budget} onChange={set('budget')} placeholder={service ? 'Price (e.g. from 10,000)' : 'Budget (e.g. 15,000) — or leave blank'} />
+            <input className="job-input" value={form.budget} onChange={set('budget')} placeholder="Budget (e.g. 15,000) — or leave blank" />
           </span>
         )}
       </div>
       {form.opportunity === 'exchange' && (
-        <input className="job-input" value={form.exchange} onChange={set('exchange')} maxLength={200} placeholder={service ? 'What would you like in return? e.g. Help with my website' : 'What can you offer in return? e.g. Photography for your event'} aria-label="In return" required />
+        <input className="job-input" value={form.exchange} onChange={set('exchange')} maxLength={200} placeholder="What can you offer in return? e.g. Photography for your event" aria-label="In return" required />
       )}
       <div className="job-timing" role="radiogroup" aria-label="Where is the work done?">
         {ARRANGEMENTS.map((a) => <button key={a.id} type="button" role="radio" aria-checked={form.arrangement === a.id} className={form.arrangement === a.id ? 'on' : ''} onClick={() => pick('arrangement', a.id)}><Icon name={a.icon} size={13} /> {a.label}</button>)}
       </div>
-      {!service && (
-        <div className="job-timing" role="radiogroup" aria-label="When do you need it?">
-          {TIMINGS.map((t) => <button key={t} type="button" role="radio" aria-checked={form.timing === t} className={form.timing === t ? 'on' : ''} onClick={() => pick('timing', t)}>{t}</button>)}
-        </div>
-      )}
-      {!service && (
-        <label className="job-checkbox job-workers">
-          <Icon name="users" size={13} /> People needed
-          <input type="number" min={1} max={20} value={form.workersNeeded} onChange={(e) => pick('workersNeeded', Math.min(20, Math.max(1, Number(e.target.value) || 1)))} aria-label="How many people the job needs" />
-          <span className="meta-dim">{form.workersNeeded > 1 ? `You can hire ${form.workersNeeded} people; each is agreed and paid separately.` : 'One person'}</span>
-        </label>
-      )}
-      <textarea className="composer-body" value={form.description} onChange={set('description')} placeholder={service ? 'Your experience, availability and anything people should know…' : 'Add details…'} rows={3} />
+      <div className="job-timing" role="radiogroup" aria-label="When do you need it?">
+        {TIMINGS.map((t) => <button key={t} type="button" role="radio" aria-checked={form.timing === t} className={form.timing === t ? 'on' : ''} onClick={() => pick('timing', t)}>{t}</button>)}
+      </div>
+      <label className="job-checkbox job-workers">
+        <Icon name="users" size={13} /> People needed
+        <input type="number" min={1} max={20} value={form.workersNeeded} onChange={(e) => pick('workersNeeded', Math.min(20, Math.max(1, Number(e.target.value) || 1)))} aria-label="How many people the job needs" />
+        <span className="meta-dim">{form.workersNeeded > 1 ? `You can hire ${form.workersNeeded} people; each is agreed and paid separately.` : 'One person'}</span>
+      </label>
+      <textarea className="composer-body" value={form.description} onChange={set('description')} placeholder="Add details…" rows={3} />
       {paid && (
         <label className="job-checkbox">
           <input type="checkbox" checked={form.openToOffers} onChange={set('openToOffers')} />
@@ -227,7 +217,7 @@ function PostJobForm({ onCreated, onClose, startCategory, startKind }) {
       )}
       {/* Hidden until verification is real — the server ignores it anyway,
           so offering it would promise a filter that doesn't filter. */}
-      {!service && VERIFICATION_IS_REAL && (
+      {VERIFICATION_IS_REAL && (
         <label className="job-checkbox">
           <input type="checkbox" checked={form.verifiedOnly} onChange={set('verifiedOnly')} />
           <span><Icon name="badge-check" size={13} /> Only show to ID-verified pros</span>
@@ -237,7 +227,7 @@ function PostJobForm({ onCreated, onClose, startCategory, startKind }) {
       {!paid && <p className="job-pay-note"><Icon name="info" size={13} /> This listing will clearly say it’s {oppInfo(form.opportunity).label.toLowerCase()}{form.opportunity === 'volunteer' || form.opportunity === 'free' ? ' — unpaid' : ''}.</p>}
       <div className="composer-foot">
         <button type="button" className="btn ghost small" onClick={onClose}>Cancel</button>
-        <button className="btn primary small" disabled={!ready || busy}>{busy ? 'Posting…' : service ? 'Post service' : 'Post job'}</button>
+        <button className="btn primary small" disabled={!ready || busy}>{busy ? 'Posting…' : 'Post job'}</button>
       </div>
     </form>
   )
@@ -480,7 +470,6 @@ export default function Jobs() {
   const [showVerify, setShowVerify] = useState(false)
   const [toast, setToast] = useState(null)
   const [stray, setStray] = useState(null)
-  // Add Hub sends people here with ?post=1 to open the form straight away
   // (with &category= when offering a job from someone's card); ?job=<id>
   // opens that job; ?view=people shows Find people.
   const [params, setParams] = useSearchParams()
@@ -489,7 +478,6 @@ export default function Jobs() {
   const setSearch = (v) => setParams((p) => { v ? p.set('q', v) : p.delete('q'); return p }, { replace: true })
   const view = ['people', 'mine'].includes(params.get('view')) ? params.get('view') : 'work'
   const setView = (v) => setParams((p) => { v !== 'work' ? p.set('view', v) : p.delete('view'); return p }, { replace: true })
-  const [posting, setPosting] = useState(params.get('post') === '1')
   const openId = params.get('job')
   const openJob = [...matched, ...jobs].find((j) => j.id === openId) || (stray?.id === openId ? stray : null)
   const closeJob = () => setParams((p) => { p.delete('job'); return p }, { replace: true })
@@ -567,6 +555,12 @@ export default function Jobs() {
   const matchShown = allMatches ? matched : matched.slice(0, MATCH_PREVIEW)
   const listTitle = term ? `Results for “${search.trim()}”` : `${FILTERS.find((f) => f.id === filter).id === 'all' ? '' : FILTERS.find((f) => f.id === filter).label + ' · '}${category ? catInfo(category).label : kind === 'service' ? 'All services' : kind === 'job' ? 'All open jobs' : 'All jobs & services'}`
 
+  // The old link to the form (it's a page of its own now).
+  if (params.get('post') === '1') {
+    if (params.get('kind') === 'service') return <Navigate to="/services/new" replace />
+    return <Navigate to={`/jobs/new${params.get('category') ? `?category=${encodeURIComponent(params.get('category'))}` : ''}`} replace />
+  }
+
   return (
     <div className="page jobs-page">
       <PageTip id="jobs" title="Quick Jobs">Find nearby work or post a job. Tap a job to see the details, ask a question or apply.</PageTip>
@@ -595,9 +589,7 @@ export default function Jobs() {
         )}
       </div>
       {user && (
-        <button className="btn primary jobs-post-btn" onClick={() => { setView('work'); setPosting(true) }} aria-expanded={posting}>
-          <Icon name="plus" size={15} /> Post a job or service
-        </button>
+        <Link className="btn primary jobs-post-btn" to="/jobs/new"><Icon name="plus" size={15} /> Post a job</Link>
       )}
       </div>
 
@@ -627,10 +619,6 @@ export default function Jobs() {
       ) : view === 'people' ? <JobPeople /> : (
       <div className="space-grid">
         <div className="space-main jobs-main">
-          {user && posting && (
-            <PostJobForm startCategory={params.get('category')} startKind={params.get('kind')} onClose={() => setPosting(false)} onCreated={(j) => setJobs((js) => [j, ...js])} />
-          )}
-
           <label className="search-pill jobs-search page-search">
             <Icon name="search" size={17} />
             <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search jobs — e.g. plumber, Yaba, tutoring" aria-label="Search jobs" />
@@ -715,8 +703,8 @@ export default function Jobs() {
                   <IconTile name="briefcase" tone="orange" size={48} />
                   <span className="meta-dim">{filter === 'saved' ? 'Tap the bookmark on a job to save it here.' : term ? 'Nothing matches that search.' : kind === 'service' ? 'No services here yet. Be the first to offer yours.' : 'No open jobs here yet. Be the first to post one.'}</span>
                   {filter !== 'saved' && !term && (kind === 'service'
-                    ? <Link to="/services?new=1" className="btn primary small">Offer a service</Link>
-                    : <button type="button" className="btn primary small" onClick={() => setPosting(true)}>Post a job</button>)}
+                    ? <Link to="/services/new" className="btn primary small">Offer a service</Link>
+                    : <Link className="btn primary small" to="/jobs/new">Post a job</Link>)}
                 </div>
               )}
               {rest.map((j) => <JobCard key={j.id} job={j} />)}

@@ -718,6 +718,7 @@ export default function Profile() {
         {isMe && (
           <div className="pf-quick">
             <Link to="/saved"><Icon name="bookmark" size={17} /> My Stash</Link>
+            <Link to="/tickets"><Icon name="ticket" size={17} /> My tickets</Link>
             <Link to="/badges"><Icon name="award" size={17} /> My Badges</Link>
             <Link to="/invite"><Icon name="user-plus" size={17} /> Invite &amp; unlock</Link>
             <Link to="/id"><Icon name="badge-check" size={17} /> VOIDAJ ID</Link>

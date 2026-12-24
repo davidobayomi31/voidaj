@@ -1260,6 +1260,111 @@ CREATE TABLE IF NOT EXISTS banned_emails (
   created_by TEXT,
   created_at BIGINT
 );
+-- ── Dec 24 ──
+-- The badge or level someone shows on their photo.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_badge TEXT DEFAULT '';
+-- Posts: where it's about, a category, and takes (replies) switched off.
+-- audience can also be 'followers' (server/post-access.js).
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS location TEXT DEFAULT '';
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS category TEXT;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS takes_off INTEGER DEFAULT 0;
+-- Communities: no chat rooms, only staff can post, and whether people who
+-- haven't joined an open community see its latest chat. Rooms used to say
+-- they were only for their members, so nothing said before this column
+-- existed is ever shown.
+ALTER TABLE communities ADD COLUMN IF NOT EXISTS chat_off INTEGER DEFAULT 0;
+ALTER TABLE communities ADD COLUMN IF NOT EXISTS staff_posts INTEGER DEFAULT 0;
+ALTER TABLE communities ADD COLUMN IF NOT EXISTS preview_off INTEGER DEFAULT 0;
+ALTER TABLE communities ADD COLUMN IF NOT EXISTS preview_from BIGINT;
+UPDATE communities SET preview_from = (EXTRACT(EPOCH FROM now()) * 1000)::bigint WHERE preview_from IS NULL;
+-- Events: when it ends, and tickets (server/tickets.js).
+ALTER TABLE events ADD COLUMN IF NOT EXISTS end_time TEXT DEFAULT '';
+ALTER TABLE events ADD COLUMN IF NOT EXISTS paid INTEGER DEFAULT 0;
+CREATE TABLE IF NOT EXISTS event_ticket_types (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  price BIGINT NOT NULL DEFAULT 0,
+  quantity INTEGER,
+  position INTEGER DEFAULT 0,
+  active INTEGER DEFAULT 1,
+  created_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS event_ticket_types_event ON event_ticket_types (event_id);
+CREATE TABLE IF NOT EXISTS event_tickets (
+  id TEXT PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  event_id TEXT NOT NULL,
+  type_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  purchase_id TEXT,
+  created_at BIGINT,
+  used_at BIGINT,
+  used_by TEXT
+);
+CREATE INDEX IF NOT EXISTS event_tickets_event ON event_tickets (event_id, user_id);
+CREATE INDEX IF NOT EXISTS event_tickets_user ON event_tickets (user_id);
+-- Chats (server/chat-extras.js).
+ALTER TABLE dm_messages ADD COLUMN IF NOT EXISTS reply_to TEXT;
+ALTER TABLE dm_messages ADD COLUMN IF NOT EXISTS edited_at BIGINT;
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS reply_to TEXT;
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS edited_at BIGINT;
+CREATE TABLE IF NOT EXISTS message_reactions (
+  kind TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  emoji TEXT NOT NULL,
+  created_at BIGINT,
+  PRIMARY KEY (kind, message_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS chat_prefs (
+  user_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  chat_id TEXT NOT NULL,
+  muted INTEGER DEFAULT 0,
+  archived_at BIGINT,
+  PRIMARY KEY (user_id, kind, chat_id)
+);
+-- Prices, plans and purchases (server/pricing.js). Amounts are in kobo;
+-- ticket_percent is in hundredths of a percent.
+CREATE TABLE IF NOT EXISTS prices (
+  id TEXT PRIMARY KEY,
+  amount BIGINT NOT NULL,
+  updated_by TEXT,
+  updated_at BIGINT
+);
+CREATE TABLE IF NOT EXISTS purchases (
+  id TEXT PRIMARY KEY,
+  reference TEXT NOT NULL UNIQUE,
+  user_id TEXT NOT NULL,
+  payee_id TEXT,
+  kind TEXT NOT NULL,
+  item_id TEXT DEFAULT '',
+  amount BIGINT NOT NULL,
+  fee BIGINT NOT NULL DEFAULT 0,
+  share BIGINT NOT NULL DEFAULT 0,
+  currency TEXT DEFAULT 'NGN',
+  status TEXT NOT NULL,
+  label TEXT DEFAULT '',
+  meta TEXT DEFAULT '{}',
+  created_at BIGINT,
+  paid_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS purchases_user ON purchases (user_id, created_at);
+CREATE INDEX IF NOT EXISTS purchases_item ON purchases (kind, item_id, status);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan TEXT DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_until BIGINT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_noticed INTEGER DEFAULT 0;
+-- Adverts: how long and where, chosen by the advertiser, and what it cost
+-- when they asked. reach: 'universal', 'country', 'region' or 'city'
+-- ('local' is the older name for a city advert).
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS days INTEGER;
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS country TEXT DEFAULT '';
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS region TEXT DEFAULT '';
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS price BIGINT;
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS paid_at BIGINT;
+ALTER TABLE business_promotions ADD COLUMN IF NOT EXISTS via TEXT DEFAULT '';
 `
 
 // ── Roles ────────────────────────────────────────────────────────────
@@ -1543,6 +1648,10 @@ export function publicUser(row) {
     // Badges given when a verification request is approved (dec18.js):
     // 'account', 'business', 'pro:<trade>'. Join date gives the years badge.
     verifiedKinds: json(row.verified_kinds), joinedAt: row.created_at ? Number(row.created_at) : null,
+    // The badge or level they chose to show on their photo (PUT /api/me/photo-badge).
+    photoBadge: json(row.photo_badge || 'null', null),
+    // A paid plan's Plus badge (server/pricing.js). Not a verification.
+    ...(row.plan && num(row.plan_until) > Date.now() ? { plus: row.plan } : {}),
     // Country follows the same "hidden" location setting as city.
     country: row.privacy === 'hidden' ? null : (row.country || 'NG'),
   }
@@ -1562,6 +1671,7 @@ export const DEFAULT_SETTINGS = {
   largeText: false,
   language: 'en',
   theme: 'dark', // 'system' | 'light' | 'dark' — dark by default, like the mockups
+  accent: 'mono', // colour theme: 'mono' | 'blue' | 'violet' | 'green' | 'orange' | 'rose'
 }
 export function readSettings(row) {
   const s = json(row?.settings, {})
@@ -1609,6 +1719,7 @@ export async function selfUser(row) {
     country: row.country || 'NG',
     features: featuresFor(row.country || 'NG'),
     emailConfirmed: !!row.email_confirmed_at || !!row.is_seed,
+    plan: row.plan && num(row.plan_until) > Date.now() ? row.plan : null, planUntil: row.plan_until ? num(row.plan_until) : null,
   }
 }
 
@@ -1666,13 +1777,14 @@ export async function serializePost(row, viewerId, { nested = false } = {}) {
     id: row.id, communityId: row.community_id, title: row.title, body: row.body,
     audience: row.audience || 'community', city: row.city || '',
     editedAt: row.edited_at ? Number(row.edited_at) : null,
+    location: row.location || '', category: row.category || null, takesOff: !!row.takes_off,
     community: community ? { id: community.id, name: community.name, accent: community.accent, cover: community.cover || '' } : null,
     media: json(row.media), pinned: !!row.pinned, hidden: !!row.hidden, author,
     score: row.base_score + score,
     myVote: mine,
     commentCount: countRow.n, createdAt: row.created_at, ago: timeAgo(row.created_at),
     sparks, loomCount: loomRow.n, views: Number(seenRow?.n || 0),
-    loomOf: original && !original.hidden ? await serializePost(original, viewerId, { nested: true }) : row.loom_of ? { missing: true } : null,
+    loomOf: original && !original.hidden && original.audience !== 'followers' ? await serializePost(original, viewerId, { nested: true }) : row.loom_of ? { missing: true } : null,
   }
 }
 
@@ -1750,6 +1862,7 @@ export async function serializeCommunity(row, viewerId) {
     createdBy: row.created_by ?? null,
     trending: !!row.trending,
     joined: !!membership, role: membership?.role ?? null,
+    chatOff: !!row.chat_off, staffPosts: !!row.staff_posts, chatPreview: !row.needs_approval && !row.preview_off && !row.chat_off,
     needsApproval: !!row.needs_approval, requested: !membership && !!requested,
     rating: { avg: Math.round(agg.avg * 10) / 10, count: agg.n, mine: mine?.stars ?? 0 },
     live: liveRow.n > 0,
@@ -1842,6 +1955,7 @@ export function serializeEvent(row) {
     audience: row.audience || 'community', city: row.city || '',
     category: row.category || null, format: row.format || 'in-person', capacity: row.capacity ?? null,
     country: row.country || 'NG', timezone: row.timezone || 'Africa/Lagos', inviteOnly: !!row.invite_only,
+    endTime: row.end_time || '', paid: !!row.paid,
     updatedAt: row.updated_at || null, createdAt: row.created_at == null ? null : Number(row.created_at),
     lat: row.lat ?? null, lon: row.lon ?? null,
     expiresAt: row.expires_at == null ? null : Number(row.expires_at), ended: row.expires_at != null && Number(row.expires_at) <= Date.now(),
@@ -1852,7 +1966,7 @@ export function serializeAd(row) {
   return {
     id: row.id, businessName: row.business_name, tagline: row.tagline,
     ctaLabel: row.cta_label, accent: row.accent, emoji: row.emoji,
-    city: row.city || 'Lagos', reach: row.reach || 'local',
+    city: row.city || 'Lagos', reach: row.reach || 'local', country: row.country || '', region: row.region || '', days: row.days || null,
     logo: row.logo || '', cover: row.cover || '', video: row.video || '', link: row.link || '', status: row.status || 'live',
     active: !!row.active, ownerId: row.owner_id, createdAt: row.created_at, endsAt: row.ends_at ? Number(row.ends_at) : null,
   }

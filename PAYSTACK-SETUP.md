@@ -1,5 +1,9 @@
 # Paystack: switching on real payments (Dec 18)
 
+> **Update, Dec 24:** payments are switched on in production. The steps below
+> are kept for reference. Apple Pay is turned on in the Paystack dashboard, not
+> in our code: checkouts show every payment method enabled there.
+
 ## Where things stand
 - **Code: done end to end** (`server/payments.js`, tests in
   `test/payments.test.js`, all passing): workers add a bank account (it

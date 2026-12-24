@@ -311,7 +311,7 @@ export function EngageBar({ post, stashItem, onLoomed }) {
       <footer className="eg-bar">
         <SparkButton post={post} onChange={(p) => setSparks(p.sparks)} />
         <Link to={`/post/${post.id}`} className="eg-act" aria-label="Take"><Icon name="chat" size={18} /> <span>Take</span></Link>
-        <button type="button" className="eg-act" onClick={() => setSheet('loom')} aria-label="Loom"><Icon name="shuffle" size={18} /> <span>Loom</span></button>
+        {post.audience !== 'followers' && <button type="button" className="eg-act" onClick={() => setSheet('loom')} aria-label="Loom"><Icon name="shuffle" size={18} /> <span>Loom</span></button>}
         <button type="button" className={`eg-act ${stashed ? 'on stash' : ''}`} onClick={() => setSheet('stash')} aria-label="Stash" aria-pressed={stashed}><Icon name="bookmark" size={18} /> <span>Stash</span></button>
       </footer>
       {/* Rendered at the page's root: a post card's entry animation would
