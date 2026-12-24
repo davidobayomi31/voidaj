@@ -54,8 +54,12 @@ export function overlapProblems({ words = true } = {}) {
   // Bars that float over the page as it scrolls are meant to cover it.
   const floats = (el) => {
     for (let p = el; p && p !== root; p = p.parentElement) {
-      const pos = getComputedStyle(p).position
-      if (pos === 'fixed' || (pos === 'sticky' && window.scrollY > 0)) return true
+      const cs = getComputedStyle(p)
+      if (cs.position === 'fixed' || (cs.position === 'sticky' && window.scrollY > 0)) return true
+      // A bar held at the bottom floats before any scrolling too, for as long
+      // as its own place in the page is further down ("Create Business").
+      if (cs.position === 'sticky' && cs.bottom !== 'auto' && p.parentElement
+        && p.parentElement.getBoundingClientRect().bottom - p.getBoundingClientRect().bottom > 4) return true
     }
     return false
   }
