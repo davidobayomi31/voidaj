@@ -151,8 +151,10 @@ describe('the two badges stay separate', () => {
     const boss = await signUp('Badge Boss')
     await q.run('UPDATE users SET is_admin = 1, email_confirmed_at = ? WHERE id = ?', Date.now(), boss.user.id)
     const why = 'I run a well known account and people copy my name.'
+    await q.run('UPDATE users SET id_verified = 1 WHERE id = ?', me.user.id) // asked for first
     const r = (await me.agent.post('/api/verification/requests').send({ type: 'account', why })).body.request
     expect(r?.id).toBeTruthy()
+    await q.run('UPDATE users SET id_verified = 0 WHERE id = ?', me.user.id)
     const done = await boss.agent.post(`/api/admin/verification/${r.id}`).send({ decision: 'approve' })
     expect(done.status).toBe(200)
     const p = await profile(me.user.id)

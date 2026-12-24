@@ -59,7 +59,7 @@ export default function BusinessNew() {
     if (!user) return
     if (!editing) { setForm({ ...blank, city: user.city || '' }); return }
     api.getBusiness(id).then((b) => {
-      if (!b.isOwner) { setError('Only the owner can edit this business.'); return }
+      if (!b.canManage) { setError('Only the owner and their team can edit this business.'); return }
       setForm(Object.fromEntries(Object.keys(blank).map((k) => [k, b[k] ?? ''])))
     }).catch((e) => setError(e.message))
   }, [user, id, editing])

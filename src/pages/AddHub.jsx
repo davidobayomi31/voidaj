@@ -11,6 +11,7 @@ import { Icon, IconTile } from '../components/Icons.jsx'
 import { FeedComposer } from '../components/Feed.jsx'
 import { FEATURES } from '../features.js'
 import PageTip from '../components/PageTip.jsx'
+import { Overlay } from '../components/Overlay.jsx'
 
 // Each tile's colour, used for its glow (Nuel, Nov 18: "give us something
 // cool here"). Post and Event are the big ones: they're made most often.
@@ -48,7 +49,7 @@ function Sheet({ title, icon, tone, onClose, children }) {
     return () => document.removeEventListener('keydown', esc)
   }, [onClose])
   return (
-    <div className="modal-backdrop sheet-backdrop" onClick={onClose}>
+    <Overlay className="sheet-backdrop" onClick={onClose}>
       <div className="sheet" role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head">
           <IconTile name={icon} tone={tone} size={36} />
@@ -57,7 +58,7 @@ function Sheet({ title, icon, tone, onClose, children }) {
         </div>
         {children}
       </div>
-    </div>
+    </Overlay>
   )
 }
 

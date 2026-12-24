@@ -36,7 +36,7 @@ export default function Promote() {
   if (!user) return <Navigate to="/auth" replace />
   if (error && !biz) return <div className="page"><div className="card feed-empty"><strong>{error}</strong><Link to="/businesses">Explore businesses</Link></div></div>
   if (!biz || !meta) return <div className="page"><p className="meta-dim" style={{ marginTop: 40 }}>Loading…</p></div>
-  if (!biz.isOwner) return <Navigate to={`/business/${id}`} replace />
+  if (!biz.canManage) return <Navigate to={`/business/${id}`} replace />
 
   const listing = biz.listings.find((l) => l.id === form.listingId)
   const price = offer?.prices[form.days] || 0

@@ -20,6 +20,7 @@ import { Icon } from './Icons.jsx'
 import '../camera.css'
 import { PHOTO_FILTERS, filterById, cssFilter, applyFilter } from '../photoFilters.js'
 import { useUnlocks, LockedNoteFor } from '../unlocks.jsx'
+import { Overlay } from './Overlay.jsx'
 
 export const MEDIA_MAX = 5
 const PHOTO_MAX_MB = 10
@@ -598,7 +599,7 @@ function VoiceRecorder({ onAdd, onClose }) {
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Overlay onClick={onClose}>
       <div className="card modal-card voice-card" role="dialog" aria-label="Voice message" onClick={(e) => e.stopPropagation()}>
         <div className="side-card-head"><Icon name="mic" size={16} /> Voice message</div>
         {error && <p className="meta-dim">{error}</p>}
@@ -624,7 +625,7 @@ function VoiceRecorder({ onAdd, onClose }) {
           ) : <button type="button" className="btn ghost small" onClick={onClose}>Cancel</button>}
         </div>
       </div>
-    </div>
+    </Overlay>
   )
 }
 
@@ -781,7 +782,7 @@ export function MediaView({ media, compact = false }) {
         </div>
       )}
       {zoom != null && images[zoom] && (
-        <div className="modal-backdrop media-zoom" onClick={() => setZoom(null)} role="dialog" aria-label="Photo">
+        <Overlay className="media-zoom" onClick={() => setZoom(null)} role="dialog" aria-label="Photo">
           <img src={images[zoom].src} alt="" />
           {images.length > 1 && (
             <>
@@ -789,7 +790,7 @@ export function MediaView({ media, compact = false }) {
               <button type="button" className="media-arrow next" disabled={zoom >= images.length - 1} onClick={(e) => { e.stopPropagation(); setZoom(zoom + 1) }} aria-label="Next photo"><Icon name="chevron-right" size={20} /></button>
             </>
           )}
-        </div>
+        </Overlay>
       )}
       {others.map((m, i) => (m.kind === 'video'
         // A cover picture shows until play, and nothing downloads before

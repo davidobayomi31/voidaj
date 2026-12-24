@@ -115,5 +115,7 @@ test('a post can have a place, and its takes switched off', async ({ page }) => 
   const post = page.locator('article, .feed-post').filter({ hasText: body }).first()
   await expect(post).toContainText('Balogun Market, Lagos')
   await expect(post).toContainText('Followers')
-  await expect(post.getByRole('button', { name: 'Loom' })).toHaveCount(0)
+  // Followers-only posts can't be loomed, and the button says why.
+  await post.getByRole('button', { name: /^Loom/ }).click()
+  await expect(page.getByText('This post is for followers only, so it can’t be loomed')).toBeVisible()
 })

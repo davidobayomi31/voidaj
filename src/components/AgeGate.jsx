@@ -9,6 +9,7 @@ import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
 import { MIN_AGE, savedBirthDate, savedRef, clearSignUpCarryOver } from '../age.js'
+import { Overlay } from './Overlay.jsx'
 
 export default function AgeGate() {
   const { user, setUser, logout } = useApp()
@@ -35,7 +36,7 @@ export default function AgeGate() {
 
   if (!needs) return null
   return (
-    <div className="modal-backdrop age-gate" role="dialog" aria-modal="true" aria-labelledby="age-gate-title">
+    <Overlay className="age-gate" role="dialog" aria-modal="true" aria-labelledby="age-gate-title">
       <form className="card modal-card age-gate-card" onSubmit={(e) => { e.preventDefault(); if (over16) send({ over16: true }) }}>
         <Icon name="shield" size={28} />
         <h2 id="age-gate-title">Before anything else</h2>
@@ -48,6 +49,6 @@ export default function AgeGate() {
         <button className="btn primary" disabled={busy || !over16}>{busy ? 'One moment…' : 'Continue'}</button>
         <button type="button" className="link-btn" onClick={logout}>Sign out</button>
       </form>
-    </div>
+    </Overlay>
   )
 }

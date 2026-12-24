@@ -67,7 +67,10 @@ export default function Auth() {
   const ageOk = form.over16 === true
   const locked = mode === 'register' && !ageOk
   // A failed Google / Apple sign-in comes back as ?error=…
-  const [error, setError] = useState(params.get('error') || '')
+  const [error, setErrorText] = useState(params.get('error') || '')
+  // Which problem it was, for the button that gets them past it.
+  const [errorCode, setErrorCode] = useState('')
+  const setError = (text) => { setErrorText(text); setErrorCode('') }
   const [busy, setBusy] = useState(false)
   // Two steps in the same card, so the page stays short (David, Nov 19):
   // 'choose' has the date of birth, Google, Apple and "Continue with email";
@@ -90,6 +93,7 @@ export default function Auth() {
     setError(''); setBusy(true)
     try {
       const user = mode === 'register'
+        || step === 'code' // finishing a sign-up from the sign-in screen
         ? await register({ ...form, ref: savedRef(), ...(step === 'code' ? { code } : {}) })
         : await login({ email: form.email, password: form.password })
       if (user?.needsCode) {
@@ -102,6 +106,13 @@ export default function Auth() {
       navigate(user.onboarded ? '/home' : '/welcome')
     } catch (err) {
       setError(err.message)
+      setErrorCode(err.code || '')
+      // They closed the page before typing their sign-up code. Send a new one
+      // and go straight to that step instead of leaving them at "sign in".
+      if (err.code === 'unfinished_signup') {
+        if (form.password.length < 6) setError('You haven’t finished creating this account. Type a password of at least 6 characters to finish it.')
+        else { setCode(''); setCodeNote(''); setStep('code'); await resendCode() }
+      }
     }
     setBusy(false)
   }
@@ -130,6 +141,7 @@ export default function Auth() {
     } catch (err) { setError(err.message) }
     setBusy(false)
   }
+  const openForgot = () => { setError(''); setResetSent(false); setMode('login'); setStep('forgot') }
   const doReset = async (e) => {
     e.preventDefault()
     setError(''); setBusy(true)
@@ -185,10 +197,10 @@ export default function Auth() {
             <h2 className="auth-sub">Reset your password</h2>
             {!resetSent ? (
               <>
-                <p className="auth-note">Enter the email you use for VOIDAJ and we’ll send you a code.</p>
+                <p className="auth-note">Enter your email or username and we’ll send a code to your email.</p>
                 <label className="field">
-                  <span><Icon name="mail" size={14} /> Email</span>
-                  <input type="email" value={form.email} onChange={set('email')} placeholder="you@example.com" autoComplete="email" autoFocus required />
+                  <span><Icon name="mail" size={14} /> Email or username</span>
+                  <input type="text" inputMode="email" autoCapitalize="none" spellCheck={false} value={form.email} onChange={set('email')} placeholder="you@example.com or @username" autoComplete="username" autoFocus required />
                 </label>
                 {error && <div className="auth-error"><Icon name="shield" size={14} /> {error}</div>}
                 <button className="btn primary large full" disabled={busy || !form.email}>{busy ? 'One moment…' : 'Send me a code'}<Icon name="arrow" size={16} /></button>
@@ -213,7 +225,7 @@ export default function Auth() {
         ) : step === 'code' ? (
           <form onSubmit={submit} className="auth-form">
             <button type="button" className="auth-back link-btn" onClick={() => { setError(''); setStep('email') }}>
-              <Icon name="back" size={14} /> Change email
+              <Icon name="back" size={14} /> {mode === 'register' ? 'Change email' : 'Back to sign in'}
             </button>
             <p className="auth-note"><Icon name="mail" size={14} /> <span>We sent a 6-digit code to <b>{form.email}</b>. Your account is made when you enter it.</span></p>
             <label className="field">
@@ -233,6 +245,9 @@ export default function Auth() {
               onClick={() => { setError(''); setStep('email') }}>
               <Icon name="mail" size={17} /> Continue with email
             </button>
+            {/* Nuel, Dec 23: "it doesn't show on the sign in page if someone
+                forgot their password". It was only on the next screen. */}
+            {mode === 'login' && <button type="button" className="link-btn auth-forgot auth-forgot-first" onClick={openForgot}>Forgot password?</button>}
             {error && <div className="auth-error"><Icon name="shield" size={14} /> {error}</div>}
           </>
         ) : (
@@ -268,10 +283,12 @@ export default function Auth() {
               <input type="password" value={form.password} onChange={set('password')} placeholder="At least 6 characters" autoComplete={mode === 'register' ? 'new-password' : 'current-password'} />
             </label>
             {mode === 'login' && (
-              <button type="button" className="link-btn auth-forgot" onClick={() => { setError(''); setResetSent(false); setStep('forgot') }}>Forgot password?</button>
+              <button type="button" className="link-btn auth-forgot" onClick={openForgot}>Forgot password?</button>
             )}
 
             {error && <div className="auth-error"><Icon name="shield" size={14} /> {error}</div>}
+            {errorCode === 'have_account' && <button type="button" className="btn ghost full" onClick={() => { setMode('login'); setError('') }}>Sign in with this email</button>}
+            {errorCode === 'use_social' && <button type="button" className="btn ghost full" onClick={() => { setError(''); setStep('choose') }}>Show the Google and Apple buttons</button>}
 
             <button className="btn primary large full" disabled={busy || locked}>
               {busy ? 'One moment…' : mode === 'register' ? 'I Agree and Create Account' : 'Sign in'}

@@ -4,6 +4,7 @@ import crypto from 'crypto'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { app, request, signUp } from './helpers.js'
 import q from '../server/db.js'
+import { forgetPlans } from '../server/plans.js'
 import { feeFor } from '../server/payments.js'
 
 const SECRET = 'sk_test_voidaj_fake'
@@ -198,5 +199,118 @@ describe('promoted listings', () => {
     await q.run("UPDATE users SET plan = 'business', plan_until = ? WHERE id = ?", Date.now() + 86400000, owner.user.id)
     expect((await promote(two)).body.promotion.live).toBe(true)
     expect((await owner.agent.get('/api/promotions/offer')).body.freeLeft).toBe(0)
+  })
+})
+
+// Nuel's subscription arrangement, Dec 24 (server/plans.js).
+describe('subscriptions', () => {
+  const DAY = 86400000
+  const me = async (p) => (await p.agent.get('/api/me/plan')).body
+  const onPlan = (p, plan, days) => q.run('UPDATE users SET plan = ?, plan_until = ? WHERE id = ?', plan, Date.now() + days * DAY, p.user.id)
+  const plans = (who, body) => who.agent.put('/api/admin/plans').send(body)
+  afterAll(async () => { await q.run('DELETE FROM plan_settings'); forgetPlans() })
+
+  it('everyone starts on Basic and sees what they have and have used', async () => {
+    const d = await me(await signUp())
+    expect(d).toMatchObject({ name: 'Basic', plan: null, limitsOn: false, next: [], slots: [], purchases: [] })
+    expect(d.allowances).toMatchObject({ communities: 2, badges: 0, insights: false })
+    expect(d.usage).toMatchObject({ communities: 0, jobs: 0 })
+  })
+
+  it('moving up starts now and keeps the time left for afterwards; moving down waits', async () => {
+    const p = await signUp()
+    await setPrice('plan_pro_month', 2000); await setPrice('plan_business_month', 5000)
+    await onPlan(p, 'pro', 20)
+    await p.agent.post('/api/plans/checkout').send({ plan: 'business', period: 'month' })
+    await pay(p)
+    const up = await me(p)
+    expect(up).toMatchObject({ plan: 'business', period: 'month' })
+    expect(Math.round((up.planUntil - Date.now()) / DAY)).toBe(30)
+    expect(Math.round((up.next[0].until - up.next[0].from) / DAY)).toBe(20)
+    await p.agent.post('/api/plans/checkout').send({ plan: 'pro', period: 'month' })
+    await pay(p)
+    const down = await me(p)
+    expect(down.plan).toBe('business')
+    expect(down.planUntil).toBe(up.planUntil)
+    expect(Math.round((down.next[0].until - down.next[0].from) / DAY)).toBe(50)
+    await q.run('UPDATE users SET plan_until = ? WHERE id = ?', Date.now() - 1000, p.user.id)
+    expect(await me(p)).toMatchObject({ plan: 'pro', next: [] })
+  })
+
+  it('cancelling keeps the time paid for, and can be undone', async () => {
+    const p = await signUp()
+    expect((await p.agent.post('/api/plans/cancel').send({ cancelled: true })).status).toBe(400)
+    await onPlan(p, 'pro', 9)
+    await p.agent.post('/api/plans/cancel').send({ cancelled: true })
+    expect(await me(p)).toMatchObject({ plan: 'pro', cancelled: true })
+    await p.agent.post('/api/plans/cancel').send({ cancelled: false })
+    expect(await me(p)).toMatchObject({ plan: 'pro', cancelled: false })
+  })
+
+  it('founders change what plans give and add plans; nobody else can', async () => {
+    const [member, staff, boss] = [await signUp(), await admin(false), await admin(true)]
+    for (const p of [member, staff]) expect((await plans(p, { limitsOn: true })).status).toBe(403)
+    expect((await plans(boss, { plans: [{ id: 'pro', gives: { communities: 'lots' } }] })).status).toBe(400)
+    expect((await plans(boss, { plans: [{ id: 'pro', gives: { communities: '' } }] })).status).toBe(400)
+    expect((await plans(boss, { plans: [{ id: 'pro', gives: { communities: '7' } }] })).body.plans.find((p) => p.id === 'pro').gives).toMatchObject({ communities: 7, photos: 10 })
+    const added = (await plans(boss, { add: 'Creator' })).body
+    expect(added.plans.find((p) => p.id === 'creator')).toMatchObject({ onSale: false })
+    expect(added.items.some((i) => i.id === 'plan_creator_month')).toBe(true)
+    await plans(boss, { plans: [{ id: 'creator', onSale: true, gives: { events: 40 } }] })
+    await setPrice('plan_creator_month', 3000)
+    expect((await request(app).get('/api/prices')).body.compare.find((p) => p.id === 'creator')).toMatchObject({ month: 300000 })
+    await onPlan(member, 'creator', 5)
+    expect((await me(member)).allowances.events).toBe(40)
+  })
+
+  it('limits stop new things only, extra room lifts them, and nothing made is lost', async () => {
+    const [p, boss] = [await signUp(), await admin(true)]
+    await q.run('UPDATE users SET email_confirmed_at = ? WHERE id = ?', Date.now(), p.user.id)
+    await setPrice('slot_jobs_month', 500)
+    const job = (title) => p.agent.post('/api/jobs').send({ title, category: 'Moving' })
+    const slot = () => p.agent.post('/api/slots/checkout').send({ entitlement: 'jobs', period: 'month', quantity: 2 })
+    for (const t of ['One', 'Two', 'Three', 'Four']) expect((await job(t)).status).toBe(200)
+    expect((await slot()).status).toBe(503) // nothing to add to while limits are off
+    await plans(boss, { limitsOn: true })
+    const no = await job('Five')
+    expect(no.status).toBe(403)
+    expect(no.body).toMatchObject({ code: 'plan_limit', entitlement: 'jobs' })
+    expect((await me(p)).usage.jobs).toBe(4)
+    expect((await slot()).body.total).toBe(100000)
+    await pay(p); await pay(p) // confirming twice adds it once
+    expect(await me(p)).toMatchObject({ allowances: { jobs: 5 }, extra: { jobs: 2 } })
+    expect((await job('Five')).status).toBe(200)
+    expect((await job('Six')).status).toBe(403)
+    await q.run('UPDATE extra_slots SET until = 1 WHERE user_id = ?', p.user.id)
+    expect((await me(p)).usage.jobs).toBe(5)
+    await plans(boss, { limitsOn: false })
+    expect((await job('Six')).status).toBe(200)
+  })
+
+  it('insights and business performance come with the plans that include them', async () => {
+    const p = await signUp()
+    expect((await p.agent.get('/api/me/insights')).status).toBe(403)
+    await onPlan(p, 'pro', 5)
+    expect((await p.agent.get('/api/me/insights')).body).toMatchObject({ posts: { now: 0, before: 0 }, topPosts: [] })
+    const biz = (await p.agent.post('/api/businesses').send({ name: 'Numbers', category: 'other', categoryOther: 'Shop' })).body.business
+    expect((await p.agent.get(`/api/businesses/${biz.id}/performance`)).status).toBe(403)
+    await onPlan(p, 'business', 5)
+    expect((await p.agent.get(`/api/businesses/${biz.id}/performance`)).body).toMatchObject({ views: 0, listings: [] })
+  })
+
+  it('a business team can post listings but not delete the page, and only while the plan lasts', async () => {
+    const [owner, mate, other] = [await signUp(), await signUp(), await signUp()]
+    const biz = (await owner.agent.post('/api/businesses').send({ name: 'Team', category: 'other', categoryOther: 'Shop' })).body.business
+    const add = (who, u) => who.agent.post(`/api/businesses/${biz.id}/team`).send({ userId: u.user.id })
+    const list = (who) => who.agent.post(`/api/businesses/${biz.id}/listings`).send({ kind: 'product', title: 'Lamp', price: 1000 })
+    expect((await add(owner, mate)).status).toBe(403)
+    await onPlan(owner, 'business', 5)
+    expect((await add(owner, mate)).body.people).toHaveLength(1)
+    expect((await add(mate, other)).status).toBe(403)
+    expect((await list(mate)).status).toBe(200)
+    expect((await list(other)).status).toBe(403)
+    expect((await mate.agent.delete(`/api/businesses/${biz.id}`)).status).toBe(403)
+    await onPlan(owner, 'pro', 5)
+    expect((await list(mate)).status).toBe(403)
   })
 })

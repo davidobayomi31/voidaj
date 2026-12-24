@@ -16,14 +16,16 @@ import { notBySample } from './samples.js'
 import crypto from 'crypto'
 import q, { publicUser, getUserById } from './db.js'
 import * as guard from './guard.js'
-import { PROMO_DAYS, limitsFor, priceOf, checkout, sells } from './pricing.js'
+import { PROMO_DAYS, priceOf, checkout, sells } from './pricing.js'
+import { entitlementsFor, can, needsRoom } from './plans.js'
 import { requireAuth } from './auth.js'
+import { notice } from './dec18.js'
 import { cleanCover } from './storage.js'
 
 const uid = (p) => `${p}-${crypto.randomUUID().slice(0, 8)}`
 const now = () => Date.now()
 const DAY = 24 * 3600 * 1000
-const err = (res, code, msg) => res.status(code).json({ error: msg })
+const err = (res, code, msg, extra = {}) => res.status(code).json({ error: msg, ...extra })
 const clip = (v, n) => String(v ?? '').trim().slice(0, n)
 
 // The category chips on Explore Businesses, and what each one's listings
@@ -96,7 +98,7 @@ async function serializeBusiness(row, viewerId, { full = false } = {}) {
     id: row.id, name: row.name, category: cat.id, categoryLabel: (cat.id === 'other' && row.category_other) || cat.label, categoryOther: row.category_other || '', listingKinds: cat.listings,
     description: row.description || '', city: row.city || '', country: row.country || 'NG', area: row.area || '',
     logo: full ? row.logo || '' : listImage(row.logo), cover: full ? row.cover || '' : listImage(row.cover),
-    verified: !!row.verified, ownerId: row.owner_id, isOwner: viewerId === row.owner_id,
+    verified: !!row.verified, ownerId: row.owner_id, isOwner: viewerId === row.owner_id, canManage: viewerId === row.owner_id || await onTeam(row, viewerId),
     followers: followers?.n || 0, isFollowing: !!following,
     rating: { count: rating?.n || 0, avg: rating?.avg ? Math.round(rating.avg * 10) / 10 : null },
     listingsCount: listings.length, promoted: promoted.size > 0, createdAt: row.created_at,
@@ -109,7 +111,7 @@ async function serializeBusiness(row, viewerId, { full = false } = {}) {
       listings: listings.map((l) => serializeListing(l, promoted)),
       owner: publicUser(await getUserById(row.owner_id)),
     })
-    if (out.isOwner) out.stats = { views: row.views || 0, enquiries: row.enquiries || 0, followers: out.followers }
+    if (out.canManage) out.stats = { views: row.views || 0, enquiries: row.enquiries || 0, followers: out.followers }
   }
   return out
 }
@@ -172,13 +174,22 @@ async function startPromotion(db, m, via, paidNaira = 0) {
 }
 sells('promotion', { fulfil: (t, p, meta) => startPromotion(t, meta, 'paid', Math.round(Number(p.amount) / 100)) })
 
+// Someone the owner put on this business's team. It only counts while the
+// owner's plan includes a team; the people stay listed if it ends.
+async function onTeam(row, userId) {
+  if (!userId || !(await q.get('SELECT 1 FROM business_team WHERE business_id = ? AND user_id = ?', row.id, userId))) return false
+  return (await entitlementsFor(await getUserById(row.owner_id))).team > 0
+}
+
 export function businessRoutes(app) {
   // `adminToo` lets an admin do it as well: taking a business down (Nuel,
   // Dec 3: "I've tried so many times to take it down").
-  const owned = async (req, res, { adminToo = false } = {}) => {
+  // `teamToo` lets the people on its team do it: listings, details and
+  // promotions, never deleting it or choosing the team.
+  const owned = async (req, res, { adminToo = false, teamToo = false } = {}) => {
     const row = await q.get('SELECT * FROM businesses WHERE id = ?', req.params.id)
     if (!row) { err(res, 404, 'Business not found.'); return null }
-    if (row.owner_id !== req.userId && !(adminToo && req.userRow?.is_admin)) { err(res, 403, 'Only the business owner can do that.'); return null }
+    if (row.owner_id !== req.userId && !(adminToo && req.userRow?.is_admin) && !(teamToo && await onTeam(row, req.userId))) { err(res, 403, 'Only the business owner can do that.'); return null }
     return row
   }
 
@@ -222,11 +233,9 @@ export function businessRoutes(app) {
     })
   })
 
-  app.post('/api/businesses', requireAuth, async (req, res) => {
+  app.post('/api/businesses', requireAuth, needsRoom('businesses'), async (req, res) => {
     let b
     try { b = cleanBusiness(req.body || {}) } catch (e) { return err(res, 400, e.message) }
-    const count = await q.get('SELECT COUNT(*) AS n FROM businesses WHERE owner_id = ?', req.userId)
-    if ((count?.n || 0) >= 5) return err(res, 400, 'You can run up to five businesses on one account.')
     const id = uid('biz')
     await q.run(`INSERT INTO businesses (id, owner_id, name, category, category_other, description, city, country, area, logo, cover, phone, website, hours, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, req.userId, b.name, b.category, b.category_other || '', b.description || '',
@@ -244,7 +253,7 @@ export function businessRoutes(app) {
   })
 
   app.patch('/api/businesses/:id', requireAuth, async (req, res) => {
-    const row = await owned(req, res); if (!row) return
+    const row = await owned(req, res, { teamToo: true }); if (!row) return
     let b
     try { b = cleanBusiness(req.body || {}, { partial: true }) } catch (e) { return err(res, 400, e.message) }
     const keys = Object.keys(b)
@@ -254,6 +263,7 @@ export function businessRoutes(app) {
 
   app.delete('/api/businesses/:id', requireAuth, async (req, res) => {
     const row = await owned(req, res, { adminToo: true }); if (!row) return
+    await q.run('DELETE FROM business_team WHERE business_id = ?', row.id)
     for (const t of ['business_listings', 'business_follows', 'business_reviews', 'business_promotions']) await q.run(`DELETE FROM ${t} WHERE business_id = ?`, row.id)
     await q.run('DELETE FROM businesses WHERE id = ?', row.id)
     res.json({ ok: true })
@@ -271,7 +281,7 @@ export function businessRoutes(app) {
 
   // Listings: properties, services, products and offers.
   app.post('/api/businesses/:id/listings', requireAuth, async (req, res) => {
-    const row = await owned(req, res); if (!row) return
+    const row = await owned(req, res, { teamToo: true }); if (!row) return
     let l
     try { l = cleanListing(req.body || {}) } catch (e) { return err(res, 400, e.message) }
     const id = uid('lst')
@@ -281,7 +291,7 @@ export function businessRoutes(app) {
   })
 
   app.delete('/api/businesses/:id/listings/:listingId', requireAuth, async (req, res) => {
-    const row = await owned(req, res); if (!row) return
+    const row = await owned(req, res, { teamToo: true }); if (!row) return
     await q.run('DELETE FROM business_promotions WHERE listing_id = ? AND business_id = ?', req.params.listingId, row.id)
     const r = await q.run('DELETE FROM business_listings WHERE id = ? AND business_id = ?', req.params.listingId, row.id)
     if (!r.changes) return err(res, 404, 'Listing not found.')
@@ -319,9 +329,9 @@ export function businessRoutes(app) {
   // Promote a listing for a set number of days. No view estimates are shown
   // (Nuel, Dec 23: "please don't give people estimated views just how long").
   // Free until a founder sets a price for that many days (server/pricing.js);
-  // after that Business Pro still gets one free a month.
+  // after that Business still gets one free a month.
   const freeLeft = async (userRow) => {
-    const allowed = limitsFor(userRow).freePromos
+    const allowed = (await entitlementsFor(userRow)).freePromos
     if (!allowed) return 0
     const used = await q.get("SELECT COUNT(*)::int AS n FROM business_promotions p JOIN businesses b ON b.id = p.business_id WHERE b.owner_id = ? AND p.via = 'plan' AND p.starts_at > ?", userRow.id, now() - 30 * DAY)
     return Math.max(0, allowed - used.n)
@@ -332,7 +342,7 @@ export function businessRoutes(app) {
     res.json({ prices, freeLeft: await freeLeft(req.userRow) })
   })
   app.post('/api/businesses/:id/promote', requireAuth, async (req, res) => {
-    const row = await owned(req, res); if (!row) return
+    const row = await owned(req, res, { teamToo: true }); if (!row) return
     const b = req.body || {}
     const listing = await q.get('SELECT * FROM business_listings WHERE id = ? AND business_id = ?', b.listingId, row.id)
     if (!listing) return err(res, 400, 'Pick one of your listings to promote.')
@@ -357,8 +367,54 @@ export function businessRoutes(app) {
     res.json({ promotion: await serializePromotion(await q.get('SELECT * FROM business_promotions WHERE id = ?', id)) })
   })
 
-  app.get('/api/businesses/:id/promotions', requireAuth, async (req, res) => {
+  // ── Team and performance, with the plans that include them (plans.js) ──
+  const teamOf = async (row) => ({
+    most: (await entitlementsFor(await getUserById(row.owner_id))).team,
+    people: (await q.all('SELECT u.* FROM business_team t JOIN users u ON u.id = t.user_id WHERE t.business_id = ? AND u.deleted_at IS NULL ORDER BY t.created_at', row.id)).map(publicUser),
+  })
+  app.get('/api/businesses/:id/team', requireAuth, async (req, res) => {
     const row = await owned(req, res); if (!row) return
+    res.json(await teamOf(row))
+  })
+  app.post('/api/businesses/:id/team', requireAuth, async (req, res) => {
+    const row = await owned(req, res); if (!row) return
+    const { most, people } = await teamOf(row)
+    if (!most) return err(res, 403, 'A team is part of the Business plan. See Settings → Subscription & Plans.', { code: 'plan_limit' })
+    const person = await getUserById(String(req.body?.userId || ''))
+    if (!person || person.deleted_at || person.suspended_at || person.id === req.userId || await guard.eitherBlocked(req.userId, person.id)) return err(res, 400, 'Pick someone else on VOIDAJ.')
+    if (people.some((p) => p.id === person.id)) return res.json({ most, people })
+    if (people.length >= most) return err(res, 403, `Your plan has room for ${most} on this team.`, { code: 'plan_limit' })
+    await q.run('INSERT INTO business_team (business_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', row.id, person.id, now())
+    await notice(person.id, { title: `You’re on the team for ${row.name}`, body: 'You can add and remove its listings, edit its page and promote it.', link: `/business/${row.id}`, email: false })
+    res.json(await teamOf(row))
+  })
+  // The owner takes someone off, or they take themselves off.
+  app.delete('/api/businesses/:id/team/:userId', requireAuth, async (req, res) => {
+    const row = await q.get('SELECT * FROM businesses WHERE id = ?', req.params.id)
+    if (!row) return err(res, 404, 'Business not found.')
+    if (row.owner_id !== req.userId && req.params.userId !== req.userId) return err(res, 403, 'Only the business owner can do that.')
+    await q.run('DELETE FROM business_team WHERE business_id = ? AND user_id = ?', row.id, req.params.userId)
+    res.json(row.owner_id === req.userId ? await teamOf(row) : { ok: true })
+  })
+  app.get('/api/businesses/:id/performance', requireAuth, async (req, res) => {
+    const row = await owned(req, res, { teamToo: true }); if (!row) return
+    if (!(await can(await getUserById(row.owner_id), 'businessInsights'))) return err(res, 403, 'Business performance is part of the Business plan. See Settings → Subscription & Plans.', { code: 'plan_limit' })
+    const month = now() - 30 * DAY
+    const n = async (sql, ...a) => (await q.get(sql, ...a)).n
+    const listings = await q.all('SELECT id, title, views, enquiries FROM business_listings WHERE business_id = ? ORDER BY enquiries DESC, views DESC LIMIT 50', row.id)
+    const promos = await q.all('SELECT * FROM business_promotions WHERE business_id = ? ORDER BY starts_at DESC LIMIT 20', row.id)
+    res.json({
+      views: row.views || 0, enquiries: row.enquiries || 0,
+      followers: await n('SELECT COUNT(*)::int AS n FROM business_follows WHERE business_id = ?', row.id),
+      newFollowers: await n('SELECT COUNT(*)::int AS n FROM business_follows WHERE business_id = ? AND created_at > ?', row.id, month),
+      newReviews: await n('SELECT COUNT(*)::int AS n FROM business_reviews WHERE business_id = ? AND created_at > ?', row.id, month),
+      listings: listings.map((l) => ({ id: l.id, title: l.title, views: l.views || 0, enquiries: l.enquiries || 0 })),
+      promotions: await Promise.all(promos.map(serializePromotion)),
+    })
+  })
+
+  app.get('/api/businesses/:id/promotions', requireAuth, async (req, res) => {
+    const row = await owned(req, res, { teamToo: true }); if (!row) return
     const rows = await q.all('SELECT * FROM business_promotions WHERE business_id = ? ORDER BY starts_at DESC', row.id)
     res.json({ promotions: await Promise.all(rows.map(serializePromotion)) })
   })

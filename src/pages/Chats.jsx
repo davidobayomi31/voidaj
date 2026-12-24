@@ -27,6 +27,7 @@ import { GroupPeople } from '../components/GroupPeople.jsx'
 import { NameBadges } from '../components/Badges.jsx'
 import { findCommunity } from '../communities.js'
 import { toast } from '../components/Toast.jsx'
+import { Overlay } from '../components/Overlay.jsx'
 
 // ── Helpers ────────────────────────────────────────────────────────────
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
@@ -331,7 +332,7 @@ function NewMessage({ profile, onPick, onClose }) {
     </button>
   )
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Overlay onClick={onClose}>
       <div className="dm-modal" role="dialog" aria-label="New message" onClick={(e) => e.stopPropagation()}>
         <div className="dm-modal-head">
           <span />
@@ -351,7 +352,7 @@ function NewMessage({ profile, onPick, onClose }) {
           {others.map(row)}
         </div>
       </div>
-    </div>
+    </Overlay>
   )
 }
 

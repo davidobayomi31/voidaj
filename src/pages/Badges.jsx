@@ -12,6 +12,7 @@ import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon } from '../components/Icons.jsx'
 import { Avatar } from '../components/bits.jsx'
+import { Overlay } from '../components/Overlay.jsx'
 
 export const BADGE_STYLES = ['violet', 'blue', 'teal', 'gold', 'red', 'green', 'orange', 'silver']
 const ICON = { origin: 'globe', 'early-explorer': 'compass', verified: 'badge-check', 'first-post': 'edit', 'top-contributor': 'star', thinker: 'chat', supporter: 'heart', connector: 'community', 'community-builder': 'users', 'event-host': 'calendar', weaver: 'shuffle', 'trusted-hand': 'wrench', 'well-known': 'award', recruiter: 'user-plus', ambassador: 'megaphone' }
@@ -118,7 +119,7 @@ function BadgeSheet({ badge, mine, onClose, onChange }) {
   const toggle = async () => { setBusy(true); try { onChange(await api.setBadgeHidden(badge.id, !badge.hidden)) } finally { setBusy(false); onClose() } }
   const remove = async () => { setBusy(true); try { onChange(await api.deleteBadge(badge.id)) } finally { setBusy(false); onClose() } }
   return (
-    <div className="modal-backdrop sheet-backdrop" onClick={onClose}>
+    <Overlay className="sheet-backdrop" onClick={onClose}>
       <div className="sheet bd-detail" role="dialog" aria-label={badge.name} onClick={(e) => e.stopPropagation()}>
         <button className="icon-btn subtle bd-close" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
         <BadgeArt badge={badge} size={112} locked={!badge.earned && !badge.custom} />
@@ -132,7 +133,7 @@ function BadgeSheet({ badge, mine, onClose, onChange }) {
           </div>
         )}
       </div>
-    </div>
+    </Overlay>
   )
 }
 
@@ -171,6 +172,8 @@ export default function Badges() {
       </div></div>
     )
   }
+  // Making badges comes with the paid plans (server/plans.js).
+  const room = j ? j.canMakeBadge : null
   const mine = j ? [...j.badges, ...j.custom] : []
   const create = async (e) => {
     e.preventDefault(); setBusy(true); setError('')
@@ -243,7 +246,10 @@ export default function Badges() {
           {(mode === 'gift' || mode === 'buy') && (
             <div className="bd-soon"><Icon name="clock" size={18} /><span><b>Coming soon</b><em>{mode === 'gift' ? 'Send a badge to someone (they accept it before it shows).' : 'Exclusive badges you can buy.'} This opens when payments go live.</em></span></div>
           )}
-          {mode === 'create' && (
+          {mode === 'create' && room === false && (
+            <div className="bd-soon"><Icon name="lock" size={18} /><span><b>{j.custom.length ? 'You’ve made the badges your plan allows' : 'Make your own badge with a paid plan'}</b><em>{j.custom.length ? 'Yours stay. Delete one to make another. ' : 'Pro and Business each let you design one badge for your profile. '}<Link to="/settings/plan">See plans</Link></em></span></div>
+          )}
+          {mode === 'create' && room && (
             <form onSubmit={create} className="bd-form">
               <BadgeArt badge={{ custom: true, style, image }} size={110} />
               <div className="bd-field"><span>Picture (optional)</span>

@@ -40,6 +40,7 @@ import { GENDER_OPTIONS, isGenderCode, genderLabel } from '../gender.js'
 import { NameBadges, BlueCheck } from '../components/Badges.jsx'
 import { hasBlueCheck, BLUE_CHECK_NOTE } from '../verification.js'
 import { ForwardButton } from '../components/ForwardButton.jsx'
+import { Overlay } from '../components/Overlay.jsx'
 
 const PRIVACY_LEVELS = [
   { id: 'exact', label: 'Exact area' },
@@ -238,7 +239,7 @@ function PeopleSheet({ user, list, onList, onClose }) {
   const term = q.trim().toLowerCase()
   const shown = (people || []).filter((p) => !term || `${p.name} ${p.handle} ${p.title}`.toLowerCase().includes(term))
   return (
-    <div className="modal-backdrop sheet-backdrop" onClick={onClose}>
+    <Overlay className="sheet-backdrop" onClick={onClose}>
       <div className="sheet people-sheet" role="dialog" aria-label={`${user.name}’s ${list}`} onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head">
           <strong>{user.name}</strong>
@@ -270,7 +271,7 @@ function PeopleSheet({ user, list, onList, onClose }) {
           })}
         </ul>
       </div>
-    </div>
+    </Overlay>
   )
 }
 
@@ -278,7 +279,7 @@ function PeopleSheet({ user, list, onList, onClose }) {
 function EditSheet({ onClose }) {
   const { profile, saveProfile } = useApp()
   const [f, setF] = useState({
-    name: profile.name, title: profile.title || '', bio: profile.bio || '', area: profile.area || '', city: profile.city || '',
+    name: profile.name, title: profile.title || '', worksAt: profile.worksAt || '', bio: profile.bio || '', area: profile.area || '', city: profile.city || '',
     interests: (profile.interests || []).join(', '), skills: (profile.skills || []).join(', '), goals: (profile.goals || []).join(', '),
     photo: profile.photo || '', cover: profile.cover || '',
     gender: profile.gender || '', genderPublic: !!profile.genderPublic,
@@ -297,7 +298,7 @@ function EditSheet({ onClose }) {
     setBusy(false)
   }
   return (
-    <div className="modal-backdrop sheet-backdrop" onClick={onClose}>
+    <Overlay className="sheet-backdrop" onClick={onClose}>
       <form className="sheet edit-sheet" onSubmit={save} onClick={(e) => e.stopPropagation()} aria-label="Edit profile">
         <div className="sheet-head">
           <IconTile name="edit" tone="grad" size={36} />
@@ -310,6 +311,7 @@ function EditSheet({ onClose }) {
         </div>
         <label className="field"><span>Name</span><input value={f.name} onChange={set('name')} maxLength={60} /></label>
         <label className="field"><span>Headline</span><input value={f.title} onChange={set('title')} placeholder="e.g. Plumber in Yaba · Photographer" maxLength={80} /></label>
+        <label className="field"><span>Works at <em>optional</em></span><input value={f.worksAt} onChange={set('worksAt')} placeholder="Company, school or your own business" maxLength={80} /></label>
         <label className="field"><span>Bio</span><textarea value={f.bio} onChange={set('bio')} rows={3} maxLength={300} placeholder="A line or two about you" /></label>
         <div className="field-row">
           <label className="field"><span>Area</span><input value={f.area} onChange={set('area')} placeholder="e.g. Yaba" /></label>
@@ -337,7 +339,7 @@ function EditSheet({ onClose }) {
           <button className="btn primary" disabled={busy || uploading}>{busy ? 'Saving…' : uploading ? 'Uploading photo…' : 'Save'}</button>
         </div>
       </form>
-    </div>
+    </Overlay>
   )
 }
 
@@ -370,11 +372,11 @@ function FactsCard({ user, isMe }) {
   const [editing, setEditing] = useState(false)
   const [f, setF] = useState({})
   const [busy, setBusy] = useState(false)
-  const start = () => { setF({ title: user.title || '', interests: (user.interests || []).join(', '), skills: (user.skills || []).join(', '), goals: (user.goals || []).join(', ') }); setEditing(true) }
+  const start = () => { setF({ title: user.title || '', worksAt: user.worksAt || '', interests: (user.interests || []).join(', '), skills: (user.skills || []).join(', '), goals: (user.goals || []).join(', ') }); setEditing(true) }
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
   const save = async (e) => {
     e.preventDefault(); setBusy(true)
-    try { await saveProfile({ title: f.title, interests: listOfWords(f.interests), skills: listOfWords(f.skills), goals: listOfWords(f.goals) }); setEditing(false) } catch { /* keep the form open */ }
+    try { await saveProfile({ title: f.title, worksAt: f.worksAt, interests: listOfWords(f.interests), skills: listOfWords(f.skills), goals: listOfWords(f.goals) }); setEditing(false) } catch { /* keep the form open */ }
     setBusy(false)
   }
   if (editing) {
@@ -382,6 +384,7 @@ function FactsCard({ user, isMe }) {
       <form className="card pf-facts editing" onSubmit={save}>
         <div className="pf-facts-head"><strong>Work & interests</strong></div>
         <label className="field"><span><Icon name="briefcase" size={14} /> Work</span><input value={f.title} onChange={set('title')} placeholder="What you do" /></label>
+        <label className="field"><span><Icon name="store" size={14} /> Works at</span><input value={f.worksAt} onChange={set('worksAt')} placeholder="Company, school or your own business" maxLength={80} /></label>
         <label className="field"><span><Icon name="heart" size={14} /> Interests</span><input value={f.interests} onChange={set('interests')} placeholder="music, art" /></label>
         <label className="field"><span><Icon name="zap" size={14} /> Skills</span><input value={f.skills} onChange={set('skills')} placeholder="photography" /></label>
         <label className="field"><span><Icon name="sparkle" size={14} /> Goals</span><input value={f.goals} onChange={set('goals')} placeholder="Meet people, find opportunities" /></label>
@@ -399,6 +402,7 @@ function FactsCard({ user, isMe }) {
         {isMe && <button className="btn ghost small" onClick={start}><Icon name="edit" size={13} /> Edit</button>}
       </div>
       <div><Icon name="briefcase" size={16} /><div><strong>Work</strong><span>{user.title || 'Not set yet'}</span></div></div>
+      {(user.worksAt || isMe) && <div><Icon name="store" size={16} /><div><strong>Works at</strong><span>{user.worksAt || 'Not set yet'}</span></div></div>}
       {user.jobSkills?.length > 0 && (
         <div><Icon name="wrench" size={16} /><div><strong>Does quick jobs</strong><span>{user.jobSkills.map((s) => OCCUPATIONS[s]?.role ?? s).join(', ')}</span></div></div>
       )}
@@ -638,6 +642,7 @@ export default function Profile() {
           {(picked?.headline || user.title) && <p className="pf-headline">{picked ? picked.headline || user.title : user.title}</p>}
           {user.bio && !picked && <p className="pf2-bio">{user.bio}</p>}
           <div className="pf-meta">
+            {user.worksAt && !picked && <span><Icon name="briefcase" size={13} /> Works at {user.worksAt}</span>}
             <span><Icon name="map-pin" size={13} /> {locationFor(user, isMe)}{user.country && (isMe ? user.privacy !== 'hidden' : true) && ` ${flagOf(placeCountry(user))}`}</span>
             {genderLabel(user.gender) && <span><Icon name="user" size={13} /> {genderLabel(user.gender)}</span>}
             {joined(user.joinedAt) && <span><Icon name="calendar" size={13} /> Joined {joined(user.joinedAt)}</span>}

@@ -6,6 +6,8 @@
 // function no persistent disk, so the data had to move somewhere that
 // outlives a single request. Every read below is therefore async.
 import pg from 'pg'
+import { activePlan } from './plan-time.js'
+import { entitlementsFor } from './plans.js'
 import { attachDatabasePool } from '@vercel/functions'
 import crypto from 'crypto'
 import { featuresFor } from './countries.js'
@@ -782,6 +784,8 @@ CREATE INDEX IF NOT EXISTS users_referred_by ON users (referred_by);
 -- that Resident unlocks.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS unlock_tier INTEGER DEFAULT 0;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_title TEXT DEFAULT '';
+-- "Works at" on the profile (Nuel, Dec 24).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS works_at TEXT DEFAULT '';
 -- Which referral unlocks are actually locked (David, Dec 23: "we're just
 -- new", so they start open). One row per unlock; no row means open to
 -- everyone. Admins switch them in Dashboard Settings -> Referral unlocks.
@@ -1356,6 +1360,39 @@ CREATE INDEX IF NOT EXISTS purchases_item ON purchases (kind, item_id, status);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS plan TEXT DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_until BIGINT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_noticed INTEGER DEFAULT 0;
+-- Subscriptions (server/plans.js): time waiting after the current plan, and
+-- whether they've said they won't renew.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_queue TEXT DEFAULT '[]';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_cancelled INTEGER DEFAULT 0;
+-- What a founder changed about a plan, or a plan they added. The row
+-- '_limits' is the switch for enforcing limits (on_sale = 1 means on).
+CREATE TABLE IF NOT EXISTS plan_settings (
+  id TEXT PRIMARY KEY,
+  name TEXT DEFAULT '',
+  blurb TEXT DEFAULT '',
+  rank INTEGER DEFAULT 5,
+  on_sale INTEGER DEFAULT 0,
+  gives TEXT DEFAULT '{}',
+  updated_by TEXT,
+  updated_at BIGINT
+);
+-- Extra room bought on its own, for a month or a year.
+CREATE TABLE IF NOT EXISTS extra_slots (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  entitlement TEXT NOT NULL,
+  amount INTEGER NOT NULL DEFAULT 1,
+  until BIGINT NOT NULL,
+  created_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS extra_slots_user ON extra_slots (user_id, until);
+-- People who help run a business page.
+CREATE TABLE IF NOT EXISTS business_team (
+  business_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  created_at BIGINT,
+  PRIMARY KEY (business_id, user_id)
+);
 -- Adverts: how long and where, chosen by the advertiser, and what it cost
 -- when they asked. reach: 'universal', 'country', 'region' or 'city'
 -- ('local' is the older name for a city advert).
@@ -1617,6 +1654,7 @@ export async function journey(row) {
     progress: Math.min(100, Math.round(((points - level.at) / (next.at - level.at)) * 100)),
     levels: LEVELS, stats,
     badges: earned,
+    canMakeBadge: custom.length < (await entitlementsFor(row)).badges,
     custom: custom.map((c) => ({ id: c.id, name: c.name, style: c.style, image: c.image || '', hidden: !!c.hidden, custom: true, how: 'Made by you' })),
     catalog: BADGES.map(({ test, ...b }) => ({ ...b, earned: earned.some((e) => e.id === b.id) })),
   }
@@ -1635,7 +1673,7 @@ export function publicUser(row) {
     // Referral unlocks (server/unlocks.js): the custom title Resident
     // unlocks (only settable once unlocked), and a gold ring round the
     // photo for Community Pillars.
-    customTitle: row.custom_title || '',
+    customTitle: row.custom_title || '', worksAt: row.works_at || '',
     ...((row.unlock_tier ?? 0) >= 4 ? { ring: 'gold' } : {}),
     ...visibleLocation(row), color: row.color, bio: row.bio,
     interests: json(row.interests), goals: json(row.goals), skills: json(row.skills),
@@ -1651,7 +1689,7 @@ export function publicUser(row) {
     // The badge or level they chose to show on their photo (PUT /api/me/photo-badge).
     photoBadge: json(row.photo_badge || 'null', null),
     // A paid plan's Plus badge (server/pricing.js). Not a verification.
-    ...(row.plan && num(row.plan_until) > Date.now() ? { plus: row.plan } : {}),
+    ...(activePlan(row).plan ? { plus: activePlan(row).plan } : {}),
     // Country follows the same "hidden" location setting as city.
     country: row.privacy === 'hidden' ? null : (row.country || 'NG'),
   }
@@ -1686,9 +1724,9 @@ export async function selfUser(row) {
   if (!row) return null
   const [communities, connections, following, followers] = await Promise.all([
     q.all('SELECT community_id AS id, role FROM memberships WHERE user_id = ?', row.id),
-    q.all('SELECT other_id FROM connections WHERE user_id = ?', row.id),
+    q.all('SELECT c.other_id FROM connections c JOIN users u ON u.id = c.other_id WHERE c.user_id = ? AND u.deleted_at IS NULL', row.id),
     q.all('SELECT followee_id FROM follows WHERE follower_id = ?', row.id),
-    q.get('SELECT COUNT(*)::int AS n FROM follows WHERE followee_id = ?', row.id),
+    q.get('SELECT COUNT(*)::int AS n FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ? AND u.deleted_at IS NULL', row.id),
   ])
   return {
     ...publicUser(row),
@@ -1719,7 +1757,7 @@ export async function selfUser(row) {
     country: row.country || 'NG',
     features: featuresFor(row.country || 'NG'),
     emailConfirmed: !!row.email_confirmed_at || !!row.is_seed,
-    plan: row.plan && num(row.plan_until) > Date.now() ? row.plan : null, planUntil: row.plan_until ? num(row.plan_until) : null,
+    plan: activePlan(row).plan, planUntil: activePlan(row).until,
   }
 }
 

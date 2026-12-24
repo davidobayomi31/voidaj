@@ -8,6 +8,7 @@ import { Icon } from './Icons.jsx'
 import { Avatar } from './bits.jsx'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
+import { Overlay } from './Overlay.jsx'
 
 export function ForwardButton({ path, title, label = 'Send in chat', className = 'btn ghost small' }) {
   const { user } = useApp()
@@ -49,7 +50,7 @@ function ForwardSheet({ path, title, onClose }) {
     </button>
   )
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Overlay onClick={onClose}>
       <div className="card modal-card fwd-sheet" role="dialog" aria-label="Send in chat" onClick={(e) => e.stopPropagation()}>
         <div className="side-card-head"><Icon name="send" size={16} /> Send in chat <button type="button" className="icon-btn subtle" style={{ marginLeft: 'auto' }} onClick={onClose} aria-label="Close"><Icon name="x" size={16} /></button></div>
         {title && <p className="fwd-what"><b>{title}</b></p>}
@@ -75,6 +76,6 @@ function ForwardSheet({ path, title, onClose }) {
           {people && !people.length && !groups.length && <p className="meta-dim">No chats yet. Start one from someone’s profile, then you can send things to them here.</p>}
         </div>
       </div>
-    </div>
+    </Overlay>
   )
 }
