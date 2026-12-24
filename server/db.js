@@ -6,6 +6,7 @@
 // function no persistent disk, so the data had to move somewhere that
 // outlives a single request. Every read below is therefore async.
 import pg from 'pg'
+import { attachDatabasePool } from '@vercel/functions'
 import crypto from 'crypto'
 import { featuresFor } from './countries.js'
 import { SUPABASE_ROOT_CA } from './supabase-ca.js'
@@ -48,9 +49,15 @@ export const pool = new pg.Pool({
   ssl: sslOptions(),
   // Serverless functions come and go; don't hold a large idle pool open.
   max: Number(process.env.PG_POOL_MAX || 5),
-  idleTimeoutMillis: 10_000,
+  idleTimeoutMillis: 5_000,
   connectionTimeoutMillis: 15_000,
 })
+// Vercel pauses a copy of the server between requests, and a paused copy
+// never gets to close its idle connections. Several updates in a row left
+// enough of them open to fill the pooler (200), and live requests failed
+// (Dec 24). This keeps a copy awake just long enough to let go of them. It
+// does nothing outside Vercel.
+attachDatabasePool(pool)
 
 // The queries below are written with SQLite-style "?" placeholders because
 // that is how they were first written and they read better; Postgres wants
@@ -67,14 +74,16 @@ const toPg = (sql) => {
 // "max client connections reached" made profiles fail on Explore), wait a
 // moment and try again rather than failing the request straight away.
 const FULL = (e) => /EMAXCONN|too many (clients|connections)|remaining connection slots/i.test(e?.message || '') || e?.code === '53300'
-async function query(sql, args) {
-  for (let attempt = 0; ; attempt++) {
-    try { return await pool.query(toPg(sql), args) } catch (e) {
-      if (!FULL(e) || attempt >= 3) throw e
-      await new Promise((r) => setTimeout(r, 150 * 2 ** attempt + Math.random() * 100))
+const TRIES = 6 // about 5 seconds in all
+export async function whenFree(work) {
+  for (let attempt = 1; ; attempt++) {
+    try { return await work() } catch (e) {
+      if (!FULL(e) || attempt >= TRIES) throw e
+      await new Promise((r) => setTimeout(r, 150 * 2 ** (attempt - 1) + Math.random() * 100))
     }
   }
 }
+const query = (sql, args) => whenFree(() => pool.query(toPg(sql), args))
 export const q = {
   get: async (sql, ...args) => (await query(sql, args)).rows[0],
   all: async (sql, ...args) => (await query(sql, args)).rows,
@@ -1286,7 +1295,7 @@ export function init() {
 }
 
 async function applySchema() {
-  const client = await pool.connect()
+  const client = await whenFree(() => pool.connect())
   const current = async () =>
     (await client.query('SELECT version FROM schema_meta WHERE id = 1')).rows[0]?.version
   try {
@@ -1316,7 +1325,7 @@ async function applySchema() {
 // Run several writes as one unit on a single connection, so a failure
 // half-way leaves nothing behind (used by the seeder).
 export async function transaction(fn) {
-  const client = await pool.connect()
+  const client = await whenFree(() => pool.connect())
   const runner = {
     get: async (sql, ...a) => (await client.query(toPg(sql), a)).rows[0],
     all: async (sql, ...a) => (await client.query(toPg(sql), a)).rows,
