@@ -779,15 +779,6 @@ a.pf2-idcard:hover { box-shadow: var(--glow-strong); }
 .job-sheet { max-height: 88dvh; overflow-y: auto; }
 
 /* ══ Chat ════════════════════════════════════════════════════════════ */
-.dm-chips { display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 0 16px 10px; }
-/* Computers: the chips wrap onto a second line instead of running under
-   the open chat (Nuel, Oct 29: "something wrong here?"). Phones keep one
-   swipeable row that fades at the edge so it's clear there's more. */
-@media (min-width: 681px) { .dm-chips { flex-wrap: wrap; overflow: visible; row-gap: 8px; } }
-@media (max-width: 680px) { .dm-chips { -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); padding-right: 32px; } }
-.dm-chips button { flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-weight: 700; font-size: 12.5px; cursor: pointer; }
-.dm-chips button.on { background: var(--grad-btn); color: #fff; border-color: transparent; box-shadow: 0 6px 14px -8px rgba(99, 102, 241, 0.9); }
-.dm-chips .dm-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #EF4444; color: #fff; font-size: 10.5px; display: inline-grid; place-items: center; }
 .dm-origin-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; margin: 1px 0; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--brand-soft); color: var(--brand-strong); align-self: flex-start; }
 .dm-origin-chip.tone-orange { background: #FFEDD5; color: #C2410C; } .dm-origin-chip.tone-pink { background: #FCE7F3; color: #BE185D; }
 .dm-origin-chip.tone-violet { background: var(--purple-soft); color: var(--violet); } .dm-origin-chip.tone-teal { background: var(--teal-soft); color: var(--teal-strong); }

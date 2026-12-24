@@ -3,6 +3,24 @@
    country and phone fields, blocking, reviews, the place filter, event
    organisers' tools, and the job flow. The layout is left as it is. */
 
+/* Chat: one button for which chats to show (Chats.jsx, InboxPicker). */
+.dm-picker { padding: 4px 24px 12px; }
+.dm-picker-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.dm-picker button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 14.5px; cursor: pointer; }
+.dm-picker-btn { padding: 0 14px; border-radius: 999px; }
+.dm-picker-btn > .icon:last-child { transition: transform 160ms; }
+.dm-picker-btn[aria-expanded="true"] > .icon:last-child { transform: rotate(180deg); }
+.dm-picker .dm-picker-req { padding: 0 14px; border-radius: 999px; background: none; font-weight: 600; font-size: 13.5px; }
+.dm-picker-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.dm-picker-list button { width: 100%; min-width: 0; padding: 0 14px; border-radius: 14px; text-align: left; }
+.dm-picker .dm-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #DC2626; color: #fff; font-size: 11.5px; font-weight: 700; display: inline-grid; place-items: center; }
+.dm-picker-list button:first-child { grid-column: 1 / -1; }
+.dm-picker-list button > span:not(.dm-count) { flex: 1; min-width: 0; }
+.dm-picker-list button.on { background: var(--gl-btn); color: var(--gl-btn-text); border-color: var(--gl-btn); font-weight: 600; }
+.dm-picker button:focus-visible { outline: 2px solid var(--gl-btn); outline-offset: 2px; }
+@media (hover: hover) { .dm-picker-list button:not(.on):hover, .dm-picker-req:hover { border-color: var(--text-dim); } }
+@media (prefers-reduced-motion: reduce) { .dm-picker-btn > .icon:last-child { transition: none; } }
+
 /* Confirm your email: a slim bar at the top of the page. */
 .email-confirm.card {
   width: calc(100% - 48px); max-width: calc(var(--maxw) - 48px); margin: 12px auto 0;
