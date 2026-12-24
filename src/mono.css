@@ -233,7 +233,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
    text and icons take the opposite colour. */
 .chip-row button.on, .fc-audience button.on, .seg button.on, :root[data-mode="dark"] .seg button.on,
 .feed-tabs button.on, .pf2-tabs button.on, .explore2 .filter-row button.on, .job-timing button.on,
-.dm-chips button.on, .vis-tabs button.on, .ads-rail .ad-card .ad-cta,
+.vis-tabs button.on, .ads-rail .ad-card .ad-cta,
 .assistant-fab, .story-plus, .mobile-nav-plus, :root[data-mode="dark"] .mobile-nav-plus, .mc-cta, .dm-send-round,
 .dm-row.mine .dm-bubble, :root[data-mode="dark"] .dm-row.mine .dm-bubble {
   background: var(--ink); color: var(--on-brand); border-color: transparent; box-shadow: none;

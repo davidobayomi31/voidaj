@@ -297,6 +297,54 @@ function VanishPicker({ value, onChange }) {
   )
 }
 
+// Which chats the inbox shows. It was a row of seven pills that ran off the
+// side; now one button says where you are and opens to show them all (David,
+// Dec 24). Waiting requests keep a button of their own so they aren't missed.
+const INBOXES = [
+  ['all', 'All chats', 'message-circle'], ['direct', 'Direct', 'user'], ['groups', 'Groups', 'users'], ['jobs', 'Jobs', 'briefcase'],
+  ['events', 'Events', 'calendar'], ['communities', 'Communities', 'community'], ['requests', 'Requests', 'mail'],
+]
+function InboxPicker({ value, unread, requests, onPick }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef(null)
+  const button = useRef(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (e) => { if (!box.current?.contains(e.target)) setOpen(false) }
+    const esc = (e) => { if (e.key === 'Escape') { setOpen(false); button.current?.focus() } }
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc) }
+  }, [open])
+  const pick = (id) => { onPick(id); setOpen(false); button.current?.focus() }
+  const count = { all: unread, requests }
+  const [, label, icon] = INBOXES.find(([id]) => id === value) ?? INBOXES[0]
+  return (
+    <div className="dm-picker" ref={box}>
+      <div className="dm-picker-row">
+        <button ref={button} type="button" className="dm-picker-btn" aria-expanded={open} aria-controls="dm-picker-list" onClick={() => setOpen((o) => !o)}>
+          <Icon name={icon} size={17} /> <b>{label}</b>
+          {count[value] > 0 && <span className="dm-count">{count[value]}</span>}
+          <Icon name="chevron-down" size={16} />
+        </button>
+        {requests > 0 && value !== 'requests' && !open && (
+          <button type="button" className="dm-picker-req" onClick={() => pick('requests')}>{requests} {requests === 1 ? 'request' : 'requests'}</button>
+        )}
+      </div>
+      {open && (
+        <div className="dm-picker-list" id="dm-picker-list" role="group" aria-label="Show">
+          {INBOXES.map(([id, name, ic]) => (
+            <button key={id} type="button" aria-pressed={id === value} className={id === value ? 'on' : ''} onClick={() => pick(id)}>
+              <Icon name={ic} size={17} /> <span>{name}</span>
+              {count[id] > 0 && <span className="dm-count">{count[id]}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function Chats() {
   const { user, profile, loading } = useApp()
   const [params, setParams] = useSearchParams()
@@ -459,7 +507,7 @@ export default function Chats() {
               <Icon name="edit" size={22} />
             </button>
           </header>
-          <div className="dm-tip"><PageTip id="chats" title="Your messages">Chats are private between you and the other person. The Groups tab has group chats, including event circles.</PageTip></div>
+          <div className="dm-tip"><PageTip id="chats" title="Your messages">Chats are private between you and the other person. Tap “All chats” to see just groups, jobs, events or requests.</PageTip></div>
 
           <label className="dm-search">
             <Icon name="search" size={16} />
@@ -469,20 +517,8 @@ export default function Chats() {
           {/* Nuel, Nov 28: "status update should be somewhere here also". */}
           <div className="dm-stories"><StoriesRow /></div>
 
-          <div className="dm-chips" role="tablist" aria-label="Show">
-            {[
-              ['all', 'All', unreadTotal], ['direct', 'Direct'], ['groups', 'Groups'], ['jobs', 'Jobs'],
-              ['events', 'Events'], ['communities', 'Communities'], ['requests', 'Requests', requests],
-            ].map(([id, label, n]) => {
-              const on = id === 'groups' ? tab === 'groups' : tab === 'direct' && filter === id
-              return (
-                <button key={id} role="tab" aria-selected={on} className={on ? 'on' : ''}
-                  onClick={() => { if (id === 'groups') switchTab('groups'); else { if (tab !== 'direct') switchTab('direct'); setFilter(id) } }}>
-                  {label}{n > 0 && <span className="dm-count">{n}</span>}
-                </button>
-              )
-            })}
-          </div>
+          <InboxPicker value={tab === 'groups' ? 'groups' : filter} unread={unreadTotal} requests={requests}
+            onPick={(id) => { if (id === 'groups') switchTab('groups'); else { if (tab !== 'direct') switchTab('direct'); setFilter(id) } }} />
 
           <div className="dm-list">
             {tab === 'direct' && (
