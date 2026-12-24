@@ -1,6 +1,6 @@
 // Community page — independent identity (accent color, glyph, rules) over
 // a shared layout: discussions (real posts + votes), events, members.
-import { useParams, Link, Navigate, useSearchParams, useNavigate } from 'react-router-dom'
+import { useParams, Link, useSearchParams, useNavigate } from 'react-router-dom'
 import { askConfirm } from '../components/ConfirmHost.jsx'
 import { ModerationPanel } from './Moderation.jsx'
 import { useEffect, useRef, useState } from 'react'
@@ -66,7 +66,15 @@ export default function Community() {
 
   if (!community) {
     if (!loaded) return <div className="page"><p className="meta-dim" style={{ marginTop: 40 }}>Loading…</p></div>
-    return <Navigate to="/" replace />
+    // An old link used to drop people on Home with no word why.
+    return (
+      <div className="page">
+        <div className="card ghost-card left" style={{ marginTop: 40 }}>
+          <Icon name="community" size={22} />
+          <p><strong>We couldn’t find that community.</strong><br />The link may be old, or it may have closed. <Link to="/communities?tab=discover">Find communities</Link>.</p>
+        </div>
+      </div>
+    )
   }
 
   const joined = profile.communities.includes(community.id)

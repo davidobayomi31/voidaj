@@ -110,7 +110,7 @@ export function CommunityCard({ community, shared = [], source, because, compact
               <Icon name={community.scope === 'global' ? 'globe' : 'map-pin'} size={11} />
               {community.scope === 'global' ? 'Global' : community.city}
             </span>
-            <span className="meta-dim">{community.memberCount.toLocaleString()} members</span>
+            <span className="meta-dim">{community.memberCount.toLocaleString()} {community.memberCount === 1 ? 'member' : 'members'}</span>
             {meta && <RatingSummary rating={meta.rating} />}
             {meta?.live && <LiveBadge />}
           </div>

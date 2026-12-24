@@ -203,7 +203,7 @@ function Dashboard({ data, only }) {
                       <strong>{c.name}</strong>
                       <span className="meta-dim">
                         <span className={`role-badge ${c.role}`}>{c.role === 'moderator' ? 'Moderator' : ROLE_LABEL[c.role]}</span>
-                        {c.memberCount.toLocaleString()} members · {c.stats.activeNow} active
+                        {c.memberCount.toLocaleString()} {c.memberCount === 1 ? 'member' : 'members'} · {c.stats.activeNow} active
                         {c.stats.openReports > 0 && <> · <span className="mod-alert-text">{c.stats.openReports} open</span></>}
                       </span>
                     </span>

@@ -446,6 +446,7 @@ body { background: var(--bg); color: var(--text); }
 .fp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .fp-who { display: flex; align-items: center; gap: 10px; color: var(--text); min-width: 0; }
 .fp-who > span { display: flex; flex-direction: column; min-width: 0; }
+.fp-who a { color: inherit; }
 .fp-who b { display: inline-flex; align-items: center; gap: 4px; font-size: 14.5px; }
 .fp-who em { font-style: normal; font-size: 12.5px; color: var(--text-dim); display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .fp-tick { color: var(--brand); }
@@ -974,6 +975,7 @@ a.ad-card, a.phone-ad { color: var(--text); text-decoration: none; }
 .evd-main h1 { margin: 0; font-size: clamp(22px, 3vw, 30px); line-height: 1.15; }
 .evd-facts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; color: var(--text-dim); font-size: 14.5px; }
 .evd-facts li { display: flex; gap: 10px; align-items: flex-start; }
+.evd-facts li > span { min-width: 0; overflow-wrap: anywhere; }
 .evd-facts .icon { flex-shrink: 0; margin-top: 2px; color: var(--brand); }
 .evd-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: auto; }
 .evd-section { padding: 18px 20px; }

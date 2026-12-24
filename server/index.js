@@ -1155,6 +1155,8 @@ async function createEvent(req, res, audience, communityId) {
   if (title.length < 3) return err(res, 400, 'Give the event a title.')
   const date = String(b.date || '')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) return err(res, 400, 'Pick a date for the event.')
+  // A day's grace: it can still be yesterday here when it's today for them.
+  if (date < new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10)) return err(res, 400, 'That date has passed. Pick today or later.')
   let cover
   try { cover = cleanCover(b.cover) } catch (e) { return err(res, 400, e.message) }
   if (cover === null) return err(res, 400, 'That cover photo can’t be used. Upload it again.')

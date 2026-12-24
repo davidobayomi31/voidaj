@@ -259,7 +259,7 @@ function ThreadSide({ community, postId }) {
           <span className="community-glyph" style={{ color: community.accent }}><Icon name={community.icon} size={20} /></span>
           <div>
             <Link to={`/community/${community.id}`} className="card-title">{community.name}</Link>
-            <div className="meta-dim"><Icon name="users" size={12} /> {community.memberCount.toLocaleString()} members</div>
+            <div className="meta-dim"><Icon name="users" size={12} /> {community.memberCount.toLocaleString()} {community.memberCount === 1 ? 'member' : 'members'}</div>
           </div>
         </div>
         {community.tagline && <p className="card-desc">{community.tagline}</p>}

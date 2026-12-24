@@ -395,7 +395,7 @@ function JobSheet({ job, onInterest, onOffer, onClose, onChange }) {
             <span className="job-sheet-buttons">
               {job.openToOffers && (
                 <button className="btn ghost small" onClick={() => (user ? setOffering(true) : navigate('/auth'))}>
-                  <Icon name="hand-coins" size={14} /> {job.myOffer ? `Your offer: ${job.myOffer}` : 'Make an offer'}
+                  <Icon name="hand-coins" size={14} /> {job.myOffer ? `Your offer: ${withCurrency(job.myOffer, job.currency)}` : 'Make an offer'}
                 </button>
               )}
               {job.iInterested ? (
@@ -495,7 +495,10 @@ export default function Jobs() {
   const closeJob = () => setParams((p) => { p.delete('job'); return p }, { replace: true })
   // A job linked from elsewhere may sit outside the current filter.
   useEffect(() => {
-    if (openId && !openJob) api.jobFlow(openId).then((d) => setStray(d.job)).catch(() => {})
+    if (openId && !openJob) api.jobFlow(openId).then((d) => setStray(d.job)).catch((e) => {
+      // An old link used to open the list with no word about the job.
+      if (e.status === 404) { setToast('That job isn’t on VOIDAJ any more.'); closeJob() }
+    })
   }, [openId]) // eslint-disable-line
 
   const load = () => {

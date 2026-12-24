@@ -308,6 +308,7 @@ export default function Chats() {
   // ?chat=<id> opens that group straight away (an event's Event Circle).
   const [activeGroup, setActiveGroup] = useState(params.get('chat') || null)
   const [dmUser, setDmUser] = useState(null)
+  const [dmGone, setDmGone] = useState(false)
   // Whether a block stands between you and the person in the open chat.
   const [block, setBlock] = useState({ blocked: false, blockedYou: false })
   const [vanish, setVanishState] = useState(0)
@@ -357,10 +358,11 @@ export default function Chats() {
   useEffect(() => {
     if (tab !== 'direct' || !activeDm) return
     setMessages([])
+    setDmGone(false)
     setBlock({ blocked: false, blockedYou: false })
     api.getThread(activeDm).then(({ other, messages, blocked, blockedYou, vanish: v }) => {
       setDmUser(other); setMessages(messages); setBlock({ blocked: !!blocked, blockedYou: !!blockedYou }); setVanishState(Number(v) || 0); loadConversations()
-    }).catch(() => api.getUser(activeDm).then(setDmUser).catch(() => {}))
+    }).catch(() => api.getUser(activeDm).then(setDmUser).catch((e) => { if (e.status === 404) { setDmUser(null); setDmGone(true) } }))
   }, [activeDm, tab]) // eslint-disable-line
 
   // While a chat is open, look for new messages and for the other person
@@ -616,6 +618,15 @@ export default function Chats() {
               />
               <Composer onSend={sendGroup} />
             </>
+          )}
+
+          {tab === 'direct' && activeDm && !dmUser && dmGone && (
+            <div className="dm-empty">
+              <span className="dm-empty-ring"><Icon name="user" size={44} /></span>
+              <strong>We couldn’t find that person</strong>
+              <span className="dm-muted">The link may be old, or they may have left VOIDAJ.</span>
+              <button className="dm-primary" onClick={closeThread}>Back to your chats</button>
+            </div>
           )}
 
           {tab === 'groups' && activeGroup && !group && chatsReady && (
