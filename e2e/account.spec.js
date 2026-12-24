@@ -69,12 +69,15 @@ test('a wrong sign-up code is refused, and a new code works', async ({ page }) =
   await page.getByPlaceholder('you@example.com').fill(email)
   await page.getByPlaceholder('At least 6 characters').fill(PASSWORD)
   await page.getByRole('button', { name: 'I Agree and Create Account' }).click()
+  const note = page.getByText(/so your code is \d{6}/)
+  await expect(note).toBeVisible()
+  const first = (await note.textContent()).match(/(\d{6})/)[1]
   await page.getByPlaceholder('123456').fill('000000')
   await page.getByRole('button', { name: 'Confirm and create account' }).click()
   await expect(page.locator('.auth-error')).toBeVisible()
   await page.getByRole('button', { name: 'Send a new code' }).click()
-  const note = page.getByText(/so your code is \d{6}/)
-  await expect(note).toBeVisible()
+  // Wait for the new code to replace the first one on the page.
+  await expect(note).not.toContainText(first)
   const code = (await note.textContent()).match(/(\d{6})/)[1]
   await page.getByPlaceholder('123456').fill(code)
   await page.getByRole('button', { name: 'Confirm and create account' }).click()
@@ -117,8 +120,10 @@ test('a session ended elsewhere shows the signed-out screens instead of failing 
   expect((await other.request.post(`${origin}/api/auth/logout-others`)).ok()).toBeTruthy()
   await other.close()
 
-  // Back on this phone, still showing the composer, they press Post.
-  await composer.getByRole('button', { name: 'Post' }).click()
+  // Back on this phone, still showing the composer, they press Post. (The
+  // app's own inbox check every 20 seconds may notice first and switch to
+  // the signed-out screens before the tap lands; either way is right.)
+  await composer.getByRole('button', { name: 'Post' }).click({ timeout: 5_000 }).catch(() => {})
   await expect(page.getByText(/You were signed out/)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Profile menu' })).toHaveCount(0)
 
@@ -141,4 +146,19 @@ test('a slow server on first load does not show a signed-in person the sign-in p
     : route.continue()))
   await page.goto('/home')
   await expect(page.getByRole('button', { name: /What.s happening in/ })).toBeVisible()
+})
+
+// The sign-up card is dark in both themes, so its links, button and Country
+// box must be too (David, Dec 23: the links were black on black in light).
+test('the sign-up form can be read with VOIDAJ set to light', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.addInitScript(() => localStorage.setItem('voidaj-theme-choice', 'light'))
+  await page.goto('/auth')
+  await page.getByRole('checkbox', { name: /or older/ }).check()
+  await page.getByRole('button', { name: 'Continue with email' }).click()
+  const light = (el, prop) => el.evaluate((n, p) => { const [r, g, b] = getComputedStyle(n)[p].match(/[\d.]+/g).map(Number); return (r + g + b) / 3 }, prop)
+  expect(await page.evaluate(() => document.documentElement.dataset.mode)).toBe('light')
+  expect(await light(page.locator('.auth-accept a').first(), 'color')).toBeGreaterThan(200)
+  expect(await light(page.getByRole('button', { name: /I Agree and Create Account/ }), 'backgroundColor')).toBeGreaterThan(200)
+  expect(await light(page.locator('.auth-form select'), 'backgroundColor')).toBeLessThan(60)
 })

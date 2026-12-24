@@ -329,12 +329,11 @@ function ProfileMenu({ inSide = false, inBar = false }) {
           {extra}
         </div>
       )}
-      {/* On a phone, a sheet from the bottom instead of a menu over the whole
-          page (David, Dec 3: "clicking my profile on mobile covers the whole page"). */}
+      {/* On a phone, a panel from the side (Nuel, Dec 23: "Can this come from
+          the side instead?"), not a menu over the whole page (David, Dec 3: "clicking my profile on mobile covers the whole page"). */}
       {open && inBar && createPortal(
         <div className="me-sheet-backdrop" onClick={() => setOpen(false)}>
-          <div className="me-sheet" ref={sheet} role="dialog" aria-label="Your account" onClick={(e) => e.stopPropagation()}>
-            <span className="me-sheet-grab" aria-hidden="true" />
+          <div className="me-sheet" ref={sheet} role="dialog" aria-modal="true" aria-label="Your account" onClick={(e) => e.stopPropagation()}>
             <Link to="/profile/me" className="me-sheet-head">
               <Avatar user={user} size={44} />
               <span><strong>{user.name}</strong><em>{user.handle}</em></span>

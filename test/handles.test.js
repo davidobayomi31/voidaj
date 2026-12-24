@@ -51,6 +51,48 @@ describe('usernames', () => {
   })
 })
 
+describe('@ suggestions', () => {
+  const ask = async (who, q) => (await who.agent.get(`/api/handles?q=${encodeURIComponent(q)}`)).body.users.map((u) => u.id)
+
+  it('finds people by first name, surname or username, never yourself', async () => {
+    const t = tag()
+    const me = await signUp(`Me${t} Self`)
+    const femi = await signUp(`Femi${t} Zed${t}`)
+    expect(await ask(me, `femi${t}`.toUpperCase())).toEqual([femi.user.id])
+    expect(await ask(me, `zed${t}`)).toEqual([femi.user.id])
+    expect(await ask(me, femi.user.handle)).toEqual([femi.user.id])
+    expect(await ask(me, `me${t}`)).toEqual([])
+    // Works signed out too.
+    expect((await request(app).get(`/api/handles?q=femi${t}`)).body.users).toHaveLength(1)
+  })
+
+  it('puts people you follow first, and leaves out blocked and suspended people', async () => {
+    const t = tag()
+    const me = await signUp('Asker Person')
+    const a = await signUp(`Same${t} Aaa`)
+    const b = await signUp(`Same${t} Bbb`)
+    const c = await signUp(`Same${t} Ccc`)
+    const d = await signUp(`Same${t} Ddd`)
+    expect((await me.agent.post(`/api/users/${d.user.id}/follow`).send({})).status).toBe(200)
+    expect(await ask(me, `same${t}`)).toEqual([d, a, b, c].map((x) => x.user.id))
+    expect((await b.agent.post(`/api/users/${me.user.id}/block`).send({})).status).toBe(200)
+    await q.run('UPDATE users SET suspended_at = ? WHERE id = ?', Date.now(), c.user.id)
+    expect(await ask(me, `same${t}`)).toEqual([d.user.id, a.user.id])
+  })
+})
+
+describe('# suggestions', () => {
+  it('lists the most used first, and never plain numbers', async () => {
+    const t = tag()
+    const me = await signUp('Tagger Person')
+    for (const body of [`One #${t}food`, `Two #${t}food`, `Three #${t}ball`, 'Page #31']) {
+      expect((await me.agent.post('/api/posts').send({ audience: 'public', body })).status).toBe(200)
+    }
+    expect((await me.agent.get(`/api/hashtags?q=${t}`)).body.tags).toEqual([{ tag: `${t}food`, count: 2 }, { tag: `${t}ball`, count: 1 }])
+    expect((await me.agent.get('/api/hashtags?q=31')).body.tags).toEqual([])
+  })
+})
+
 describe('city names', () => {
   it('tidies the capitals a member types', async () => {
     const me = await signUp(`City${tag()} Person`)

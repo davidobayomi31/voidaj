@@ -205,7 +205,7 @@ export default function Onboarding() {
                   </span>
                 </label>
                 <p id="uname-note" className={`ob-uname ${uname.ok === true ? 'ok' : uname.ok === false ? 'bad' : ''}`}>
-                  {uname.ok === true && a.username.trim().toLowerCase() === current.toLowerCase() && <><Icon name="check" size={13} /> This is yours: voidaj.com/u/{a.username.trim().toLowerCase()}</>}
+                  {uname.ok === true && a.username.trim().toLowerCase() === current.toLowerCase() && <><Icon name="check" size={13} /> This is yours: @{a.username.trim().toLowerCase()}</>}
                   {uname.ok === true && a.username.trim().toLowerCase() !== current.toLowerCase() && <><Icon name="check" size={13} /> @{a.username.trim().toLowerCase()} is free</>}
                   {uname.ok === false && <><Icon name="x" size={13} /> {uname.note}</>}
                   {uname.ok === null && (uname.note || 'Letters, numbers and underscores, 3 to 20 characters.')}

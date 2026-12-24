@@ -19,6 +19,7 @@ import { PostActions } from './PostActions.jsx'
 import { findCommunity } from '../communities.js'
 import { showVerifiedTick } from '../verification.js'
 import { NameBadges } from './Badges.jsx'
+import { MentionTextarea } from './Mentions.jsx'
 
 export const AUDIENCES = [
   { id: 'public', icon: 'globe', label: 'Public', sub: 'Anyone on VOIDAJ' },
@@ -179,7 +180,7 @@ export function FeedComposer({ onPosted, onCancel, start = false, defaultAudienc
         <Avatar user={user} size={36} />
         <div className="fc-fields">
           {audience === 'community' && <input className="fc-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" maxLength={140} />}
-          <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3} autoFocus
+          <MentionTextarea value={body} onChange={(e) => setBody(e.target.value)} rows={3} autoFocus aria-label="What’s happening"
             placeholder={audience === 'city' ? `Tell ${city} what’s happening… use #tags and @names` : audience === 'community' ? 'Start the discussion…' : 'Share with everyone… use #tags and @names'} />
         </div>
       </div>

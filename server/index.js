@@ -1976,6 +1976,18 @@ app.post('/api/posts/:id/loom', requireAuth, async (req, res) => {
   res.json({ post: await serializePost(await q.get('SELECT * FROM posts WHERE id = ?', id), req.userId) })
 })
 
+// Hashtags people are using, for the # suggestions while typing: the most
+// used in the last 30 days first, narrowed to what's been typed so far. A
+// plain number ("#31") isn't one.
+app.get('/api/hashtags', async (req, res) => {
+  const start = String(req.query.q || '').replace(/^#/, '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 40).replace(/_/g, '\\_')
+  const rows = await q.all(`SELECT m[1] AS tag, COUNT(*)::int AS count
+    FROM posts p, LATERAL regexp_matches(LOWER(COALESCE(p.title, '') || ' ' || COALESCE(p.body, '')), '#([a-z0-9_]{2,40})', 'g') AS m
+    WHERE p.hidden = 0 AND p.created_at > ? AND m[1] LIKE ? AND m[1] ~ '[a-z]'
+    GROUP BY m[1] ORDER BY count DESC, tag LIMIT 8`, now() - 30 * 24 * 3600 * 1000, `${start}%`)
+  res.json({ tags: rows.map((r) => ({ tag: r.tag, count: Number(r.count) })) })
+})
+
 // Posts carrying a #hashtag, newest first.
 app.get('/api/tags/:tag', async (req, res) => {
   const tag = String(req.params.tag || '').replace(/^#/, '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 40)
@@ -2002,11 +2014,20 @@ app.get('/api/handles/:handle', async (req, res) => {
   res.json({ user: publicUser(row) })
 })
 
-// Handles that start with what's been typed, for the @ suggestions.
+// People to suggest while typing @ (David, Dec 23: "kind of like Instagram"):
+// their username, first name or any later name starts with what's been typed.
+// People you're connected to or follow come first, then other members, then
+// the demo ones. Never yourself, anyone suspended, or across a block.
 app.get('/api/handles', async (req, res) => {
-  const start = String(req.query.q || '').replace(/^@/, '').toLowerCase().replace(/[^a-z0-9_.]/g, '').slice(0, 30)
-  const rows = await q.all(`SELECT * FROM users u WHERE deleted_at IS NULL AND ${realUser('u')} AND (LOWER(handle) LIKE ? OR LOWER(name) LIKE ?)
-    ORDER BY COALESCE(is_seed, 0), name LIMIT 6`, `@${start}%`, `${start}%`)
+  const start = String(req.query.q || '').replace(/^@/, '').toLowerCase().replace(/[^a-z0-9_.]/g, '').slice(0, 30).replace(/_/g, '\\_')
+  const me = req.userId || ''
+  const rows = await q.all(`SELECT u.*, (EXISTS (SELECT 1 FROM connections c WHERE c.user_id = ? AND c.other_id = u.id)
+      OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ? AND f.followee_id = u.id)) AS known
+    FROM users u WHERE u.deleted_at IS NULL AND u.suspended_at IS NULL AND u.id <> ? AND ${realUser('u')}
+      AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE (b.blocker_id = ? AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?))
+      AND (LOWER(u.handle) LIKE ? OR LOWER(u.name) LIKE ? OR LOWER(u.name) LIKE ?)
+    ORDER BY known DESC, COALESCE(u.is_seed, 0), u.name LIMIT 6`,
+  me, me, me, me, me, `@${start}%`, `${start}%`, `% ${start}%`)
   res.json({ users: rows.map(publicUser).filter(Boolean) })
 })
 

@@ -9,19 +9,22 @@ Status key: [x] built · [PR] built, waiting in an open pull request · [ ] not 
 2. [x] **3:41 AM: can't upload a profile photo.** The upload fallback on this branch covers it (Dec 20 item 20). It isn't live until this branch is merged.
 3. [PR] **1:54 AM: no "Forgot password?" on the sign-in page.** PR #32.
 4. [PR] **1:55 AM: Camera Studio, "whatever is easy that we can start with".** PR #33: trim, cover and text.
-5. [PR] **3:47 AM: suggest people while typing @name.** PR #34.
-6. [PR] **3:48 AM: New event, the Start time box runs past the edge on iPhone.** PR #34.
+5. [x] **3:47 AM: suggest people while typing @name.** PR #34, now also on this branch. @ finds people by username, first name or surname, people you know first; # lists popular hashtags. Works in posts, community posts, takes, replies and loom notes. Not in chats, statuses or event descriptions yet.
+6. [x] **3:48 AM: New event, the Start time box runs past the edge on iPhone.** PR #34, now also on this branch.
 7. [x] **9:51 AM: See map overlaps the city name.** Moved to the right on this branch (Dec 20 item 1). It isn't live until this branch is merged.
 
-## Not built yet
-8. [ ] **6:15 AM: the phone "You" menu should come in from the side** instead of up from the bottom.
+## From the rest of the day
+8. [x] **6:15 AM: the phone "You" menu comes in from the right** instead of up from the bottom.
 9. [?] **6:23 AM: the Chat page and its bottom bar** feel different from the other pages; "maybe we get a new design bar". David answered "We did", so check whether anything is left.
 10. [ ] **6:24 AM and 3:10 PM: Messaging System Requirements, "and chat settings".** Full list below.
 11. [ ] **11:29 to 11:31 AM: Offer a service opens as a pop-up; it should be a full page like Start a community.** Same for posting a job and creating an event.
-12. [ ] **11:32 AM: "post should always be properly centered".**
-13. [ ] **12:54 PM: remove "voidaj.com/u/"** from the Pick your username step (`src/pages/Onboarding.jsx`).
-14. [ ] **2:55 PM: a different landing photo**, more Nigerian or about VOIDAJ (it showed London's Tower Bridge).
-15. [ ] **5:47 PM: redesign the ad in the feed.** Say "Advert" instead of "Sponsored", and take out the ".com" line (`SponsoredPost` in `src/components/AdsRail.jsx`).
+12. [x] **11:32 AM: "post should always be properly centered".** Read as: nothing off-centre in the forms or feed. The Offer a service boxes and day buttons stay inside the form, and the feed ad lines up with the posts. Check with Nuel that this is what was meant.
+13. [x] **12:54 PM: remove "voidaj.com/u/"** from the Pick your username step. It says "This is yours: @name".
+14. [x] **2:55 PM: a different landing photo.** Visitors now see only Lagos and Enugu photos.
+15. [x] **5:47 PM: redesign the ad in the feed.** Picture first with an "Advert" label, then the business, its line and one wide button. No ".com".
+
+## Found on the way (David, Dec 23)
+- [x] **Sign-up page with VOIDAJ set to light:** the Terms and Privacy links and the main button were near-black on black, and the Country box was white. The card now keeps its dark colours in both themes.
 
 ## Content, not code
 16. [ ] **3:43 to 4:36 AM: first social post.** He wants a strong photo now, videos in the new year. He sent promotional copy (tagline "Connect. Discover. Grow.", six speaking lines) and a sample poster. The end of the copy was behind "Read more".

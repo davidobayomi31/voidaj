@@ -17,6 +17,7 @@ import { Avatar } from './bits.jsx'
 import { toast } from './Toast.jsx'
 import { findCommunity } from '../communities.js'
 import { useFavorites, stashOf, stash, removeFavorite, STASH_COLLECTIONS } from '../favorites.js'
+import { MentionTextarea } from './Mentions.jsx'
 
 export const SPARKS = [
   { id: 'spark', emoji: '⚡', label: 'Spark', sub: 'Appreciate' },
@@ -225,7 +226,7 @@ export function LoomSheet({ post, onClose, onLoomed }) {
         ) : (
           <>
             <div className="eg-quote"><Avatar user={post.author} size={28} /><span><b>{post.author.name}</b><em>{excerpt}</em></span></div>
-            <textarea className="eg-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500}
+            <MentionTextarea className="eg-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500}
               placeholder={step === 'chat' ? 'Add a message (optional)…' : 'Add your thoughts (optional)…'} />
             {step === 'feed' && (
               <>

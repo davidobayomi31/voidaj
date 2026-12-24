@@ -7,7 +7,7 @@ import { seenSnapshot, watchSeen } from '../seenPosts.js'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { EVENTS, USERS, PURPOSE } from '../data/seed.js'
 import { placeLabel, findCity, countryView } from '../places.js'
-import { heroPhotos, worldHeroPhotos } from '../heroPhotos.js'
+import { heroPhotos, visitorHeroPhotos } from '../heroPhotos.js'
 import { Avatar, FavoriteButton } from '../components/bits.jsx'
 import { useCommunities, findCommunity } from '../communities.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
@@ -251,7 +251,7 @@ const VISITOR_TILES = [
 // (David, Nov 10: "follow the images sent as examples".)
 function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
   const city = homeCity || 'your city'
-  const photos = user ? heroPhotos(homeCity, user.country) : worldHeroPhotos()
+  const photos = user ? heroPhotos(homeCity, user.country) : visitorHeroPhotos()
   // Members get their city's street map behind the hero; the arrow clears the
   // panel away so the map can be seen (and moved) properly.
   // A city we don't know still gets a map: the member's country (David,

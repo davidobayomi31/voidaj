@@ -552,7 +552,7 @@ function AdminIdChecks() {
 }
 
 // Advert requests waiting for a person to look at them (server/ads.js).
-// Shown the way they'll appear in the Sponsored panel. Deciding emails the
+// Shown the way they'll appear in the Adverts panel. Deciding emails the
 // advertiser.
 const AD_REJECT = [
   'We can’t advertise this kind of business on VOIDAJ.',
@@ -594,7 +594,7 @@ function AdminAds() {
   return (
     <div className="stack">
       {error && <p className="auth-error">{error}</p>}
-      <p className="meta-dim" style={{ marginTop: 12 }}>{pending.length ? `${pending.length} waiting.` : 'Nothing waiting.'} Approve to put it in the Sponsored panel and email the advertiser, or reject with a reason.</p>
+      <p className="meta-dim" style={{ marginTop: 12 }}>{pending.length ? `${pending.length} waiting.` : 'Nothing waiting.'} Approve to put it in the Adverts panel and email the advertiser, or reject with a reason.</p>
       {pending.map((a) => (
         <div key={a.id} className="card admin-idcheck">
           <div className="admin-idcheck-head">
@@ -603,7 +603,7 @@ function AdminAds() {
             {a.link && <span className="meta-dim">Link: <a href={a.link} target="_blank" rel="noreferrer">{a.link}</a></span>}
           </div>
           <div className="ad2" style={{ '--accent': a.accent, maxWidth: 260 }}>
-            <span className="ad2-cover" style={coverOf(a) ? { '--img': `url(${coverOf(a)})` } : undefined}><span className="ad2-tag">Sponsored</span></span>
+            <span className="ad2-cover" style={coverOf(a) ? { '--img': `url(${coverOf(a)})` } : undefined}><span className="ad2-tag">Advert</span></span>
             <span className="ad2-body"><AdMark ad={a} size={40} /><strong>{a.businessName}</strong><span className="ad2-line">{a.tagline}</span><span className="ad2-cta">{a.ctaLabel}</span></span>
           </div>
           <select className="job-select" value={notes[a.id] || ''} onChange={(e) => setNotes((n) => ({ ...n, [a.id]: e.target.value }))}>

@@ -435,9 +435,9 @@ export function SearchAd({ ad }) {
   )
 }
 
-// An advert inside the feed, shaped like a post (Nuel, Dec 6–7: "more
-// distinctive", with an X sponsored post as the example): the advertiser,
-// a "Sponsored" label, their line, a big picture and the button.
+// An advert inside the feed (Nuel, Dec 6–7; redesigned Dec 23: "Remove
+// sponsored and write advert. Remove the .com"): the picture first with an
+// Advert label on it, then who it's from, their line and one wide button.
 export function SponsoredPost({ ad }) {
   useEffect(() => {
     if (shownAds.has('feed:' + ad.id)) return
@@ -448,13 +448,14 @@ export function SponsoredPost({ ad }) {
   const tapped = () => api.track('ad_click', ad.id)
   const inner = (
     <>
-      <header className="sp-head">
-        <AdMark ad={ad} size={40} />
-        <span className="sp-who"><strong>{ad.businessName}</strong><em>Sponsored</em></span>
-      </header>
-      {ad.tagline && <p className="sp-line">{ad.tagline}</p>}
-      <span className="sp-cover" style={cover ? { backgroundImage: `url(${cover})` } : undefined} />
-      <span className="sp-foot"><span className="sp-host">{/^https?:/.test(to) ? to.replace(/^https?:\/\/(www\.)?/, '').split('/')[0] : 'voidaj.com'}</span><span className="sp-cta">{ad.ctaLabel || 'Learn more'}</span></span>
+      <span className="sp-cover" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>
+        <span className="sp-label">Advert</span>
+      </span>
+      <span className="sp-body">
+        <span className="sp-head"><AdMark ad={ad} size={40} /><strong>{ad.businessName}</strong></span>
+        {ad.tagline && <span className="sp-line">{ad.tagline}</span>}
+        <span className="sp-cta">{ad.ctaLabel || 'Learn more'} <Icon name="arrow" size={15} /></span>
+      </span>
     </>
   )
   return /^https?:/.test(to)
