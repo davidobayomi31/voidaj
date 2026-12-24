@@ -38,7 +38,7 @@ test('sign out, then back in with the right password', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Profile menu' })).toHaveCount(0)
 
   await signInInPage(page, email, 'wrong-password')
-  await expect(page.locator('.auth-error')).toHaveText(/Wrong email or password/)
+  await expect(page.locator('.auth-error')).toHaveText(/Wrong email, username or password/)
   await page.getByPlaceholder('At least 6 characters').fill(PASSWORD)
   await page.locator('form.auth-form').getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page).toHaveURL(/\/home/)
