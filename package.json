@@ -26,6 +26,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.115.0",
     "@vercel/analytics": "^2.0.1",
+    "@vercel/functions": "^4.0.8",
     "bcryptjs": "^3.0.3",
     "cobe": "^2.2.1",
     "cookie-parser": "^1.4.7",
