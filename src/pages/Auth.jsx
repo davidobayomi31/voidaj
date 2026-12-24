@@ -195,7 +195,7 @@ export default function Auth() {
               </>
             ) : (
               <>
-                {codeNote && <p className="auth-note"><Icon name="mail" size={14} /> {codeNote}</p>}
+                {codeNote && <p className="auth-note"><Icon name="mail" size={14} /> <span>{codeNote}</span></p>}
                 <label className="field">
                   <span><Icon name="lock" size={14} /> Code from the email</span>
                   <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" autoFocus />
@@ -215,12 +215,12 @@ export default function Auth() {
             <button type="button" className="auth-back link-btn" onClick={() => { setError(''); setStep('email') }}>
               <Icon name="back" size={14} /> Change email
             </button>
-            <p className="auth-note"><Icon name="mail" size={14} /> We sent a 6-digit code to <b>{form.email}</b>. Your account is made when you enter it.</p>
+            <p className="auth-note"><Icon name="mail" size={14} /> <span>We sent a 6-digit code to <b>{form.email}</b>. Your account is made when you enter it.</span></p>
             <label className="field">
               <span><Icon name="lock" size={14} /> Confirmation code</span>
               <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" autoFocus />
             </label>
-            {codeNote && <p className="auth-note">{codeNote}</p>}
+            {codeNote && <p className="auth-note"><span>{codeNote}</span></p>}
             {error && <div className="auth-error"><Icon name="shield" size={14} /> {error}</div>}
             <button className="btn primary large full" disabled={busy || code.length !== 6}>{busy ? 'One moment…' : 'Confirm and create account'}<Icon name="arrow" size={16} /></button>
             <button type="button" className="link-btn" onClick={resendCode} disabled={busy}>Send a new code</button>

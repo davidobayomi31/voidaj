@@ -55,6 +55,12 @@ test('someone who left at the code step is told to finish, not "wrong password"'
   await page.getByPlaceholder('At least 6 characters').fill(PASSWORD)
   await page.getByRole('button', { name: 'I Agree and Create Account' }).click()
   await expect(page.getByPlaceholder('123456')).toBeVisible()
+  // The sentence with their email reads across the card, not in columns
+  // (David, Dec 23: "the words are not arranged properly").
+  const sent = page.locator('.auth-note', { hasText: 'We sent a 6-digit code' })
+  const [words, card] = [await sent.locator('span').boundingBox(), await page.locator('.auth-form').boundingBox()]
+  expect(words.width).toBeGreaterThan(card.width * 0.8)
+  expect(words.height).toBeLessThan(90)
   // They close the page and come back later to sign in.
   await signInInPage(page, email)
   await expect(page.locator('.auth-error')).toContainText(/haven’t finished creating/)
