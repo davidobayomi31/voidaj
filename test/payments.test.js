@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { app, request, signUp } from './helpers.js'
 import q from '../server/db.js'
 import { parseAmount, feeFor, paystackFee, CONFIRM_MS } from '../server/payments.js'
+import { bankNameMatches } from '../server/job-safety.js'
 
 const SECRET = 'sk_test_voidaj_fake'
 const fake = { initialized: [], charges: [], refunds: [], subaccounts: [], deactivated: [], verified: {}, chargeFails: false }
@@ -64,8 +65,8 @@ async function saveCard(agent, email) {
 // Adding a bank account takes a code from the member's email. The test
 // swaps in a code it knows.
 const KNOWN_CODE = '123456'
-async function addPayout(who, accountNumber = '0123456789') {
-  const first = await who.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber })
+async function addPayout(who, accountNumber = '0123456789', legalName = 'Worker One') {
+  const first = await who.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber, legalName })
   if (first.status !== 200) return first
   await q.run('UPDATE payout_changes SET code_hash = ? WHERE user_id = ? AND confirmed_at IS NULL AND cancelled_at IS NULL',
     crypto.createHash('sha256').update(KNOWN_CODE).digest('hex'), who.user.id)
@@ -115,15 +116,15 @@ describe('payments setup', () => {
   it('saves a worker’s bank account as a 0% subaccount', async () => {
     const w = await signUp('Bank Owner')
     expect((await w.agent.get('/api/payments/banks')).body.banks).toEqual([{ code: '058', name: 'GTBank' }])
-    expect((await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '123' })).status).toBe(400)
-    expect((await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '9999999999' })).status).toBe(400)
+    expect((await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '123', legalName: 'Worker One' })).status).toBe(400)
+    expect((await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '9999999999', legalName: 'Worker One' })).status).toBe(400)
     // Step one checks the account and emails a code; nothing is saved yet.
-    const started = await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '0123456789' })
+    const started = await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '0123456789', legalName: 'Worker One' })
     expect(started.body.payout).toBeNull()
     expect(started.body.pendingPayout).toMatchObject({ accountName: 'WORKER ONE', last4: '6789', confirmed: false })
     expect((await w.agent.post('/api/payments/payout/confirm').send({ code: '000000' })).status).toBe(400)
     const ok = await addPayout(w)
-    expect(ok.body.payout).toEqual({ bankName: 'GTBank', accountName: 'WORKER ONE', last4: '6789' })
+    expect(ok.body.payout).toEqual({ bankName: 'GTBank', accountName: 'WORKER ONE', last4: '6789', legalName: 'Worker One' })
     expect(ok.body.pendingPayout).toBeNull()
     expect(fake.subaccounts.at(-1)).toMatchObject({ settlement_bank: '058', bank_code: '058', account_number: '0123456789', percentage_charge: 0 })
     // A change waits 24 hours: payments keep going to the old account.
@@ -646,5 +647,116 @@ describe('event funds', () => {
     const { ev } = await eventWithPayout()
     const stranger = await signUp('Not The Host')
     expect((await stranger.agent.put(`/api/events/${ev.id}/funds`).send({ open: true })).status).toBe(403)
+  })
+})
+
+// Nuel, Dec 24: profiles use display names and nicknames, so the check that a
+// payout account is the member's own compares the bank's name with a legal
+// name they give for it.
+describe('legal name for payouts', () => {
+  const flagsOf = (userId, kind = 'name_mismatch') => q.all('SELECT detail FROM risk_flags WHERE user_id = ? AND kind = ?', userId, kind)
+
+  it('matches names whatever the case, spacing, order or a middle name', () => {
+    const m = (bank, legalName, displayName) => bankNameMatches(bank, { legalName, displayName })
+    expect(m('AKINYEDE BOLUWATIFE EMMANUEL', 'Boluwatife Akinyede')).toBe(true)
+    expect(m('AKINYEDE  BOLUWATIFE', '  boluwatife   emmanuel akinyede ')).toBe(true)
+    expect(m('Okafor Ada Chioma', 'Ada Okafor', 'Nuel')).toBe(true)
+    // One shared surname isn't enough against a legal name...
+    expect(m('AKINYEDE TUNDE', 'Boluwatife Akinyede')).toBe(false)
+    // ...and a legal name always wins over the display name.
+    expect(m('AKINYEDE TUNDE', 'Boluwatife Akinyede', 'Tunde')).toBe(false)
+    // Without one, the display name (often a nickname) only needs one name in common.
+    expect(m('AKINYEDE BOLUWATIFE EMMANUEL', '', 'Nuel')).toBe(false)
+    expect(m('AKINYEDE BOLUWATIFE EMMANUEL', '', 'Bolu Akinyede')).toBe(true)
+    expect(m('', 'Anyone At All')).toBe(true)
+  })
+
+  it('asks for a legal name when a bank account is added, and keeps it private', async () => {
+    const w = await signUp('Nuel')
+    const noName = await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '0123456789' })
+    expect(noName.status).toBe(400)
+    expect(noName.body.error).toMatch(/legal name/)
+    expect((await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '0123456789', legalName: 'Nuel' })).status).toBe(400)
+    fake.names = { '0123456782': 'AKINYEDE BOLUWATIFE EMMANUEL' }
+    try {
+      const started = await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '0123456782', legalName: '  Boluwatife   Akinyede ' })
+      expect(started.body.pendingPayout).toMatchObject({ legalName: 'Boluwatife Akinyede', nameMatches: true })
+      const ok = await addPayout(w, '0123456782', 'Boluwatife Emmanuel Akinyede')
+      expect(ok.body.payout).toMatchObject({ accountName: 'AKINYEDE BOLUWATIFE EMMANUEL', legalName: 'Boluwatife Emmanuel Akinyede' })
+      // The bank's name matches the legal name, so there's nothing for the
+      // team to look at, even though the profile name is a nickname.
+      expect(await flagsOf(w.user.id)).toEqual([])
+      // Not on the profile, and the profile name is unchanged.
+      const profile = (await request(app).get(`/api/users/${w.user.id}`)).body
+      expect(JSON.stringify(profile)).not.toMatch(/Boluwatife/)
+      expect((await w.agent.get('/api/auth/me')).body.user.name).toBe('Nuel')
+    } finally { fake.names = {} }
+  })
+
+  it('flags a bank account whose name doesn’t match the legal name given', async () => {
+    const w = await signUp('Kemi Adeyemi')
+    fake.names = { '0123456783': 'OKONKWO CHIDI' }
+    try {
+      const started = await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '0123456783', legalName: 'Kemi Adeyemi' })
+      expect(started.body.pendingPayout.nameMatches).toBe(false)
+      await addPayout(w, '0123456783', 'Kemi Adeyemi')
+    } finally { fake.names = {} }
+    const [flag] = await flagsOf(w.user.id)
+    expect(flag.detail).toMatch(/OKONKWO CHIDI/)
+    expect(flag.detail).toMatch(/legal name they gave \(“Kemi Adeyemi”\)/)
+  })
+
+  it('lets members with an older bank account add a legal name, and checks it again', async () => {
+    const w = await signUp('Nuel')
+    fake.names = { '0123456784': 'AKINYEDE BOLUWATIFE EMMANUEL' }
+    try { await addPayout(w, '0123456784', 'Boluwatife Akinyede') } finally { fake.names = {} }
+    // As if it had been added before legal names were asked for.
+    await q.run('UPDATE payout_accounts SET legal_name = NULL WHERE user_id = ?', w.user.id)
+    await q.run('DELETE FROM risk_flags WHERE user_id = ?', w.user.id)
+    expect((await w.agent.get('/api/payments/me')).body.payout.legalName).toBe('')
+    expect((await w.agent.post('/api/payments/payout/legal-name').send({ legalName: 'Bolu' })).status).toBe(400)
+    const saved = await w.agent.post('/api/payments/payout/legal-name').send({ legalName: 'boluwatife akinyede' })
+    expect(saved.status).toBe(200)
+    expect(saved.body.payout).toMatchObject({ legalName: 'boluwatife akinyede', last4: '6784' })
+    expect(await flagsOf(w.user.id)).toEqual([])
+    // A correction is checked too.
+    await w.agent.post('/api/payments/payout/legal-name').send({ legalName: 'Somebody Else' })
+    expect((await flagsOf(w.user.id))[0].detail).toMatch(/Somebody Else/)
+    // No bank account, nothing to name.
+    const none = await signUp('No Bank Yet')
+    expect((await none.agent.post('/api/payments/payout/legal-name').send({ legalName: 'No Bank' })).status).toBe(400)
+  })
+
+  it('keeps a legal name through a change of bank account made without one', async () => {
+    const w = await signUp('Keeps Name')
+    await addPayout(w, '0123456789', 'Worker One')
+    await addPayout(w, '0123456780', 'Worker One')
+    await q.run('UPDATE payout_changes SET legal_name = NULL, effective_at = ? WHERE user_id = ? AND applied_at IS NULL AND confirmed_at IS NOT NULL', Date.now() - 1, w.user.id)
+    const me = (await w.agent.get('/api/payments/me')).body
+    expect(me.payout).toMatchObject({ last4: '6780', legalName: 'Worker One' })
+  })
+
+  it('reminds a worker on a paid job to add a legal name, without stopping anything', async () => {
+    const { worker, job } = await startedJob()
+    expect((await worker.agent.get(`/api/jobs/${job.id}`)).body.addLegalName).toBe(false)
+    await q.run('UPDATE payout_accounts SET legal_name = NULL WHERE user_id = ?', worker.user.id)
+    expect((await worker.agent.get(`/api/jobs/${job.id}`)).body.addLegalName).toBe(true)
+    await worker.agent.post('/api/payments/payout/legal-name').send({ legalName: 'Worker One' })
+    expect((await worker.agent.get(`/api/jobs/${job.id}`)).body.addLegalName).toBe(false)
+  })
+
+  it('refuses a hire where the worker’s bank account is in the poster’s legal name', async () => {
+    fake.names = { '0123456785': 'AKINYEDE BOLUWATIFE', '0123456786': 'AKINYEDE BOLUWATIFE EMMANUEL' }
+    try {
+      const poster = await signUp('Nuel')
+      const worker = await signUp('Other Account')
+      await saveCard(poster.agent, poster.email)
+      await addPayout(poster, '0123456785', 'Boluwatife Akinyede')
+      await addPayout(worker, '0123456786', 'Tunde Bello')
+      const job = (await poster.agent.post('/api/jobs').send({ title: 'Self hire', category: 'other', budget: '30,000', currency: 'NGN' })).body.job
+      await worker.agent.post(`/api/jobs/${job.id}/interest`)
+      const r = await poster.agent.post(`/api/jobs/${job.id}/applicants/${worker.user.id}`).send({ action: 'hire', price: '30,000' })
+      expect(r.body.code).toBe('same_person')
+    } finally { fake.names = {} }
   })
 })

@@ -72,6 +72,9 @@ export default function Privacy() {
           To stop fraud, we also keep a fingerprint of a saved card (from Paystack, not the
           card number) and a scrambled code made from a payout account number, so we can
           tell when the same card or bank account is used on more than one VOIDAJ account.
+          When you add a bank account for payouts, we also keep the legal name you give for
+          it and the name your bank has on the account, to check the account is yours. Your
+          legal name isn’t shown on your profile; only you and the VOIDAJ team can see it.
           When something looks wrong, such as the same person on both sides of a job, the
           VOIDAJ team is shown a note to look at.
         </p>

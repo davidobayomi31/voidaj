@@ -87,6 +87,30 @@ export function sameName(a, b) {
   return shared >= 2
 }
 
+// The name a member typed as their legal name, tidied: spaces squeezed, at
+// most 100 characters. It needs a first name and a surname.
+export const cleanLegalName = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 100)
+export const legalNameOk = (s) => cleanLegalName(s).split(' ').filter((w) => /\p{L}/u.test(w)).length >= 2
+
+// Is the name the bank has on an account the member's own? Case, spacing,
+// accents and the order of the names don't matter, and a bank that adds a
+// middle name still matches. Against the legal name the member gave, two of
+// its names have to be on the account (or its only one, if it's short).
+// Without a legal name there's only the display name, often a nickname, so
+// one shared name is enough to stop a flag.
+export function bankNameMatches(accountName, { legalName, displayName } = {}) {
+  const bank = nameWords(accountName)
+  if (!bank.size) return true
+  const legal = nameWords(legalName)
+  if (legal.size) {
+    let shared = 0
+    for (const w of legal) if (bank.has(w)) shared++
+    return shared >= Math.min(2, legal.size)
+  }
+  for (const w of nameWords(displayName)) if (bank.has(w)) return true
+  return false
+}
+
 // ── Records ──────────────────────────────────────────────────────────
 const paidAs = async (userId, col) => (await q.get(`SELECT COUNT(*)::int AS n FROM job_payments WHERE ${col} = ? AND kind = 'job' AND status = 'paid'`, userId)).n
 
@@ -124,8 +148,10 @@ export async function hireCheck({ job, poster, workerId, amount, upfront, confir
     getUserById(workerId), cardOf(poster.id), cardOf(workerId), payoutOf(workerId), payoutOf(poster.id),
   ])
   // One person on both sides: the worker's bank account is in the poster's
-  // name, it's the poster's own bank account, or it's the same card.
-  const samePerson = (workerPayout && sameName(workerPayout.account_name, poster.name))
+  // name (their profile name, or the legal name they gave for their own
+  // payouts), it's the poster's own bank account, or it's the same card.
+  const samePerson = (workerPayout && (sameName(workerPayout.account_name, poster.name)
+      || (posterPayout?.legal_name && sameName(workerPayout.account_name, posterPayout.legal_name))))
     || (workerPayout?.account_hash && posterPayout?.account_hash && workerPayout.account_hash === posterPayout.account_hash)
     || (posterCard?.signature && workerCard?.signature && posterCard.signature === workerCard.signature)
   if (samePerson) {

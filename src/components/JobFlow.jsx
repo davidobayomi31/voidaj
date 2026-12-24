@@ -490,6 +490,12 @@ export function JobFlow({ job, onChange }) {
       )}
       {error && <p className="auth-error" role="alert">{error}</p>}
       {needsPayout && <Link to="/settings/payments" className="btn brand-outline small"><Icon name="wallet" size={14} /> Add your bank account</Link>}
+      {flow.addLegalName && !needsPayout && (
+        <p className="meta-dim job-legal-name-note">
+          <Icon name="wallet" size={14} /> Add your legal name to your bank details, so we can check the account is yours. Your profile name stays as it is.{' '}
+          <Link to="/settings/payments">Add it</Link>
+        </p>
+      )}
     </section>
   )
 }
