@@ -16,7 +16,7 @@ export function ShareLinkButton({ path, title, text = '', label = 'Share', class
     setTimeout(() => setNote(''), 2500)
   }
   return (
-    <button type="button" className={className} onClick={share} aria-live="polite">
+    <button type="button" className={className} onClick={share} aria-live="polite" aria-label={label ? undefined : (note || 'Share')}>
       <Icon name={note ? 'check' : 'share'} size={14} /> {note || label}
     </button>
   )

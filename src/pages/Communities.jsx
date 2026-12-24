@@ -47,7 +47,7 @@ function PopularCard({ c }) {
       <div className="cm-pop-body">
         <CategoryTag id={tagOf(c)} />
         <b>{c.name}</b>
-        <span>{members(c.memberCount)} members</span>
+        <span>{members(c.memberCount)} {c.memberCount === 1 ? 'member' : 'members'}</span>
         <JoinButton c={c} />
       </div>
     </Link>
@@ -60,7 +60,7 @@ function SuggestRow({ c, why }) {
       <span className="cm-row-photo">{c.cover ? <img src={c.cover} alt="" loading="lazy" /> : <Icon name={c.icon ?? 'community'} size={20} />}</span>
       <span className="cm-row-text">
         <b>{c.name}</b>
-        <em><CategoryTag id={tagOf(c)} /> {members(c.memberCount)} members · {c.scope === 'global' ? 'Global' : c.city || 'Local'}</em>
+        <em><CategoryTag id={tagOf(c)} /> {members(c.memberCount)} {c.memberCount === 1 ? 'member' : 'members'} · {c.scope === 'global' ? 'Global' : c.city || 'Local'}</em>
         {why && <i>{why}</i>}
       </span>
       <JoinButton c={c} />

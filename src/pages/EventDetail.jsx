@@ -139,12 +139,12 @@ export default function EventDetail() {
           <h1>{event.title}</h1>
           {event.ended && <p className="ended-note"><Icon name="clock" size={13} /> This event has ended. It no longer shows in lists.</p>}
           <ul className="evd-facts">
-            <li><Icon name="calendar" size={16} /> {d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}{when.local ? ` · ${when.local}` : ''}{when.yours && <em className="evd-yours"> ({when.yours})</em>}</li>
-            {event.venue && <li><Icon name={event.format === 'online' ? 'monitor' : 'map-pin'} size={16} /> {mapLink(event) ? <a href={mapLink(event)} target="_blank" rel="noopener noreferrer" className="evd-map-link">{event.venue} <Icon name="arrow" size={12} /></a> : event.venue}
-              {appleLink(event) && <> <a href={appleLink(event)} target="_blank" rel="noopener noreferrer" className="evd-apple-link">Apple Maps</a></>}</li>}
-            <li><Icon name={c ? 'community' : event.audience === 'city' ? 'map-pin' : 'globe'} size={16} /> {c ? <Link to={`/community/${c.id}?tab=events`}>{where}</Link> : where}{event.country && event.country !== 'NG' ? ` ${flagOf(event.country)}` : ''}</li>
-            {event.inviteOnly && <li><Icon name="lock" size={16} /> Invite only — the hosts approve who comes</li>}
-            <li><Icon name="users" size={16} /> {count} going{interested ? ` · ${interested} interested` : ''}{spots !== null ? ` · ${spots ? `${spots} place${spots === 1 ? '' : 's'} left` : 'Full'}` : ''}</li>
+            <li><Icon name="calendar" size={16} /> <span>{d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}{when.local ? ` · ${when.local}` : ''}{when.yours && <em className="evd-yours"> ({when.yours})</em>}</span></li>
+            {event.venue && <li><Icon name={event.format === 'online' ? 'monitor' : 'map-pin'} size={16} /> <span>{mapLink(event) ? <a href={mapLink(event)} target="_blank" rel="noopener noreferrer" className="evd-map-link">{event.venue} <Icon name="arrow" size={12} /></a> : event.venue}
+              {appleLink(event) && <> <a href={appleLink(event)} target="_blank" rel="noopener noreferrer" className="evd-apple-link">Apple Maps</a></>}</span></li>}
+            <li><Icon name={c ? 'community' : event.audience === 'city' ? 'map-pin' : 'globe'} size={16} /> <span>{c ? <Link to={`/community/${c.id}?tab=events`}>{where}</Link> : where}{event.country && event.country !== 'NG' ? ` ${flagOf(event.country)}` : ''}</span></li>
+            {event.inviteOnly && <li><Icon name="lock" size={16} /> <span>Invite only — the hosts approve who comes</span></li>}
+            <li><Icon name="users" size={16} /> <span>{count} going{interested ? ` · ${interested} interested` : ''}{spots !== null ? ` · ${spots ? `${spots} place${spots === 1 ? '' : 's'} left` : 'Full'}` : ''}</span></li>
           </ul>
           {status === 'invited' && <p className="evd-invited"><Icon name="mail" size={15} /> You’re invited. Tap Going to take your place.</p>}
           <div className="evd-actions">

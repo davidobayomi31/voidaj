@@ -134,7 +134,7 @@ function Discover({ posts, events, jobs, communities }) {
     ...events.filter((e) => e.cover).slice(0, 3).map((e) => ({ key: e.id, to: `/event/${e.id}`, img: e.cover, title: e.title, sub: e.venue })),
     ...photoPosts.filter((p) => !popular.includes(p)).map((p) => ({ key: p.id, to: `/post/${p.id}`, img: firstPhoto(p), title: (p.title || p.body).slice(0, 40), sub: p.author.name })),
     ...[...communities].filter((c) => c.cover).sort((a, b) => (b.memberCount ?? 0) - (a.memberCount ?? 0)).slice(0, 3)
-      .map((c) => ({ key: c.id, to: `/community/${c.id}`, img: c.cover, title: c.name, sub: `${c.memberCount >= 1000 ? `${(c.memberCount / 1000).toFixed(1)}k` : c.memberCount} members` })),
+      .map((c) => ({ key: c.id, to: `/community/${c.id}`, img: c.cover, title: c.name, sub: `${c.memberCount >= 1000 ? `${(c.memberCount / 1000).toFixed(1)}k` : c.memberCount} ${c.memberCount === 1 ? 'member' : 'members'}` })),
   ]).slice(0, 8)
   const suggested = unique([
     { key: 'photo', to: '/explore?type=people&q=photo', img: '/images/communities/lagos-lens-collective.jpg', title: 'Photographers', sub: 'Near you' },
@@ -152,12 +152,12 @@ function Discover({ posts, events, jobs, communities }) {
       <HotThisWeek posts={posts} />
       <section className="section">
         <div className="row-head"><h2><span className="xp-head-tile trend"><Icon name="zap" size={15} /></span> Trending Now</h2><Link to="/events">See all <Icon name="arrow" size={13} /></Link></div>
-        <div className="rail xp-rail">{trending.map((t) => <PhotoCard key={t.key} {...t} />)}</div>
+        <div className="rail xp-rail">{trending.map(({ key, ...t }) => <PhotoCard key={key} {...t} />)}</div>
       </section>
       <CityNews posts={posts} city={profile.city} />
       <section className="section">
         <div className="row-head"><h2><span className="xp-head-tile pick"><Icon name="sparkle" size={15} /></span> Suggested for You</h2></div>
-        <div className="rail xp-rail">{suggested.map((t) => <PhotoCard key={t.key} {...t} />)}</div>
+        <div className="rail xp-rail">{suggested.map(({ key, ...t }) => <PhotoCard key={key} {...t} />)}</div>
       </section>
       <section className="section">
         <div className="row-head"><h2><span className="xp-head-tile place"><Icon name="map-pin" size={15} /></span> Places</h2></div>

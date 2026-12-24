@@ -100,7 +100,7 @@ const SHEETS = [
   { name: 'new event, filled in', open: async (page) => {
     await page.goto('/add?pick=event')
     await page.getByLabel('Event title').fill('Cake dinner night')
-    await page.getByLabel('Date', { exact: true }).fill('2026-12-30')
+    await page.getByLabel('Date', { exact: true }).fill('2035-12-30')
     await page.getByLabel('Time', { exact: true }).fill('18:00')
   } },
   { name: 'new job', open: async (page) => { await page.goto('/jobs?post=1') } },

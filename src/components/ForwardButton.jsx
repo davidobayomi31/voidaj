@@ -61,7 +61,7 @@ function ForwardSheet({ path, title, onClose }) {
           {groups.filter((g) => match(g.name)).map((g) => (
             <div key={g.id} className="fwd-row">
               <span className="fwd-group" style={{ '--accent': g.accent || 'var(--brand)' }}><Icon name="community" size={16} /></span>
-              <span className="fwd-name"><b>{g.name}</b><em>{g.communityId ? 'Community chat' : 'Group'} · {g.memberCount} members</em></span>
+              <span className="fwd-name"><b>{g.name}</b><em>{g.communityId ? 'Community chat' : 'Group'} · {g.memberCount} {g.memberCount === 1 ? 'member' : 'members'}</em></span>
               {btn(`g:${g.id}`, () => api.sendChatMessage(g.id, text))}
             </div>
           ))}
