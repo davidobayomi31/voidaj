@@ -1119,6 +1119,33 @@ CREATE TABLE IF NOT EXISTS payout_changes (
   created_at BIGINT
 );
 CREATE INDEX IF NOT EXISTS payout_changes_user ON payout_changes (user_id, created_at);
+-- Stripe, for paid jobs in Canadian and US dollars (server/stripe.js). Only
+-- Stripe's own ids and what's safe to show (brand, last four digits).
+CREATE TABLE IF NOT EXISTS stripe_cards (
+  user_id TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL,
+  payment_method TEXT,
+  brand TEXT,
+  last4 TEXT,
+  exp TEXT,
+  country TEXT,
+  signature TEXT,
+  created_at BIGINT
+);
+CREATE TABLE IF NOT EXISTS stripe_accounts (
+  user_id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL UNIQUE,
+  country TEXT NOT NULL,
+  ready INTEGER DEFAULT 0,
+  submitted INTEGER DEFAULT 0,
+  bank_name TEXT,
+  last4 TEXT,
+  created_at BIGINT
+);
+ALTER TABLE payment_setups ADD COLUMN IF NOT EXISTS session_id TEXT;
+ALTER TABLE job_payments ADD COLUMN IF NOT EXISTS session_id TEXT;
+ALTER TABLE job_payments ADD COLUMN IF NOT EXISTS intent_id TEXT;
+ALTER TABLE job_payments ADD COLUMN IF NOT EXISTS charging_at BIGINT;
 -- Everything that happens on a job, with who did it and from where: the
 -- record the team uses for disputes and to answer a bank chargeback.
 CREATE TABLE IF NOT EXISTS job_events (

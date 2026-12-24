@@ -209,3 +209,4 @@
 .bank-list li.on, .bank-list li[role="option"]:hover { background: var(--surface-2, rgba(127, 127, 127, .15)); }
 .bank-list .bank-more { color: var(--text-dim); font-size: 13px; cursor: default; }
 .bank-none { margin: 0; font-size: 14px; line-height: 1.45; }
+.pay-countries { display: flex; flex-wrap: wrap; gap: 8px; }

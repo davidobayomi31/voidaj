@@ -22,6 +22,7 @@ import { geocodeEvent } from './geocode.js'
 import { jobFlowRoutes } from './jobs-flow.js'
 import { noticeEmail } from './email-templates.js'
 import { paymentRoutes } from './payments.js'
+import { deleteCustomer } from './stripe.js'
 import { pricingRoutes, limitsFor } from './pricing.js'
 import { ticketRoutes, cleanTicketTypes, saveTicketTypes, hasTicket } from './tickets.js'
 import { chatExtraRoutes, withExtras, replyTarget, prefsFor, prefView } from './chat-extras.js'
@@ -61,8 +62,8 @@ app.use(requestLogger)
 // default (see cleanMedia and /api/media/uploads below).
 app.use(express.json({
   limit: '25mb',
-  // Paystack signs the exact bytes it sent, so the webhook needs them as-is.
-  verify: (req, _res, buf) => { if (req.originalUrl?.startsWith('/api/paystack/webhook')) req.rawBody = buf },
+  // Paystack and Stripe sign the exact bytes they sent, so the webhook needs them as-is.
+  verify: (req, _res, buf) => { if (/^\/api\/(paystack|stripe)\/webhook/.test(req.originalUrl || '')) req.rawBody = buf },
 }))
 app.use(cookieParser())
 
@@ -711,6 +712,7 @@ async function eraseAccount(id) {
   // Nor from people who've paid for tickets to an event still to come.
   if (await q.get(`SELECT 1 FROM purchases p JOIN events e ON e.id = p.item_id WHERE p.kind = 'ticket' AND p.status = 'paid' AND e.creator_id = ? AND e.date >= ? LIMIT 1`,
     id, new Date().toISOString().slice(0, 10))) return { owes: true, tickets: true }
+  const onStripe = await q.get('SELECT customer_id FROM stripe_cards WHERE user_id = ?', id)
   const owned = await q.all("SELECT community_id FROM memberships WHERE user_id = ? AND role = 'owner'", id)
   await transaction(async (t) => {
     // A community shouldn't lose its owner: hand it to the most senior,
@@ -740,6 +742,8 @@ async function eraseAccount(id) {
       'DELETE FROM payment_cards WHERE user_id = ?',
       'DELETE FROM payout_accounts WHERE user_id = ?',
       'DELETE FROM payout_changes WHERE user_id = ?',
+      'DELETE FROM stripe_cards WHERE user_id = ?',
+      'DELETE FROM stripe_accounts WHERE user_id = ?',
       // Photos of work and evidence they added to jobs (server/job-safety.js).
       'DELETE FROM job_photos WHERE user_id = ?',
       // What they put up for others to see goes with them (Nuel, Dec 20:
@@ -767,6 +771,7 @@ async function eraseAccount(id) {
       job_skills = '[]', portfolio = '[]', socials = '[]', settings = '{}', id_verified = 0, photo_badge = '', plan = '', plan_until = NULL,
       token_version = COALESCE(token_version, 0) + 1, deleted_at = ? WHERE id = ?`, now(), id)
   })
+  if (onStripe) await deleteCustomer(onStripe.customer_id)
   return { ok: true }
 }
 

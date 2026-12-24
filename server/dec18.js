@@ -70,7 +70,7 @@ const DEFAULT_POLICIES = [
   ['retention', 'Data retention', `Public timeline posts move to the owner's archive after ${POST_LIFESPAN_DAYS} days. Unfinished uploads are removed after 24 hours. Verification documents are deleted once a decision is made. Deleted accounts are removed from public view straight away.`],
   ['security', 'Security measures', 'Passwords are hashed with bcrypt. Sessions are signed, httpOnly cookies. Sign-in and password-reset attempts are rate-limited. Admins confirm a 6-digit emailed code before the dashboard opens. Payment details never touch VOIDAJ servers (Paystack holds them).'],
   ['cookies', 'Cookies', 'One sign-in cookie (needed to stay signed in) and one for the admin dashboard. No advertising or tracking cookies. Visit counts use Vercel Analytics, which sets no cookies.'],
-  ['payments', 'Payments', 'Quick Job payments go through Paystack and are split straight to the worker. VOIDAJ takes no cut and never holds the money.'],
+  ['payments', 'Payments', 'Quick Job payments go through Paystack (or Stripe, for Canadian and US dollars) and are split straight to the worker. VOIDAJ takes no cut and never holds the money.'],
 ]
 
 // ── Two-step sign-in for admins (Nuel's security checklist, Dec 6) ──

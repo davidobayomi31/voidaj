@@ -34,3 +34,10 @@ export function nairaInWords(kobo) {
 // it (src/pages/Chats.jsx).
 const MONEY_TALK = /\b\d{10}\b|account\s*(no|number|num)|\bacct\b|\btransfer\b|send (the )?money|\bcash\b|opay|palmpay|moniepoint|\bkuda\b|credit alert|i('| ha)ve paid|\bi paid\b|\bsent it\b|screenshot|receipt/i
 export const moneyTalk = (text) => MONEY_TALK.test(String(text || ''))
+
+const DOLLARS = { CAD: 'Canadian dollars', USD: 'US dollars' }
+export function amountInWords(minor, currency = 'NGN') {
+  if (!DOLLARS[currency]) return nairaInWords(minor)
+  const cents = Math.round(Number(minor) % 100)
+  return `${numberInWords(Number(minor) / 100)} ${DOLLARS[currency]}${cents ? ` and ${numberInWords(cents)} cents` : ''}`
+}
