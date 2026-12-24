@@ -84,7 +84,7 @@ export default function Auth() {
     e.preventDefault()
     // Real names help people trust each other here, so ask for both.
     if (mode === 'register' && form.name.trim().split(/\s+/).filter(Boolean).length < 2) {
-      setError('Please enter your first and last name.')
+      setError('Put your first and last name in the Full name box, with a space between them, like “Ada Obi”.')
       return
     }
     setError(''); setBusy(true)
@@ -242,7 +242,7 @@ export default function Auth() {
             </button>
             {mode === 'register' && (
               <label className="field">
-                <span><Icon name="user" size={14} /> Full name</span>
+                <span><Icon name="user" size={14} /> Full name (first and last)</span>
                 <input value={form.name} onChange={set('name')} placeholder="First and last name" autoComplete="name" autoFocus />
               </label>
             )}
