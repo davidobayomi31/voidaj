@@ -14,6 +14,7 @@ import { LinkCard } from '../components/LinkCard.jsx'
 import { ReportButton } from '../components/ReportButton.jsx'
 import { PostActions } from '../components/PostActions.jsx'
 import { MediaView } from '../components/Media.jsx'
+import { MentionTextarea } from '../components/Mentions.jsx'
 
 // Like and dislike on a take (Nuel, Nov 27: "People should be able to like
 // comment also"; Dec 3: "Include dislike in the replies"). A like is an
@@ -129,7 +130,7 @@ function TakeBox({ value, onChange, ...rest }) {
   const ref = useRef(null)
   useEffect(() => { const el = ref.current; if (el) { el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px` } }, [value])
   return (
-    <textarea ref={ref} rows={1} value={value} onChange={onChange} autoComplete="off" autoCorrect="on" spellCheck enterKeyHint="send"
+    <MentionTextarea ref={ref} rows={1} value={value} onChange={onChange} autoComplete="off" autoCorrect="on" spellCheck enterKeyHint="send"
       data-1p-ignore data-lpignore="true" className="take-box"
       onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }}
       {...rest} />

@@ -585,6 +585,10 @@ a.pf2-idcard:hover { box-shadow: var(--glow-strong); }
 .edit-sheet .field em { font-style: normal; font-weight: 500; color: var(--text-dim); }
 .edit-sheet input, .edit-sheet textarea { font-family: inherit; }
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* A long category name mustn't push the second box past the form's edge
+   (Nuel, Dec 23: Offer a service on a phone). */
+.field-row > * { min-width: 0; }
+.field-row > .field > :is(select, input) { width: 100%; min-width: 0; }
 .edit-photos { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; }
 .edit-photos .cover-picker-frame { aspect-ratio: 16 / 9; }
 .edit-photos .cover-picker:first-child .cover-picker-frame { aspect-ratio: 1; border-radius: 50%; }

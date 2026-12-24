@@ -79,7 +79,7 @@ function Verification() {
   return (
     <>
       <div className="verify-explain">
-        <p><Icon name="badge-check" size={16} className="id-check" /> <b>ID checked</b> means the VOIDAJ team checked your photo ID and a selfie: you’re a real person. It protects people from scams and is what verified-only jobs ask for.</p>
+        <p><Icon name="badge-check" size={16} className="id-check" /> <b>ID checked</b> means the VOIDAJ team watched a short video of you looking up, down, left and right: you’re a real person. It protects people from scams and is what verified-only jobs ask for.</p>
         <p><BlueCheck size={17} /> <b>Verified</b> is the blue check, like Instagram’s: an authentic, notable account, business, community or event. You ask for it below; no ID is needed, and it isn’t a scam check.</p>
       </div>
       <Block title="Get the blue check (Verified)"

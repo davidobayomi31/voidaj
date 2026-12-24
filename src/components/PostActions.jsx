@@ -7,6 +7,7 @@ import * as api from '../api.js'
 import { ReportButton } from './ReportButton.jsx'
 import { Icon } from './Icons.jsx'
 import { MediaButtons, MediaTray } from './Media.jsx'
+import { MentionTextarea } from './Mentions.jsx'
 
 // Edit your own post: words and photos (Nuel, Dec 4). Where it was posted stays.
 function EditPostDialog({ post, onClose, onSaved }) {
@@ -25,7 +26,7 @@ function EditPostDialog({ post, onClose, onSaved }) {
       <form className="card modal-card edit-post" onClick={(e) => e.stopPropagation()} onSubmit={save}>
         <h3>Edit post</h3>
         {(community || post.title) && <input className="fc-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" maxLength={140} />}
-        <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={5} autoFocus aria-label="Post text" />
+        <MentionTextarea value={body} onChange={(e) => setBody(e.target.value)} rows={5} autoFocus aria-label="Post text" />
         <MediaTray media={media} setMedia={setMedia} large />
         {error && <p className="auth-error">{error}</p>}
         <div className="composer-foot">

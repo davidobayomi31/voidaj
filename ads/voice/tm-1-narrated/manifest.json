@@ -1,6 +1,77 @@
 {
   "ad": "tm-1-narrated",
-  "dur": 28.5,
+  "dur": 33.35,
+  "pageDur": 28.5,
+  "warp": [
+    [
+      0,
+      0
+    ],
+    [
+      0.2,
+      0.2
+    ],
+    [
+      1.63,
+      1.4
+    ],
+    [
+      4.52,
+      3.9
+    ],
+    [
+      8.27,
+      6.85
+    ],
+    [
+      9.46,
+      7.95
+    ],
+    [
+      10.65,
+      9.05
+    ],
+    [
+      12.89,
+      10.55
+    ],
+    [
+      14.24,
+      11.9
+    ],
+    [
+      17.37,
+      15
+    ],
+    [
+      19.27,
+      16.9
+    ],
+    [
+      21.57,
+      19.2
+    ],
+    [
+      23.5,
+      20.7
+    ],
+    [
+      26.31,
+      22.6
+    ],
+    [
+      28.16,
+      24.2
+    ],
+    [
+      30.24,
+      25.6
+    ],
+    [
+      33.35,
+      28.5
+    ]
+  ],
   "clips": [
     {
       "t": 0.2,
@@ -8,56 +79,56 @@
       "kind": "voice",
       "who": "narrator",
       "text": "This is Tunde.",
-      "len": 1.2,
+      "len": 1.25,
       "vol": 1
     },
     {
-      "t": 1.4,
+      "t": 1.63,
       "file": "1-narrator.mp3",
       "kind": "voice",
       "who": "narrator",
       "text": "His tap has been leaking for three weeks.",
-      "len": 2.35,
+      "len": 2.71,
       "vol": 1
     },
     {
-      "t": 3.9,
+      "t": 4.52,
       "file": "2-femi.mp3",
       "kind": "voice",
       "who": "femi",
-      "text": "Bro! I know a plumber. He's coming tomorrow!",
-      "len": 2.48,
+      "text": "[excited] Bro! I know a plumber. He's coming tomorrow!",
+      "len": 3.57,
       "vol": 1
     },
     {
-      "t": 6.85,
+      "t": 8.27,
       "file": "3-femi.mp3",
       "kind": "voice",
       "who": "femi",
-      "text": "Tomorrow.",
-      "len": 0.86,
+      "text": "[casually] Tomorrow.",
+      "len": 1.01,
       "vol": 1
     },
     {
-      "t": 7.95,
+      "t": 9.46,
       "file": "4-femi.mp3",
       "kind": "voice",
       "who": "femi",
       "text": "Tomorrow!",
-      "len": 0.86,
+      "len": 1.01,
       "vol": 1
     },
     {
-      "t": 9.05,
+      "t": 10.65,
       "file": "5-femi.mp3",
       "kind": "voice",
       "who": "femi",
       "text": "Tomorrow, I promise.",
-      "len": 1.46,
+      "len": 2.06,
       "vol": 1
     },
     {
-      "t": 10.55,
+      "t": 12.89,
       "file": "6-tunde.mp3",
       "kind": "voice",
       "who": "tunde",
@@ -66,75 +137,75 @@
       "vol": 1
     },
     {
-      "t": 11.9,
+      "t": 14.24,
       "file": "7-narrator.mp3",
       "kind": "voice",
       "who": "narrator",
       "text": "So he tried Voidaj. Quick Jobs.",
-      "len": 2.29,
+      "len": 2.95,
       "vol": 1
     },
     {
-      "t": 15,
+      "t": 17.37,
       "file": "8-chidi.mp3",
       "kind": "voice",
       "who": "chidi",
       "text": "I'm ten minutes away.",
-      "len": 1.33,
+      "len": 1.35,
       "vol": 1
     },
     {
-      "t": 16.9,
+      "t": 19.27,
       "file": "9-narrator.mp3",
       "kind": "voice",
       "who": "narrator",
       "text": "Chidi. Verified.",
-      "len": 1.22,
+      "len": 1.82,
       "vol": 1
     },
     {
-      "t": 19.2,
+      "t": 21.57,
       "file": "10-tunde.mp3",
       "kind": "voice",
       "who": "tunde",
-      "text": "Ah! Same day?!",
-      "len": 1.28,
+      "text": "[surprised] Ah! Same day?!",
+      "len": 1.75,
       "vol": 1
     },
     {
-      "t": 20.7,
+      "t": 23.5,
       "file": "11-femi.mp3",
       "kind": "voice",
       "who": "femi",
-      "text": "Bro, he's coming tomorrow o!",
-      "len": 1.33,
+      "text": "[cheerfully] Bro, he's coming tomorrow o!",
+      "len": 2.63,
       "vol": 1
     },
     {
-      "t": 22.6,
+      "t": 26.31,
       "file": "12-tunde.mp3",
       "kind": "voice",
       "who": "tunde",
-      "text": "Tell him to rest.",
-      "len": 1.15,
+      "text": "[deadpan] Tell him to rest.",
+      "len": 1.67,
       "vol": 1
     },
     {
-      "t": 24.2,
+      "t": 28.16,
       "file": "13-narrator.mp3",
       "kind": "voice",
       "who": "narrator",
       "text": "Tomorrow never comes.",
-      "len": 1.38,
+      "len": 1.9,
       "vol": 1
     },
     {
-      "t": 25.6,
+      "t": 30.24,
       "file": "14-hype.mp3",
       "kind": "voice",
       "who": "hype",
-      "text": "Quick Jobs does. On Voidaj.",
-      "len": 2.27,
+      "text": "[excited] Quick Jobs does. On Voidaj.",
+      "len": 2.71,
       "vol": 1
     },
     {
@@ -146,7 +217,7 @@
       "vol": 0.5
     },
     {
-      "t": 3.8,
+      "t": 4.404,
       "file": "sfx-ping.mp3",
       "kind": "sfx",
       "name": "ping",
@@ -154,7 +225,7 @@
       "vol": 0.5
     },
     {
-      "t": 11.8,
+      "t": 14.14,
       "file": "sfx-whoosh.mp3",
       "kind": "sfx",
       "name": "whoosh",
@@ -162,7 +233,7 @@
       "vol": 0.4
     },
     {
-      "t": 14.2,
+      "t": 16.562,
       "file": "sfx-pop.mp3",
       "kind": "sfx",
       "name": "pop",
@@ -170,7 +241,7 @@
       "vol": 0.5
     },
     {
-      "t": 14.9,
+      "t": 17.269,
       "file": "sfx-ping.mp3",
       "kind": "sfx",
       "name": "ping",
@@ -178,7 +249,7 @@
       "vol": 0.5
     },
     {
-      "t": 16.5,
+      "t": 18.87,
       "file": "sfx-knock.mp3",
       "kind": "sfx",
       "name": "knock",
@@ -186,7 +257,7 @@
       "vol": 0.6
     },
     {
-      "t": 19.1,
+      "t": 21.47,
       "file": "sfx-chime.mp3",
       "kind": "sfx",
       "name": "chime",
@@ -194,7 +265,7 @@
       "vol": 0.5
     },
     {
-      "t": 20.6,
+      "t": 23.371,
       "file": "sfx-ping.mp3",
       "kind": "sfx",
       "name": "ping",
@@ -202,12 +273,20 @@
       "vol": 0.5
     },
     {
-      "t": 24,
+      "t": 27.929,
       "file": "sfx-whoosh.mp3",
       "kind": "sfx",
       "name": "whoosh",
       "len": 1.17,
       "vol": 0.4
+    },
+    {
+      "t": 0,
+      "file": "music-tomorrow.mp3",
+      "kind": "music",
+      "style": "tomorrow",
+      "len": 34.84,
+      "vol": 0.32
     }
   ]
 }

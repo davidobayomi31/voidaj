@@ -1,14 +1,16 @@
 // Ways a real person hit an error on sign-up and sign-in that the older
 // tests didn't try (Dec 23 audit). Each one is the server half; the
 // browser half is in e2e/.
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { app, request, signUp } from './helpers.js'
-import q from '../server/db.js'
+import q, { init } from '../server/db.js'
 
 const unique = () => Math.random().toString(36).slice(2, 10)
 const body = (email) => ({ name: 'Code Person', email, password: 'correct-horse-battery', birthDate: '2000-01-01' })
 
 describe('sign-up and sign-in errors (Dec 23)', () => {
+  // The first test clears a table before any request has created it.
+  beforeAll(() => init())
   afterEach(async () => {
     process.env.RATE_LIMITS = 'off'
     delete process.env.SIGNUP_CODE_FIRST
@@ -56,7 +58,7 @@ describe('sign-up and sign-in errors (Dec 23)', () => {
     expect(res.body.error).toMatch(/finished creating/)
     // Someone with no sign-up at all still gets the plain answer.
     const nobody = await request(app).post('/api/auth/login').send({ email: `nobody-${unique()}@example.com`, password: 'x' })
-    expect(nobody.body.error).toBe('Wrong email or password.')
+    expect(nobody.body.error).toBe('Wrong email, username or password.')
   })
 
   it('does not lock everyone on one network out after 10 wrong tries on other accounts', async () => {

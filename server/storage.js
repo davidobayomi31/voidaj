@@ -174,10 +174,11 @@ export async function storeBytes(bytes, type, folder, ownerId = null) {
     const key = newKey(folder, type)
     const res = await fetch(r2Link('PUT', key), { method: 'PUT', headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=31536000, immutable' }, body: bytes })
     if (!res.ok) {
-      console.error('R2 upload failed:', res.status, (await res.text().catch(() => '')).slice(0, 200))
-      throw new Error('Couldn’t save that file. Try again in a moment.')
-    }
-    return r2Prefix() + key
+      // Nuel, Dec 20: ad and profile photos failed with "Couldn't save that
+      // file". A bucket hiccup no longer fails the upload: fall through to
+      // the next place that can hold it.
+      console.error('R2 upload failed, falling back:', res.status, (await res.text().catch(() => '')).slice(0, 200))
+    } else return r2Prefix() + key
   }
   if (storageReady()) {
     const key = newKey(folder, type)
@@ -187,10 +188,8 @@ export async function storeBytes(bytes, type, folder, ownerId = null) {
       body: bytes,
     })
     if (!res.ok) {
-      console.error('Supabase Storage upload failed:', res.status, await res.text().catch(() => ''))
-      throw new Error('Couldn’t save that file. Try again in a moment.')
-    }
-    return publicPrefix() + key
+      console.error('Supabase Storage upload failed, falling back to the database:', res.status, await res.text().catch(() => ''))
+    } else return publicPrefix() + key
   }
   const id = crypto.randomUUID()
   await q.run('INSERT INTO images (id, type, data, folder, owner_id, size, complete, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)',
@@ -214,7 +213,7 @@ export async function storeDataUrl(dataUrl, folder, ownerId = null) {
 
 // ── Uploads the browser sends itself ──
 // start → (signed upload to Supabase) or (chunks to the database) → finish.
-export async function startUpload({ type, size, folder, ownerId }) {
+export async function startUpload({ type, size, folder, ownerId, fallback = false }) {
   type = String(type || '').split(';')[0].toLowerCase()
   const kind = kindOf(type)
   if (!MEDIA_EXT[type] || !kind) throw new Error('That file type isn’t supported.')
@@ -223,17 +222,19 @@ export async function startUpload({ type, size, folder, ownerId }) {
   if (size > maxBytes(kind, type)) {
     throw new Error(`That ${kind === 'video' ? 'video' : 'file'} is too large (${Math.round(maxBytes(kind, type) / 1024 / 1024)}MB max).`)
   }
-  if (r2Ready()) {
+  // fallback: the browser's direct upload failed, so take it in pieces here
+  // (Nuel, Dec 20: "Couldn't save that file" on ads and profile photos).
+  if (r2Ready() && !fallback) {
     const key = newKey(folder, type)
     return { mode: 'direct', uploadUrl: r2Link('PUT', key, 600, { 'content-type': type }), src: r2Prefix() + key, type }
   }
-  if (storageReady()) {
+  if (storageReady() && !fallback) {
     const key = newKey(folder, type)
     const res = await supa(`/object/upload/sign/${BUCKET()}/${key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
     const data = await res.json().catch(() => ({}))
     if (!res.ok || !data.url) {
       console.error('Supabase signed upload failed:', res.status, JSON.stringify(data).slice(0, 200))
-      throw new Error('Couldn’t start the upload. Try again in a moment.')
+      return startUpload({ type, size, folder, ownerId, fallback: true })
     }
     return { mode: 'direct', uploadUrl: `${SUPABASE_URL()}/storage/v1${data.url}`, src: publicPrefix() + key, type }
   }

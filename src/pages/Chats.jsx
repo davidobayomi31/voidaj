@@ -22,6 +22,7 @@ import { showVerifiedTick } from '../verification.js'
 import { moneyTalk } from '../money-words.js'
 import PageTip from '../components/PageTip.jsx'
 import { LinkCard } from '../components/LinkCard.jsx'
+import { GroupPeople } from '../components/GroupPeople.jsx'
 import { NameBadges } from '../components/Badges.jsx'
 
 // ── Helpers ────────────────────────────────────────────────────────────
@@ -166,7 +167,7 @@ function Thread({ messages, meId, other, isGroup, intro }) {
               {m.context && <OriginCard context={m.context} compact />}
               {m.media?.length > 0 && <div className="dm-media" title={stamp(m.createdAt)}><MediaView media={m.media} /></div>}
               {m.body && <div className="dm-bubble" title={stamp(m.createdAt)}>{m.body}</div>}
-              {m.expiresAt && <span className="dm-vanish-mark" title={`Disappears ${stamp(m.expiresAt)}`}><Icon name="clock" size={11} /> Disappears after a day</span>}
+              {m.expiresAt && <span className="dm-vanish-mark" title={`Disappears ${stamp(m.expiresAt)}`}><Icon name="clock" size={11} /> Disappears after {VANISH_LABEL[Math.round((m.expiresAt - m.createdAt) / 1000)] || 'a while'}</span>}
               {m.body && <LinkCard text={m.body} />}
               {!isGroup && !mine && moneyTalk(m.body) && <MoneyNote />}
               {last && <Delivery m={m} mine={mine} isGroup={isGroup} />}
@@ -178,16 +179,10 @@ function Thread({ messages, meId, other, isGroup, intro }) {
   )
 }
 
-// `vanish` adds the disappearing-messages switch (direct messages only; a
-// Neighbour referral unlock, see /invite).
-function Composer({ onSend, placeholder = 'Type a message…', pending, onDropPending, vanish = false }) {
+function Composer({ onSend, placeholder = 'Type a message…', pending, onDropPending }) {
   const [text, setText] = useState('')
   const [media, setMedia] = useState([])
   const [sending, setSending] = useState(false)
-  const [disappear, setDisappear] = useState(false)
-  const [showLock, setShowLock] = useState(false)
-  const unlocks = useUnlocks()
-  const canVanish = unlocks.has('disappearing-messages')
   const inputRef = useRef(null)
   const submit = async (e) => {
     e.preventDefault()
@@ -195,7 +190,7 @@ function Composer({ onSend, placeholder = 'Type a message…', pending, onDropPe
     if ((!body && !media.length) || sending) return
     setSending(true)
     try {
-      await onSend(body, media, { disappear: vanish && canVanish && disappear })
+      await onSend(body, media)
       setText(''); setMedia([])
     } catch (err) { alert(err.message) }
     setSending(false)
@@ -211,18 +206,8 @@ function Composer({ onSend, placeholder = 'Type a message…', pending, onDropPe
         </div>
       )}
       <MediaTray media={media} setMedia={setMedia} large />
-      {vanish && showLock && !canVanish && <LockedNoteFor data={unlocks.data} id="disappearing-messages" compact />}
-      {vanish && disappear && canVanish && <div className="dm-pending"><Icon name="clock" size={14} /><span>Disappearing messages are on: what you send now is deleted a day after you send it.</span></div>}
       <div className="dm-composer-pill">
         <MediaButtons media={media} setMedia={setMedia} className="dm-composer-icons" />
-        {vanish && (
-          <button type="button" className={`dm-icon-btn dm-vanish-toggle ${disappear && canVanish ? 'on' : ''}`}
-            aria-pressed={disappear && canVanish} aria-label={canVanish ? 'Disappearing messages' : 'Disappearing messages, locked'}
-            title={canVanish ? 'Disappearing messages' : 'Disappearing messages (locked)'}
-            onClick={() => (canVanish ? setDisappear((d) => !d) : setShowLock((v) => !v))}>
-            <Icon name={canVanish ? 'clock' : 'lock'} size={16} />
-          </button>
-        )}
         <input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} aria-label="Message" />
         <button type="submit" className="dm-send-round" disabled={sending || (!text.trim() && !media.length)} aria-label="Send">
           <Icon name="send" size={18} />
@@ -281,18 +266,51 @@ function NewMessage({ profile, onPick, onClose }) {
 const pendingLink = (p) => ({ job: `/jobs?job=${p.id}`, post: `/post/${p.id}`, event: `/event/${p.id}`, community: `/community/${p.id}`, profile: `/profile/${p.id}`, map: '/home' }[p.kind])
 
 // ── Inbox ──────────────────────────────────────────────────────────────
+// Disappearing messages (Nuel, Dec 20): a timer for the whole conversation
+// that both people see and either can change. Setting one is a Neighbour
+// referral unlock when that lock is on (see /invite); Off always works.
+const VANISH_LABEL = { 0: 'Off', 86400: '24 hours', 604800: '7 days', 7776000: '90 days' }
+function VanishPicker({ value, onChange }) {
+  const [open, setOpen] = useState(false)
+  const unlocks = useUnlocks()
+  const locked = unlocks.ready && !unlocks.has('disappearing-messages')
+  return (
+    <span className="dm-vanish">
+      <button type="button" className={`dm-icon-btn${value ? ' on' : ''}`} aria-label="Disappearing messages" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Icon name="clock" size={22} />
+      </button>
+      {open && (
+        <span className="dm-vanish-menu" role="menu">
+          <b>Disappearing messages</b>
+          <em>New messages in this chat vanish for both of you after:</em>
+          {locked && <LockedNoteFor data={unlocks.data} id="disappearing-messages" compact />}
+          {Object.entries(VANISH_LABEL).map(([secs, label]) => (
+            <button key={secs} type="button" disabled={locked && secs !== '0'} role="menuitemradio" aria-checked={Number(secs) === value} className={Number(secs) === value ? 'on' : ''}
+              onClick={() => { setOpen(false); onChange(Number(secs)) }}>
+              {Number(secs) === value && <Icon name="check" size={14} />} {label}
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
+  )
+}
+
 export default function Chats() {
   const { user, profile, loading } = useApp()
   const [params, setParams] = useSearchParams()
   const [tab, setTab] = useState(params.get('tab') === 'groups' ? 'groups' : 'direct')
   const [conversations, setConversations] = useState([])
   const [chats, setChats] = useState([])
+  const [chatsReady, setChatsReady] = useState(false)
+  const [showPeople, setShowPeople] = useState(false)
   const [activeDm, setActiveDm] = useState(params.get('dm') || null)
   // ?chat=<id> opens that group straight away (an event's Event Circle).
   const [activeGroup, setActiveGroup] = useState(params.get('chat') || null)
   const [dmUser, setDmUser] = useState(null)
   // Whether a block stands between you and the person in the open chat.
   const [block, setBlock] = useState({ blocked: false, blockedYou: false })
+  const [vanish, setVanishState] = useState(0)
   const [messages, setMessages] = useState([])
   const [search, setSearch] = useState('')
   // Typing a name also finds people you haven't messaged yet.
@@ -332,7 +350,7 @@ export default function Chats() {
   }, [pending?.kind, pending?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadConversations = () => api.listConversations().then(setConversations).catch(() => {})
-  const loadChats = () => api.listChats().then(setChats).catch(() => {})
+  const loadChats = () => api.listChats().then((c) => { setChats(c); setChatsReady(true) }).catch(() => {})
   useEffect(() => { if (user) { loadConversations(); loadChats() } }, [user]) // eslint-disable-line
 
   // Open a DM thread.
@@ -340,8 +358,8 @@ export default function Chats() {
     if (tab !== 'direct' || !activeDm) return
     setMessages([])
     setBlock({ blocked: false, blockedYou: false })
-    api.getThread(activeDm).then(({ other, messages, blocked, blockedYou }) => {
-      setDmUser(other); setMessages(messages); setBlock({ blocked: !!blocked, blockedYou: !!blockedYou }); loadConversations()
+    api.getThread(activeDm).then(({ other, messages, blocked, blockedYou, vanish: v }) => {
+      setDmUser(other); setMessages(messages); setBlock({ blocked: !!blocked, blockedYou: !!blockedYou }); setVanishState(Number(v) || 0); loadConversations()
     }).catch(() => api.getUser(activeDm).then(setDmUser).catch(() => {}))
   }, [activeDm, tab]) // eslint-disable-line
 
@@ -389,17 +407,11 @@ export default function Chats() {
     setParams(t === 'groups' ? { tab: 'groups' } : {}, { replace: true })
   }
   const openDm = (id) => { if (id !== activeDm && pending?.kind !== 'person') setPending(null); setTab('direct'); setActiveDm(id); setComposing(false); setParams({ dm: id }, { replace: true }) }
-  const openGroup = async (chat) => {
-    if (!chat.joined) {
-      const updated = await api.joinChat(chat.id)
-      setChats((cs) => cs.map((c) => (c.id === chat.id ? updated : c)))
-    }
-    setActiveGroup(chat.id)
-  }
-  const closeThread = () => { setPending(null); setActiveDm(null); setActiveGroup(null); setDmUser(null); setParams(tab === 'groups' ? { tab: 'groups' } : {}, { replace: true }) }
+  const openGroup = (chat) => { setShowPeople(false); setActiveGroup(chat.id) }
+  const closeThread = () => { setShowPeople(false); setPending(null); setActiveDm(null); setActiveGroup(null); setDmUser(null); setParams(tab === 'groups' ? { tab: 'groups' } : {}, { replace: true }) }
 
-  const sendDm = async (body, media, opts) => {
-    const msg = await api.sendMessage(activeDm, body, media, pending, opts)
+  const sendDm = async (body, media) => {
+    const msg = await api.sendMessage(activeDm, body, media, pending)
     setPending(null)
     setMessages((m) => [...m, msg]); loadConversations()
   }
@@ -412,6 +424,8 @@ export default function Chats() {
     if (!groupName.trim()) return
     const chat = await api.createChat({ name: groupName.trim(), description: '' })
     setChats((cs) => [chat, ...cs]); setGroupName(''); setNewGroup(false); setActiveGroup(chat.id)
+    // Nobody can find a new group, so the next step is adding people.
+    setShowPeople(true)
   }
 
   const needle = search.trim().toLowerCase()
@@ -523,7 +537,7 @@ export default function Chats() {
                     <span className="dm-item-text">
                       <span className="dm-item-name">{c.name}</span>
                       <span className="dm-item-preview">
-                        <span className="dm-item-last">{c.joined ? (c.lastMessage || `${c.memberCount} member${c.memberCount === 1 ? '' : 's'}`) : 'Tap to join'}</span>
+                        <span className="dm-item-last">{c.lastMessage || `${c.memberCount} member${c.memberCount === 1 ? '' : 's'}`}</span>
                         {c.lastMessage && <><span className="dm-item-dot">·</span><span>{shortAgo(c.lastAt)}</span></>}
                       </span>
                     </span>
@@ -547,8 +561,10 @@ export default function Chats() {
                     <span className="dm-muted">{dmUser.title || 'Voidaj member'}</span>
                   </span>
                 </Link>
+                <VanishPicker value={vanish} onChange={async (secs) => { try { setVanishState(await api.setVanish(dmUser.id, secs)) } catch (e) { alert(e.message) } }} />
                 <Link to={`/profile/${dmUser.id}`} className="dm-icon-btn" aria-label="Profile details"><Icon name="info" size={24} /></Link>
               </header>
+              {vanish > 0 && <div className="dm-vanish-bar"><Icon name="clock" size={14} /> Disappearing messages are on. New messages vanish after {VANISH_LABEL[vanish]}.</div>}
               {(threadContext || pending) && BANNER.includes((threadContext && !pending ? threadContext : pending)?.kind) && <div className="dm-origin-bar"><OriginCard context={threadContext && !pending ? threadContext : { ...pending, link: pendingLink(pending) }} /></div>}
               {(threadContext || pending)?.kind === 'job' && <MoneyNote />}
               <Thread
@@ -570,7 +586,7 @@ export default function Chats() {
               ) : block.blockedYou ? (
                 <div className="dm-blocked"><span>You can’t reply to this conversation.</span></div>
               ) : (
-                <Composer onSend={sendDm} pending={pending} onDropPending={() => setPending(null)} vanish />
+                <Composer onSend={sendDm} pending={pending} onDropPending={() => setPending(null)} />
               )}
             </>
           )}
@@ -579,14 +595,14 @@ export default function Chats() {
             <>
               <header className="dm-pane-head">
                 <button className="dm-icon-btn dm-back" onClick={closeThread} aria-label="Back"><Icon name="back" size={22} /></button>
-                <div className="dm-pane-who">
+                <button type="button" className="dm-pane-who gp-open" onClick={() => setShowPeople(true)}>
                   <Face user={group} size={44} group />
                   <span>
                     <strong>{group.name}</strong>
                     <span className="dm-muted">{group.memberCount} member{group.memberCount === 1 ? '' : 's'}</span>
                   </span>
-                </div>
-                <span />
+                </button>
+                <button type="button" className="dm-icon-btn" onClick={() => setShowPeople(true)} aria-label="People in this group"><Icon name="users" size={22} /></button>
               </header>
               <Thread
                 messages={messages} meId={user.id} isGroup
@@ -602,6 +618,15 @@ export default function Chats() {
             </>
           )}
 
+          {tab === 'groups' && activeGroup && !group && chatsReady && (
+            <div className="dm-empty">
+              <span className="dm-empty-ring"><Icon name="lock" size={44} /></span>
+              <strong>You’re not in this group</strong>
+              <span className="dm-muted">Group chats are only for the people in them. Ask someone in it to add you.</span>
+              <button className="dm-primary" onClick={closeThread}>Back to your groups</button>
+            </div>
+          )}
+
           {!threadOpen && (
             <div className="dm-empty">
               <span className="dm-empty-ring"><Icon name={tab === 'groups' ? 'users' : 'send'} size={44} /></span>
@@ -615,6 +640,10 @@ export default function Chats() {
         </section>
       </div>
 
+      {showPeople && group && (
+        <GroupPeople group={group} meId={user.id} onChange={loadChats} onClose={() => setShowPeople(false)}
+          onLeft={() => { closeThread(); setMessages([]); loadChats() }} />
+      )}
       {composing && <NewMessage profile={profile} onPick={openDm} onClose={() => setComposing(false)} />}
     </div>
   )

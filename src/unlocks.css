@@ -71,6 +71,5 @@
 .vedit-filter.locked .thumb::after { content: ''; position: absolute; inset: 0; background: rgba(0, 0, 0, 0.45); }
 .vedit-filter.locked .thumb svg { position: absolute; z-index: 1; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #fff; }
 
-/* Disappearing messages: the switch by the message box, and the timer on a message. */
-.dm-vanish-toggle.on { color: var(--brand); background: var(--brand-soft); }
+/* Disappearing messages: the timer on a message. */
 .dm-vanish-mark { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; opacity: 0.75; }

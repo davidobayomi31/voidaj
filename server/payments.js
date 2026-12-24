@@ -23,6 +23,7 @@
 // work as before (payment arranged between the two people).
 import { sweepUploads, moveInlineMedia } from './storage.js'
 import { keepActiveTick } from './dec18.js'
+import { expireOldChecks } from './id-checks.js'
 import crypto from 'crypto'
 import q, { getUserById } from './db.js'
 import { requireAuth } from './auth.js'
@@ -680,6 +681,14 @@ export function paymentRoutes(app) {
     if (!env('CRON_SECRET') || req.get('authorization') !== `Bearer ${env('CRON_SECRET')}`) return res.status(401).end()
     // Uploads that were started but never finished (server/storage.js).
     await sweepUploads()
+    // Accounts deleted before Dec 21 left their posts, businesses and ads up.
+    const gone = 'SELECT id FROM users WHERE deleted_at IS NOT NULL'
+    await q.run(`UPDATE posts SET hidden = 1 WHERE hidden = 0 AND author_id IN (${gone})`).catch(() => {})
+    await q.run(`DELETE FROM ads WHERE owner_id IN (${gone})`).catch(() => {})
+    // Disappearing messages whose time is up are deleted for good.
+    await q.run('DELETE FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at < ?', Date.now()).catch(() => {})
+    // Face videos nobody reviewed within 14 days, as the Privacy policy says.
+    await expireOldChecks().catch((e) => console.error('expireOldChecks:', e.message))
     // Old photos still kept inside rows move out a few at a time (egress fix).
     const mediaMoved = await moveInlineMedia().catch((e) => { console.error('moveInlineMedia:', e.message); return 0 })
     // Keep Active: 7-day notices and moving old public posts to archives.

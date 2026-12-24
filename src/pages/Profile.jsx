@@ -39,6 +39,7 @@ import { findCity } from '../places.js'
 import { GENDER_OPTIONS, isGenderCode, genderLabel } from '../gender.js'
 import { NameBadges, BlueCheck } from '../components/Badges.jsx'
 import { hasBlueCheck, BLUE_CHECK_NOTE } from '../verification.js'
+import { ForwardButton } from '../components/ForwardButton.jsx'
 
 const PRIVACY_LEVELS = [
   { id: 'exact', label: 'Exact area' },
@@ -685,6 +686,7 @@ export default function Profile() {
                   </Link>
                   {/* Nuel, Dec 17: "Share profile url also". */}
                   <ShareMenuItem user={user} />
+                  <ForwardButton path={user.handle ? `/u/${user.handle.replace(/^@/, '')}` : `/profile/${user.id}`} title={user.name} label="Send profile in chat" className="" />
                   <FavoriteButton item={{ kind: 'person', id: user.id, title: user.name, subtitle: user.title, href: `/profile/${user.id}` }} label />
                 </ProfileMore>
               </span>

@@ -37,7 +37,7 @@ export const UNLOCK_TIERS = [
   {
     tier: 2, level: 2, friends: 15,
     unlocks: [
-      { id: 'disappearing-messages', name: 'Disappearing messages', blurb: 'Messages you send vanish a day after you send them.' },
+      { id: 'disappearing-messages', name: 'Disappearing messages', blurb: 'Set a chat’s messages to vanish after 24 hours, 7 days or 90 days.' },
       { id: 'status-extras', name: 'Status extras', blurb: 'Statuses that stay up for 48 hours, and more backgrounds.' },
     ],
   },

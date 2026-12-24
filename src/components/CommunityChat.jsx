@@ -14,12 +14,12 @@ export function CommunityChat({ community, isMember }) {
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    if (!user) return setChats([])
-    api.listChats().then((all) => setChats(all.filter((c) => c.communityId === community.id))).catch(() => setChats([]))
-  }, [community.id, user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (!user || !isMember) return setChats([])
+    api.communityChats(community.id).then(setChats).catch(() => setChats([]))
+  }, [community.id, user?.id, isMember]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const open = async (chat) => {
-    if (!chat.joined) await api.joinChat(chat.id)
+    try { if (!chat.joined) await api.joinChat(chat.id) } catch (err) { return alert(err.message) }
     navigate(`/chats?tab=groups&chat=${chat.id}`)
   }
   const start = async (e) => {
@@ -31,10 +31,11 @@ export function CommunityChat({ community, isMember }) {
   }
 
   if (!user) return <p className="meta-dim empty-note">Sign in to chat with this community.</p>
+  if (!isMember) return <p className="meta-dim empty-note">Join the community to see its chats. They’re for members only.</p>
   if (chats === null) return <p className="meta-dim">Loading…</p>
   return (
     <div className="cm-chat">
-      {chats.length === 0 && <p className="meta-dim empty-note">No chats here yet.{isMember ? ' Start the first one.' : ''}</p>}
+      {chats.length === 0 && <p className="meta-dim empty-note">No chats here yet. Start the first one.</p>}
       <ul className="cm-chat-list">
         {chats.map((c) => (
           <li key={c.id}>
@@ -46,12 +47,10 @@ export function CommunityChat({ community, isMember }) {
           </li>
         ))}
       </ul>
-      {isMember ? (
-        <form className="cm-chat-new" onSubmit={start}>
-          <input className="job-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Start a chat, e.g. Weekend meetups" maxLength={60} aria-label="Chat name" />
-          <button className="btn primary small" disabled={!name.trim() || busy}><Icon name="plus" size={14} /> Start chat</button>
-        </form>
-      ) : <p className="meta-dim">Join the community to start a chat.</p>}
+      <form className="cm-chat-new" onSubmit={start}>
+        <input className="job-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Start a chat, e.g. Weekend meetups" maxLength={60} aria-label="Chat name" />
+        <button className="btn primary small" disabled={!name.trim() || busy}><Icon name="plus" size={14} /> Start chat</button>
+      </form>
     </div>
   )
 }

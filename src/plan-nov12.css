@@ -1125,6 +1125,11 @@ body { background-attachment: fixed; }
 .hero-x-side .hero-x-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; box-sizing: border-box; }
 .hero-x-side .hero-x-stats a { min-width: 0; padding: 10px 6px; }
 .hero-x-side .hero-x-stats span { font-size: 10px; letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Visitors have three tiles, not four stats: without this the members'
+   four-column grid left an empty column and squashed the labels into each
+   other (Nuel, Dec 22: "Bug"). */
+.hero-x-side .hero-x-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.hero-x-side .hero-x-tiles span { white-space: normal; overflow: visible; line-height: 1.3; }
 /* On phones the capitals don't fit four in a row: plain case, a touch smaller. */
 @media (max-width: 480px) {
   .hero-x-side .hero-x-stats a { padding: 8px 4px; align-items: center; text-align: center; }
@@ -1149,18 +1154,19 @@ body { background-attachment: fixed; }
 }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 
-/* The "You" menu on a phone: a sheet from the bottom (Dec 3: the dropdown
+/* The "You" menu on a phone: a panel from the right, the side its button is
+   on (Nuel, Dec 23; it came up from the bottom before. Dec 3: the dropdown
    covered the whole page). Your things as tiles, settings as a short list. */
 body.sheet-open { overflow: hidden; }
-.me-sheet-backdrop { position: fixed; inset: 0; z-index: 1000; background: rgba(5, 8, 16, .45); display: flex; align-items: flex-end; animation: sheet-fade .2s ease-out; }
-.me-sheet { width: 100%; max-height: 82dvh; overflow-y: auto; overscroll-behavior: contain; background: var(--surface); color: var(--text); border-radius: 22px 22px 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom, 0px)); box-shadow: 0 -12px 40px -12px rgba(0,0,0,.5); animation: sheet-up .25s var(--ease-out, ease-out); }
-.me-sheet-grab { display: block; width: 40px; height: 4px; border-radius: 99px; background: var(--border-strong, rgba(127,127,127,.4)); margin: 2px auto 12px; }
+.me-sheet-backdrop { position: fixed; inset: 0; z-index: 1000; background: rgba(5, 8, 16, .45); display: flex; justify-content: flex-end; animation: sheet-fade .2s ease-out; }
+.me-sheet { display: flex; flex-direction: column; width: min(320px, 86vw); height: 100%; overflow-y: auto; overscroll-behavior: contain; background: var(--surface); color: var(--text); border-radius: 22px 0 0 22px; padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px)); box-shadow: -12px 0 40px -12px rgba(0,0,0,.5); animation: sheet-side .25s var(--ease-out, ease-out); }
 .me-sheet-head { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 16px; background: var(--surface-2); color: var(--text); text-decoration: none; }
 .me-sheet-head span { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .me-sheet-head strong { font-size: 16px; }
 .me-sheet-head em { font-style: normal; font-size: 13px; color: var(--text-dim); }
-.me-sheet-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 14px 0; }
+.me-sheet-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 14px 0; }
 .me-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 4px; border-radius: 14px; color: var(--text); text-decoration: none; font-size: 12px; font-weight: 600; text-align: center; }
+button.me-tile { border: 0; background: none; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .me-tile:active, .me-tile:hover { background: var(--surface-2); }
 .me-tile-icon { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: var(--brand-soft, rgba(76,141,255,.14)); color: var(--brand); }
 .me-tile-icon .menu-badge { position: absolute; top: -4px; right: -6px; }
@@ -1168,6 +1174,7 @@ body.sheet-open { overflow: hidden; }
 .me-sheet-list a, .me-sheet-list button { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 8px; border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; text-decoration: none; text-align: left; border-radius: 12px; cursor: pointer; }
 .me-sheet-list .danger { color: #EF4444; }
 @keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes sheet-side { from { transform: translateX(100%); } to { transform: none; } }
 @keyframes sheet-fade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .me-sheet, .me-sheet-backdrop { animation: none; } }
 
@@ -1334,11 +1341,79 @@ body.sheet-open { overflow: hidden; }
 /* The You sheet (Nuel, Dec 19: Sign out "was hidden when I was checking it
    out"): it ran taller than the screen, so Settings and Sign out sat below
    the fold. Tighter tiles and rows let the whole sheet fit on a phone. */
-.me-sheet { max-height: 90dvh; }
-.me-sheet-grid { gap: 2px 8px; margin: 10px 0; }
+.me-sheet-grid { gap: 6px 8px; margin: 12px 0; }
 .me-tile { padding: 6px 4px; gap: 4px; }
 .me-tile-icon { width: 40px; height: 40px; }
 .me-sheet-list a, .me-sheet-list button { min-height: 42px; }
 /* If it still has to scroll (a short screen, or a moderator's extra rows),
    Sign out stays pinned at the bottom where it can always be seen. */
 .me-sheet-list .danger { position: sticky; bottom: calc(-16px - env(safe-area-inset-bottom, 0px)); background: var(--surface); padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); min-height: calc(42px + 16px + env(safe-area-inset-bottom, 0px)); }
+
+/* Ad video (Nuel, Dec 20): a short silent loop over the cover. */
+.ad2-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.ad2-cover .ad2-tag { z-index: 1; }
+.adform-video { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 4px 0 8px; }
+.adform-video label.btn { cursor: pointer; }
+
+/* Liveness check (Nuel, Dec 20). */
+.idv-live { display: grid; gap: 10px; margin: 6px 0 10px; }
+.idv-cam { position: relative; display: grid; gap: 10px; justify-items: center; }
+.idv-cam video { width: 100%; max-width: 320px; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 18px; background: #000; transform: scaleX(-1); }
+.idv-cam.done video { transform: none; }
+.idv-cam-prompt { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px;
+  background: rgba(0,0,0,.65); color: #fff; font-weight: 700; font-size: 14px; white-space: nowrap; }
+.adm-liveness { width: 100%; max-width: 280px; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 12px; background: #000; }
+
+/* Send in chat (Nuel, Dec 21). */
+.fwd-sheet { display: grid; gap: 10px; max-width: 440px; max-height: min(80vh, 640px); }
+.fwd-what { margin: 0; font-size: 14px; }
+.fwd-list { display: grid; gap: 4px; overflow-y: auto; min-height: 80px; }
+.fwd-row { display: flex; align-items: center; gap: 10px; padding: 6px 2px; }
+.fwd-name { flex: 1; min-width: 0; display: grid; }
+.fwd-name b, .fwd-name em { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fwd-name em { font-style: normal; font-size: 12px; color: var(--text-dim); }
+.fwd-group { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); flex: none; }
+
+/* Disappearing messages (Nuel, Dec 20). */
+.dm-vanish { position: relative; }
+.dm-vanish .dm-icon-btn.on { color: var(--brand); }
+.dm-vanish-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; display: grid; gap: 2px; width: 240px; padding: 12px; border-radius: 14px;
+  background: var(--surface, #15171d); border: 1px solid var(--border, rgba(255,255,255,.1)); box-shadow: 0 16px 40px rgba(0,0,0,.4); }
+.dm-vanish-menu b { font-size: 14px; }
+.dm-vanish-menu em { font-style: normal; font-size: 12.5px; color: var(--text-dim); margin-bottom: 6px; }
+.dm-vanish-menu button { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.dm-vanish-menu button:disabled { opacity: .45; cursor: default; }
+.dm-vanish-menu button:hover, .dm-vanish-menu button.on { background: var(--surface-2); }
+.dm-vanish-bar { display: flex; align-items: center; gap: 6px; justify-content: center; padding: 6px 12px; font-size: 12.5px; color: var(--text-dim); border-bottom: 1px solid var(--border, rgba(255,255,255,.08)); }
+
+/* Post a job on a phone (found by e2e/layout.spec.js, Dec 23): the Area and
+   Budget boxes stuck out of the form by up to 88px. Grid cells wouldn't
+   shrink below a long category name or a box's default width. They can now,
+   and on a phone each box gets its own line. */
+.job-form-row > *, .job-money > * { min-width: 0; }
+.job-form-row > .job-select, .job-form-row > .job-input { width: 100%; }
+@media (max-width: 680px) {
+  .job-form-row:has(.job-money) { grid-template-columns: 1fr; }
+}
+
+/* The sign-up and sign-in card is always dark, so its colours can't follow
+   the light theme (David, Dec 23): with VOIDAJ set to light, the Terms and
+   Privacy links and the main button were near-black on black, and the
+   Country box was white. */
+.auth-card {
+  color-scheme: dark;
+  --bg: #0A0A0B; --surface: #18181B; --surface-2: #27272A; --text: #F4F4F5; --text-dim: #A1A1AA;
+  --border: rgba(255, 255, 255, .14); --border-strong: rgba(255, 255, 255, .28); --border-soft: rgba(255, 255, 255, .08);
+  --gl-btn: #F4F4F5; --gl-btn-text: #0A0A0B;
+}
+
+/* People in a group chat (components/GroupPeople.jsx) */
+.gp-open { border: 0; background: none; padding: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.gp-row { display: flex; align-items: center; gap: 12px; padding: 8px 16px; }
+.gp-row .dm-person-text { flex: 1; min-width: 0; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.gp-row .btn { flex: none; min-height: 40px; }
+.gp-in { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 13px; }
+.gp-note { margin: 0; padding: 10px 16px 4px; font-size: 13px; }
+.gp-leave { min-height: 48px; border: 0; border-top: 1px solid var(--dm-line, #dbdbdb); background: none; color: #d92d20; font: inherit; font-weight: 700; cursor: pointer; }
+/* The general span rule above it pushed the group icon off centre. */
+.dm-pane-who > .dm-face { flex-direction: row; align-items: center; justify-content: center; }

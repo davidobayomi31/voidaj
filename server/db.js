@@ -447,6 +447,8 @@ ALTER TABLE ads ADD COLUMN IF NOT EXISTS logo TEXT DEFAULT '';
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS cover TEXT DEFAULT '';
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS review_note TEXT DEFAULT '';
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS reviewed_at BIGINT;
+-- A short silent video instead of the cover photo (Nuel, Dec 20).
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS video TEXT DEFAULT '';
 -- An advert's run ends by itself (Nuel, Dec 6: "I thought they stay for given time then go down?").
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS ends_at BIGINT;
 -- Jobs that need more than one person (Nuel, Dec 11). Each hire is its own
@@ -558,6 +560,17 @@ UPDATE jobs SET remote = 1 WHERE category IN ('tech-support', 'tutoring') AND re
 -- communicating to you from… from a community, for a job, about an
 -- event"). JSON: { kind, id, title, sub, image, link }.
 ALTER TABLE dm_messages ADD COLUMN IF NOT EXISTS context TEXT DEFAULT '';
+-- Disappearing messages (Nuel, Dec 20): a timer either person sets for the
+-- conversation; messages sent while it's on vanish when it runs out.
+ALTER TABLE dm_messages ADD COLUMN IF NOT EXISTS expires_at BIGINT;
+CREATE TABLE IF NOT EXISTS dm_vanish (
+  a_id TEXT NOT NULL,
+  b_id TEXT NOT NULL,
+  seconds INTEGER NOT NULL DEFAULT 0,
+  set_by TEXT,
+  set_at BIGINT,
+  PRIMARY KEY (a_id, b_id)
+);
 
 -- The bell on a profile (Nuel, Dec 5): get a notification whenever that
 -- one account posts, without having to follow them.
@@ -760,8 +773,6 @@ CREATE INDEX IF NOT EXISTS users_referred_by ON users (referred_by);
 -- that Resident unlocks.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS unlock_tier INTEGER DEFAULT 0;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_title TEXT DEFAULT '';
--- Neighbour's disappearing messages: when a direct message is deleted.
-ALTER TABLE dm_messages ADD COLUMN IF NOT EXISTS expires_at BIGINT;
 -- Which referral unlocks are actually locked (David, Dec 23: "we're just
 -- new", so they start open). One row per unlock; no row means open to
 -- everyone. Admins switch them in Dashboard Settings -> Referral unlocks.
@@ -820,6 +831,8 @@ CREATE TABLE IF NOT EXISTS event_announcements (
 );
 CREATE INDEX IF NOT EXISTS event_announcements_event ON event_announcements (event_id, created_at);
 ALTER TABLE chats ADD COLUMN IF NOT EXISTS event_id TEXT;
+-- Who put someone in a private group (NULL when they joined or made it).
+ALTER TABLE chat_members ADD COLUMN IF NOT EXISTS added_by TEXT;
 
 -- Jobs & Services note: the poster shortlists and hires, an agreement is
 -- written down, the job moves Open → Worker selected → In progress →
@@ -1592,6 +1605,14 @@ export async function selfUser(row) {
 
 export const getUserById = (id) => q.get('SELECT * FROM users WHERE id = ?', id)
 export const getUserByEmail = (email) => q.get('SELECT * FROM users WHERE email = ?', String(email).toLowerCase())
+// Sign in with an email or a username (Nuel, Dec 20). Handles are stored
+// with their @, and "nuel" or "@nuel" both work.
+export const getUserByLogin = (login) => {
+  const v = String(login || '').trim()
+  if (v.includes('@') && !v.startsWith('@')) return getUserByEmail(v)
+  const handle = '@' + v.replace(/^@+/, '')
+  return handle.length > 1 ? q.get('SELECT * FROM users WHERE LOWER(handle) = LOWER(?) AND deleted_at IS NULL', handle) : Promise.resolve(null)
+}
 
 // ── Post / comment serialization with live scores ────────────────────
 async function myVote(viewerId, type, id) {
@@ -1771,7 +1792,8 @@ export async function serializeChat(row, viewerId) {
   return {
     id: row.id, name: row.name, description: row.description, communityId: row.community_id, eventId: row.event_id || null,
     accent: row.accent, memberCount: countRow.n, joined: !!memberRow, createdAt: row.created_at,
-    lastMessage: last ? (last.body || mediaLabel(last.media)) : null, lastAt: last?.created_at ?? row.created_at,
+    // What's said in a room is only for the people in it.
+    lastMessage: last && memberRow ? (last.body || mediaLabel(last.media)) : null, lastAt: last?.created_at ?? row.created_at,
   }
 }
 
@@ -1786,7 +1808,7 @@ export function serializeDm(row) {
     id: row.id, fromId: row.from_id, toId: row.to_id, body: row.body, media: json(row.media),
     context: row.context ? json(row.context, null) : null,
     createdAt: row.created_at, ago: timeAgo(row.created_at), read: !!row.read,
-    // Disappearing messages (a referral unlock): when it goes for good.
+    // Disappearing messages: when it goes for good.
     expiresAt: row.expires_at ? Number(row.expires_at) : null,
   }
 }
@@ -1822,7 +1844,7 @@ export function serializeAd(row) {
     id: row.id, businessName: row.business_name, tagline: row.tagline,
     ctaLabel: row.cta_label, accent: row.accent, emoji: row.emoji,
     city: row.city || 'Lagos', reach: row.reach || 'local',
-    logo: row.logo || '', cover: row.cover || '', link: row.link || '', status: row.status || 'live',
+    logo: row.logo || '', cover: row.cover || '', video: row.video || '', link: row.link || '', status: row.status || 'live',
     active: !!row.active, ownerId: row.owner_id, createdAt: row.created_at, endsAt: row.ends_at ? Number(row.ends_at) : null,
   }
 }

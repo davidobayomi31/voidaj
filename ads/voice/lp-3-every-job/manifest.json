@@ -1,6 +1,49 @@
 {
   "ad": "lp-3-every-job",
-  "dur": 19.5,
+  "dur": 20.66,
+  "pageDur": 19.5,
+  "warp": [
+    [
+      0,
+      0
+    ],
+    [
+      0.3,
+      0.3
+    ],
+    [
+      2.3,
+      2.3
+    ],
+    [
+      4,
+      4
+    ],
+    [
+      6,
+      6
+    ],
+    [
+      7.6,
+      7.6
+    ],
+    [
+      10.15,
+      9.8
+    ],
+    [
+      11.68,
+      11.3
+    ],
+    [
+      16.56,
+      15.4
+    ],
+    [
+      20.66,
+      19.5
+    ]
+  ],
   "clips": [
     {
       "t": 0.3,
@@ -8,7 +51,7 @@
       "kind": "voice",
       "who": "hype",
       "text": "Plumber? Posted.",
-      "len": 1.75,
+      "len": 1.67,
       "vol": 1
     },
     {
@@ -17,7 +60,7 @@
       "kind": "voice",
       "who": "hype",
       "text": "Emeka's on it.",
-      "len": 1.09,
+      "len": 1.35,
       "vol": 1
     },
     {
@@ -26,7 +69,7 @@
       "kind": "voice",
       "who": "hype",
       "text": "Generator? Posted.",
-      "len": 1.8,
+      "len": 1.82,
       "vol": 1
     },
     {
@@ -35,7 +78,7 @@
       "kind": "voice",
       "who": "hype",
       "text": "Sani's on it.",
-      "len": 1.09,
+      "len": 1.35,
       "vol": 1
     },
     {
@@ -44,33 +87,33 @@
       "kind": "voice",
       "who": "hype",
       "text": "A logo for your brand? Posted.",
-      "len": 2.22,
+      "len": 2.37,
       "vol": 1
     },
     {
-      "t": 9.8,
+      "t": 10.15,
       "file": "5-hype.mp3",
       "kind": "voice",
       "who": "hype",
       "text": "Zainab's on it.",
-      "len": 1.09,
+      "len": 1.35,
       "vol": 1
     },
     {
-      "t": 11.3,
+      "t": 11.68,
       "file": "6-narrator.mp3",
       "kind": "voice",
       "who": "narrator",
       "text": "Every job, on every screen. Laptop, phone, anywhere.",
-      "len": 3.78,
+      "len": 4.7,
       "vol": 1
     },
     {
-      "t": 15.4,
+      "t": 16.56,
       "file": "7-hype.mp3",
       "kind": "voice",
       "who": "hype",
-      "text": "Comment Voidaj for early access.",
+      "text": "[excited] Comment Voidaj for early access.",
       "len": 2.45,
       "vol": 1
     },
@@ -123,7 +166,7 @@
       "vol": 0.3
     },
     {
-      "t": 9.1,
+      "t": 9.339,
       "file": "sfx-pop.mp3",
       "kind": "sfx",
       "name": "pop",
@@ -131,7 +174,7 @@
       "vol": 0.5
     },
     {
-      "t": 9.7,
+      "t": 10.034,
       "file": "sfx-ping.mp3",
       "kind": "sfx",
       "name": "ping",
@@ -139,7 +182,7 @@
       "vol": 0.5
     },
     {
-      "t": 11.2,
+      "t": 11.578,
       "file": "sfx-chime.mp3",
       "kind": "sfx",
       "name": "chime",
@@ -147,7 +190,7 @@
       "vol": 0.45
     },
     {
-      "t": 15,
+      "t": 16.084,
       "file": "sfx-whoosh.mp3",
       "kind": "sfx",
       "name": "whoosh",
@@ -155,12 +198,20 @@
       "vol": 0.4
     },
     {
-      "t": 18,
+      "t": 19.16,
       "file": "sfx-pop.mp3",
       "kind": "sfx",
       "name": "pop",
       "len": 1.17,
       "vol": 0.5
+    },
+    {
+      "t": 0,
+      "file": "music-tech.mp3",
+      "kind": "music",
+      "style": "tech",
+      "len": 22.15,
+      "vol": 0.36
     }
   ]
 }

@@ -205,7 +205,7 @@ export default function Onboarding() {
                   </span>
                 </label>
                 <p id="uname-note" className={`ob-uname ${uname.ok === true ? 'ok' : uname.ok === false ? 'bad' : ''}`}>
-                  {uname.ok === true && a.username.trim().toLowerCase() === current.toLowerCase() && <><Icon name="check" size={13} /> This is yours: voidaj.com/u/{a.username.trim().toLowerCase()}</>}
+                  {uname.ok === true && a.username.trim().toLowerCase() === current.toLowerCase() && <><Icon name="check" size={13} /> This is yours: @{a.username.trim().toLowerCase()}</>}
                   {uname.ok === true && a.username.trim().toLowerCase() !== current.toLowerCase() && <><Icon name="check" size={13} /> @{a.username.trim().toLowerCase()} is free</>}
                   {uname.ok === false && <><Icon name="x" size={13} /> {uname.note}</>}
                   {uname.ok === null && (uname.note || 'Letters, numbers and underscores, 3 to 20 characters.')}
@@ -281,7 +281,7 @@ export default function Onboarding() {
                   {MESSAGES.map((x) => <Choice key={x.id} icon={x.id === 'everyone' ? 'message-circle' : 'user-check'} label={x.label} on={a.messages === x.id} onClick={() => set('messages', x.id)} />)}
                 </div>
                 <div className="ob-safety">
-                  <span><Icon name="badge-check" size={15} /> Want the ID checked badge (it shows people you’re real)? Send your ID in <b>Settings → Verification</b> whenever you’re ready.</span>
+                  <span><Icon name="badge-check" size={15} /> Want the ID checked badge (it shows people you’re real)? Record a short face video in <b>Settings → Verification</b> whenever you’re ready.</span>
                   <span><Icon name="flag" size={15} /> See something wrong? Every post, person and event has <b>Report</b>.</span>
                   <span><Icon name="book" size={15} /> We all follow the <Link to="/terms">VOIDAJ Charter</Link>.</span>
                 </div>

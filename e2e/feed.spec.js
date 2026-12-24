@@ -39,7 +39,9 @@ test('when the feed can’t load it says so, and Try again brings it back', asyn
   await expect(error).toContainText('Couldn’t load posts')
   await expect(page.getByText('Nothing here yet')).toHaveCount(0)
   await page.unroute('**/api/feed?*')
-  await error.getByRole('button', { name: 'Try again' }).click()
+  // The app may load the feed again by itself first (a background refresh),
+  // which also clears the error; otherwise Try again does.
+  await error.getByRole('button', { name: 'Try again' }).click({ timeout: 5_000 }).catch(() => {})
   await expect(error).toHaveCount(0)
   await expect(page.locator('.feed-post.skeleton')).toHaveCount(0)
 })

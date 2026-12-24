@@ -190,6 +190,8 @@ export function businessRoutes(app) {
     if (city) { where.push('LOWER(city) = LOWER(?)'); args.push(clip(city, 40)) }
     if (needle) { where.push("(LOWER(name) LIKE ? OR LOWER(description) LIKE ?)"); args.push(`%${needle}%`, `%${needle}%`) }
     where.push(notBySample('owner_id'))
+    // A deleted account's businesses no longer show (Nuel, Dec 20).
+    where.push('owner_id NOT IN (SELECT id FROM users WHERE deleted_at IS NOT NULL)')
     const rows = await q.all(`SELECT * FROM businesses WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT 60`, ...args)
     const list = await Promise.all(rows.map((r) => serializeBusiness(r, req.userId)))
     list.sort((a, b) => Number(b.promoted) - Number(a.promoted))

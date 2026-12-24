@@ -217,13 +217,17 @@ export const getVoice = (handle) => req(`/v/${encodeURIComponent(handle)}`)
 // Direct messages
 export const listConversations = () => req('/messages').then((d) => d.conversations)
 export const getThread = (userId) => req(`/messages/${userId}`)
-// `disappear` (a referral unlock) deletes the message a day after it's sent.
-export const sendMessage = async (userId, body, media = [], context = null, { disappear = false } = {}) => req(`/messages/${userId}`, { method: 'POST', body: { body, media: await prepareMedia(media, 'message'), context, ...(disappear ? { disappear: true } : {}) } }).then((d) => d.message)
+export const setVanish = (userId, seconds) => req(`/messages/${userId}/vanish`, { method: 'POST', body: { seconds } }).then((d) => d.vanish)
+export const sendMessage = async (userId, body, media = [], context = null) => req(`/messages/${userId}`, { method: 'POST', body: { body, media: await prepareMedia(media, 'message'), context } }).then((d) => d.message)
 
 // Group chats
 export const listChats = () => req('/chats').then((d) => d.chats)
+export const communityChats = (id) => req(`/chats?community=${encodeURIComponent(id)}`).then((d) => d.chats)
 export const createChat = (body) => req('/chats', { method: 'POST', body }).then((d) => d.chat)
 export const joinChat = (id) => req(`/chats/${id}/join`, { method: 'POST' }).then((d) => d.chat)
+export const chatMembers = (id) => req(`/chats/${id}/members`)
+export const addToChat = (id, userId) => req(`/chats/${id}/members`, { method: 'POST', body: { userId } }).then((d) => d.chat)
+export const removeFromChat = (id, userId) => req(`/chats/${id}/members/${userId}`, { method: 'DELETE' })
 export const listChatMessages = (id) => req(`/chats/${id}/messages`).then((d) => d.messages)
 export const sendChatMessage = async (id, body, media = []) => req(`/chats/${id}/messages`, { method: 'POST', body: { body, media: await prepareMedia(media, 'chat') } }).then((d) => d.message)
 
@@ -258,6 +262,8 @@ export const userByHandle = (handle) => req(`/handles/${encodeURIComponent(handl
 export const eventsMap = () => req('/events/map').then((d) => d.events)
 export const searchPeople = (q = '') => req(`/people/search?q=${encodeURIComponent(q)}`).then((d) => d.people)
 export const searchHandles = (q) => req(`/handles?q=${encodeURIComponent(q)}`).then((d) => d.users)
+// Hashtags in use now, most used first, for the # suggestions (src/components/Mentions.jsx).
+export const popularTags = (q = '') => req(`/hashtags?q=${encodeURIComponent(q)}`).then((d) => d.tags)
 export const eventPeople = (id, params = {}) => req(`/events/${encodeURIComponent(id)}/people?${new URLSearchParams(params)}`)
 // Citizen level and badges.
 export const badgesFor = (ids) => req(`/badges?ids=${ids.map(encodeURIComponent).join(',')}`).then((d) => d.badges)
