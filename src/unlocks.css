@@ -73,3 +73,55 @@
 
 /* Disappearing messages: the timer on a message. */
 .dm-vanish-mark { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; opacity: 0.75; }
+
+/* Jobs you've applied to (Nuel, Dec 4: "a different view to this... I like
+   all the details, just the view is not sitting right"). Same details, each
+   job in its own card: what it is, then when, then what you can do. */
+.jh-cards { gap: 12px; border-top: 0; }
+.jh-cards .jh-row {
+  gap: 14px 20px; padding: 16px; border: 1px solid var(--border-soft); border-radius: 16px;
+  background: var(--surface); position: relative;
+}
+.jh-cards .jh-row.status-declined, .jh-cards .jh-row.status-withdrawn { opacity: 0.8; }
+.jh-cards .jh-title { font-size: 16px; justify-content: space-between; flex-wrap: nowrap; align-items: flex-start; }
+.jh-cards .jh-title strong { min-width: 0; overflow-wrap: anywhere; }
+.jh-cards .jh-flag { flex: none; margin-top: 1px; padding: 4px 10px; border-radius: 999px; font-family: inherit; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.jh-cards .jh-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.jh-cards .jh-main { gap: 8px; }
+@media (max-width: 680px) {
+  .jh-cards .jh-main { flex-basis: 100%; min-width: 0; }
+  .jh-cards .jh-actions { display: grid; grid-template-columns: 1fr 1fr; width: 100%; padding-top: 14px; border-top: 1px solid var(--border-soft); }
+  .jh-cards .jh-status { grid-column: 1 / -1; }
+  .jh-cards .jh-status .job-select { width: 100%; }
+  .jh-cards .jh-actions .btn { justify-content: center; }
+}
+
+/* Chat info (Nuel, Dec 23): what's been shared in a conversation. */
+.ci { max-height: min(86dvh, 760px); display: flex; flex-direction: column; }
+.ci-body { overflow-y: auto; overscroll-behavior: contain; padding-bottom: 8px; }
+.ci-pad { margin: 0; padding: 16px; }
+.ci-who { display: flex; align-items: center; gap: 14px; padding: 16px; }
+.ci-who > span:nth-child(2) { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.ci-who strong { font-size: 17px; }
+.ci-group { flex: none; display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--surface-2); }
+.ci-vanish { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 16px 14px; font-size: 13.5px; color: var(--text-dim); }
+.ci-vanish b { color: var(--text); }
+.ci-tabs { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--border-soft); }
+.ci-tabs button { min-height: 46px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-dim); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.ci-tabs button.on { color: var(--text); border-bottom-color: #7C3AED; }
+.ci-tabs em { font-style: normal; font-weight: 500; margin-left: 6px; color: var(--text-dim); }
+.ci-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 3px; }
+.ci-grid button { position: relative; aspect-ratio: 1; padding: 0; border: 0; background: var(--surface-2); overflow: hidden; cursor: pointer; }
+.ci-grid img, .ci-grid video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ci-play { position: absolute; right: 6px; bottom: 6px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgba(0, 0, 0, .6); color: #fff; }
+.ci-row { display: flex; gap: 12px; align-items: center; padding: 12px 16px; color: inherit; text-decoration: none; border-bottom: 1px solid var(--border-soft); }
+.ci-row > span:last-child { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ci-row-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--surface-2); }
+.ci-url { font-size: 13px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ci-voice { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; border-bottom: 1px solid var(--border-soft); }
+.ci-voice audio { width: 100%; }
+.ci-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 36px 20px; text-align: center; }
+.ci-safety { display: flex; align-items: center; gap: 14px; padding: 16px; margin-top: 8px; border-top: 1px solid var(--border-soft); }
+.ci-zoom video { max-width: 100%; max-height: 90dvh; }
+/* The lines inside chat windows were light grey in dark mode too. */
+.dm-modal :is(.dm-modal-head, .dm-modal-search, .gp-leave) { border-color: var(--border-soft); }

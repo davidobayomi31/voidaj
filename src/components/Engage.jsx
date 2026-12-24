@@ -36,7 +36,7 @@ export function RichText({ text }) {
   return text.split(TOKEN).map((part, i) => {
     if (i % 2 === 0) return part
     if (part[0] === '#') return <Link key={i} className="rt-tag" to={`/tag/${part.slice(1).toLowerCase()}`} onClick={(e) => e.stopPropagation()}>{part}</Link>
-    return <Link key={i} className="rt-mention" to={`/u/${part.slice(1).replace(/\.$/, '').toLowerCase()}`} onClick={(e) => e.stopPropagation()}>{part}</Link>
+    return <Link key={i} className="rt-mention" to={`/u/${part.slice(1).replace(/\.+$/, '').toLowerCase()}`} onClick={(e) => e.stopPropagation()}>{part}</Link>
   })
 }
 

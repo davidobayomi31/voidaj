@@ -43,6 +43,17 @@ export function findBlocked(...texts) {
   return null
 }
 
+// Usernames run words together ("fuck_you" has no spaces), so the worst
+// words are looked for anywhere in the name. Only words that don't turn up
+// inside real names are on this list ("Shittu" and "Spicer" are surnames);
+// the rest count when they stand alone between dots, underscores or numbers.
+const ANYWHERE = ['nigger', 'nigga', 'faggot', 'fuck', 'asshole', 'bitch', 'whore', 'porn', 'pussy', 'blowjob', 'handjob', 'onlyfans']
+export function usernameBlocked(name) {
+  const plain = String(name || '').toLowerCase()
+  const joined = normalize(plain).replace(/[^a-z]/g, '')
+  return ANYWHERE.some((w) => joined.includes(w)) || !!findBlocked(plain, ...plain.split(/[_.]+/), ...plain.split(/[_.0-9]+/))
+}
+
 // For routes: sends a 400 and returns false when the text is blocked.
 export function textAllowed(res, ...texts) {
   const hit = findBlocked(...texts)

@@ -400,7 +400,7 @@ function Account() {
         <form className="settings-form" onSubmit={saveInfo}>
           <div className="settings-row">
             <Field label="Name"><input value={info.name} onChange={(e) => setInfo({ ...info, name: e.target.value })} required /></Field>
-            <Field label="Username" hint="3–20 letters, numbers or underscores.">
+            <Field label="Username" hint="3–20 letters, numbers, underscores or full stops. You can change it 3 times in 30 days.">
               <span className="settings-prefixed"><span>@</span><input value={info.handle} onChange={(e) => setInfo({ ...info, handle: e.target.value })} required /></span>
             </Field>
           </div>

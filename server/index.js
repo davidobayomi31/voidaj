@@ -24,7 +24,8 @@ import { paymentRoutes } from './payments.js'
 import { idCheckRoutes, deleteChecksFor } from './id-checks.js'
 import { serviceRoutes } from './services.js'
 import { suggestionRoutes } from './suggestions.js'
-import { uniqueHandle, isHandleClash, usernameTaken, USERNAME_RE, tidyCity, reservedReason } from './handles.js'
+import { uniqueHandle, isHandleClash, usernameTaken, USERNAME_RE, USERNAME_RULE, CHANGE_LIMIT, nextChangeAt, tidyCity, reservedReason } from './handles.js'
+import { sharedInDm, sharedInGroup } from './chat-info.js'
 import { registerUsernameAdmin, recordHandle } from './usernames.js'
 import { adRoutes } from './ads.js'
 import { buildAnalytics } from './analytics.js'
@@ -532,11 +533,19 @@ app.patch('/api/auth/me', requireAuth, async (req, res) => {
   let handle = cur.handle
   if (b.handle != null) {
     const h = String(b.handle).trim().replace(/^@/, '').toLowerCase()
-    if (!USERNAME_RE.test(h)) return err(res, 400, 'Usernames are 3–20 letters, numbers or underscores.')
-    if (await usernameTaken(h, cur.id)) return err(res, 409, `@${h} is already taken.`)
-    const why = await reservedReason(h, cur.id)
-    if (why) return err(res, 409, why)
-    handle = '@' + h
+    // Saving other details sends the same username back: nothing to check.
+    if ('@' + h !== String(cur.handle || '').toLowerCase()) {
+      if (!USERNAME_RE.test(h)) return err(res, 400, `Usernames are ${USERNAME_RULE}.`)
+      if (await usernameTaken(h, cur.id)) return err(res, 409, `@${h} is already taken.`)
+      const why = await reservedReason(h, cur.id)
+      if (why) return err(res, 409, why)
+      const next = await nextChangeAt(cur.id)
+      if (next) {
+        const on = new Date(next).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+        return err(res, 429, `You can change your username ${CHANGE_LIMIT.max} times in ${CHANGE_LIMIT.days} days. You can change it again on ${on}.`)
+      }
+      handle = '@' + h
+    }
   }
   let country = cur.country || DEFAULT_COUNTRY
   if (b.country != null) {
@@ -2010,7 +2019,7 @@ app.get('/api/tags/:tag', async (req, res) => {
 // Is this username free? Used by the "pick your username" step and Settings.
 app.get('/api/handle-check', async (req, res) => {
   const h = String(req.query.h || '').trim().replace(/^@/, '').toLowerCase()
-  if (!USERNAME_RE.test(h)) return res.json({ available: false, reason: 'Use 3–20 letters, numbers or underscores.' })
+  if (!USERNAME_RE.test(h)) return res.json({ available: false, reason: `Use ${USERNAME_RULE}.` })
   if (await usernameTaken(h, req.userId || null)) return res.json({ available: false, reason: `@${h} is already taken.` })
   const why = await reservedReason(h, req.userId || null)
   res.json({ available: !why, reason: why })
@@ -2703,6 +2712,18 @@ app.get('/api/messages/:userId', requireAuth, async (req, res) => {
     q.get('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', other.id, req.userId),
   ])
   res.json({ other: publicUser(other), messages: rows.map(serializeDm), blocked: !!byMe, blockedYou: !!byThem, vanish: await vanishFor(req.userId, other.id) })
+})
+
+// Chat info: the photos, videos, voice notes and links in one conversation.
+app.get('/api/messages/:userId/shared', requireAuth, async (req, res) => {
+  const other = await getUserById(req.params.userId)
+  if (!other) return err(res, 404, 'Person not found.')
+  await dropExpiredDms(req.userId)
+  res.json(await sharedInDm(req.userId, other.id, now()))
+})
+app.get('/api/chats/:id/shared', requireAuth, async (req, res) => {
+  if (!(await chatFor(req.params.id, req.userId))) return err(res, 403, 'Only people in this group can see this.')
+  res.json(await sharedInGroup(req.params.id))
 })
 
 // Why `other` can't be messaged (or added to a group) by this person under
