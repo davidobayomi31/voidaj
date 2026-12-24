@@ -41,15 +41,27 @@ ${body}
 </html>`
 }
 
+// The code, big, with a button to copy it (David, Dec 24). Mail apps don't
+// run scripts, so an email can't copy by itself: one tap selects the whole
+// code where the app allows it (the gap in the middle is only spacing, so no
+// space gets copied), and the button opens a small page that copies it. The
+// code goes after the #, which browsers don't send to the server.
+const COPY_PAGE = 'https://voidaj.com/copy-code.html'
+function codeBlock(code) {
+  const c = esc(code)
+  return `        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+          <td align="center" style="background:#f4f4f6;border-radius:10px;padding:20px 12px;font-family:'SFMono-Regular',Menlo,Consolas,monospace;font-size:34px;line-height:40px;font-weight:700;letter-spacing:0.2em;color:#111114;"><span style="-webkit-user-select:all;user-select:all;">${c.slice(0, 3)}<span style="padding-left:0.3em;">${c.slice(3)}</span></span></td>
+        </tr><tr>
+          <td align="center" style="padding:14px 0 0;"><a href="${COPY_PAGE}#${encodeURIComponent(code)}" style="display:inline-block;background:#111114;color:#ffffff;border-radius:999px;padding:12px 28px;font-family:${FONT};font-size:15px;line-height:20px;font-weight:700;text-decoration:none;">Copy code</a></td>
+        </tr></table>`
+}
+
 // The 6-digit confirmation code. `minutes` is how long it stays good.
 export function codeEmail({ name, code, minutes = 30 }) {
   const first = String(name || '').trim().split(/\s+/)[0] || 'there'
-  const spaced = `${code.slice(0, 3)} ${code.slice(3)}`
   const body = `        <p style="margin:0 0 8px;font-size:22px;line-height:28px;font-weight:700;">Confirm your email</p>
         <p style="margin:0 0 24px;font-size:15px;line-height:23px;color:#44444d;">Hi ${esc(first)}, enter this code in VOIDAJ to finish confirming your email address.</p>
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-          <td align="center" style="background:#f4f4f6;border-radius:10px;padding:20px 12px;font-family:'SFMono-Regular',Menlo,Consolas,monospace;font-size:34px;line-height:40px;font-weight:700;letter-spacing:0.28em;color:#111114;">${esc(spaced)}</td>
-        </tr></table>
+${codeBlock(code)}
         <p style="margin:20px 0 0;font-size:14px;line-height:21px;color:#44444d;">This code works for ${minutes} minutes and can be used once.</p>
         <p style="margin:20px 0 0;padding-top:20px;border-top:1px solid #e6e6ea;font-size:13px;line-height:20px;color:#7a7a85;">Didn’t make a VOIDAJ account? You can ignore this email. Nobody can use your address without this code. And never share the code: VOIDAJ staff will never ask you for it.</p>`
   const text = `Hi ${first},\n\nYour VOIDAJ confirmation code is ${code}. It works for ${minutes} minutes and can be used once.\n\nDidn’t make a VOIDAJ account? You can ignore this email. Never share this code: VOIDAJ staff will never ask you for it.\n\nVOIDAJ · hello@voidaj.com`
@@ -59,16 +71,26 @@ export function codeEmail({ name, code, minutes = 30 }) {
 // The code for resetting a forgotten password (Dec 3).
 export function resetEmail({ name, code, minutes = 30 }) {
   const first = String(name || '').trim().split(/\s+/)[0] || 'there'
-  const spaced = `${code.slice(0, 3)} ${code.slice(3)}`
   const body = `        <p style="margin:0 0 8px;font-size:22px;line-height:28px;font-weight:700;">Reset your password</p>
         <p style="margin:0 0 24px;font-size:15px;line-height:23px;color:#44444d;">Hi ${esc(first)}, enter this code in VOIDAJ to choose a new password.</p>
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-          <td align="center" style="background:#f4f4f6;border-radius:10px;padding:20px 12px;font-family:'SFMono-Regular',Menlo,Consolas,monospace;font-size:34px;line-height:40px;font-weight:700;letter-spacing:0.28em;color:#111114;">${esc(spaced)}</td>
-        </tr></table>
+${codeBlock(code)}
         <p style="margin:20px 0 0;font-size:14px;line-height:21px;color:#44444d;">This code works for ${minutes} minutes and can be used once.</p>
         <p style="margin:20px 0 0;padding-top:20px;border-top:1px solid #e6e6ea;font-size:13px;line-height:20px;color:#7a7a85;">Didn’t ask to reset your password? You can ignore this email; your password stays the same. Never share this code: VOIDAJ staff will never ask you for it.</p>`
   const text = `Hi ${first},\n\nYour VOIDAJ password reset code is ${code}. It works for ${minutes} minutes and can be used once.\n\nDidn’t ask for this? Ignore this email; your password stays the same. Never share this code.\n\nVOIDAJ · hello@voidaj.com`
   return { subject: `${code} is your VOIDAJ password reset code`, text, html: layout({ preheader: `Your reset code is ${code}.`, body }) }
+}
+
+// The code that opens the admin dashboard. The subject leaves the code out,
+// so it doesn't show on a locked phone.
+export function adminCodeEmail({ name, code, minutes = 10 }) {
+  const first = String(name || '').trim().split(/\s+/)[0] || 'there'
+  const body = `        <p style="margin:0 0 8px;font-size:22px;line-height:28px;font-weight:700;">Your admin sign-in code</p>
+        <p style="margin:0 0 24px;font-size:15px;line-height:23px;color:#44444d;">Hi ${esc(first)}, enter this code to open the VOIDAJ admin dashboard.</p>
+${codeBlock(code)}
+        <p style="margin:20px 0 0;font-size:14px;line-height:21px;color:#44444d;">This code works for ${minutes} minutes.</p>
+        <p style="margin:20px 0 0;padding-top:20px;border-top:1px solid #e6e6ea;font-size:13px;line-height:20px;color:#7a7a85;">Wasn’t you? Change your password. Never share this code: VOIDAJ staff will never ask you for it.</p>`
+  const text = `Hi ${first},\n\nYour VOIDAJ admin code is ${code}. It works for ${minutes} minutes.\n\nWasn’t you? Change your password. Never share this code.\n\nVOIDAJ · hello@voidaj.com`
+  return { subject: 'Your VOIDAJ admin code', text, html: layout({ preheader: 'Enter it to open the admin dashboard.', body }) }
 }
 
 // A plain notice: a heading, a few paragraphs, and an optional highlighted
