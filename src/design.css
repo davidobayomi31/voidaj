@@ -247,7 +247,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, te
 .hero-x-me .ys-level b { color: #fff; font-weight: 600; }
 .hero-x-me .ys-level em { font-style: normal; color: rgba(255, 255, 255, 0.6); }
 .hero-x-me .lv-bar { height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
-.hero-x-me .lv-bar > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #3B82F6, #8B5CF6); }
+.hero-x-me .lv-bar > span { display: block; height: 100%; border-radius: inherit; background: #7C3AED; }
 @media (max-width: 1180px) {
   .hero-x-body { max-width: 640px; }
   .hero-x-side { position: static; width: 100%; max-width: 440px; }

@@ -22,6 +22,7 @@ import { showVerifiedTick } from '../verification.js'
 import { moneyTalk } from '../money-words.js'
 import PageTip from '../components/PageTip.jsx'
 import { LinkCard } from '../components/LinkCard.jsx'
+import { ChatInfo } from '../components/ChatInfo.jsx'
 import { GroupPeople } from '../components/GroupPeople.jsx'
 import { NameBadges } from '../components/Badges.jsx'
 
@@ -304,6 +305,8 @@ export default function Chats() {
   const [chats, setChats] = useState([])
   const [chatsReady, setChatsReady] = useState(false)
   const [showPeople, setShowPeople] = useState(false)
+  const [showInfo, setShowInfo] = useState(false)
+  useEffect(() => { setShowInfo(false) }, [params]) // another chat, another page
   const [activeDm, setActiveDm] = useState(params.get('dm') || null)
   // ?chat=<id> opens that group straight away (an event's Event Circle).
   const [activeGroup, setActiveGroup] = useState(params.get('chat') || null)
@@ -564,7 +567,7 @@ export default function Chats() {
                   </span>
                 </Link>
                 <VanishPicker value={vanish} onChange={async (secs) => { try { setVanishState(await api.setVanish(dmUser.id, secs)) } catch (e) { alert(e.message) } }} />
-                <Link to={`/profile/${dmUser.id}`} className="dm-icon-btn" aria-label="Profile details"><Icon name="info" size={24} /></Link>
+                <button type="button" className="dm-icon-btn" onClick={() => setShowInfo(true)} aria-label="Chat info"><Icon name="info" size={24} /></button>
               </header>
               {vanish > 0 && <div className="dm-vanish-bar"><Icon name="clock" size={14} /> Disappearing messages are on. New messages vanish after {VANISH_LABEL[vanish]}.</div>}
               {(threadContext || pending) && BANNER.includes((threadContext && !pending ? threadContext : pending)?.kind) && <div className="dm-origin-bar"><OriginCard context={threadContext && !pending ? threadContext : { ...pending, link: pendingLink(pending) }} /></div>}
@@ -605,6 +608,7 @@ export default function Chats() {
                   </span>
                 </button>
                 <button type="button" className="dm-icon-btn" onClick={() => setShowPeople(true)} aria-label="People in this group"><Icon name="users" size={22} /></button>
+                <button type="button" className="dm-icon-btn" onClick={() => setShowInfo(true)} aria-label="Chat info"><Icon name="info" size={24} /></button>
               </header>
               <Thread
                 messages={messages} meId={user.id} isGroup
@@ -651,6 +655,13 @@ export default function Chats() {
         </section>
       </div>
 
+      {showInfo && tab === 'direct' && dmUser && (
+        <ChatInfo other={dmUser} meId={user.id} vanishLabel={VANISH_LABEL[vanish]} blocked={block.blocked} onClose={() => setShowInfo(false)}
+          onBlock={() => api.toggleBlock(dmUser.id).then(() => { setBlock((b) => ({ ...b, blocked: !b.blocked })); loadConversations() })} />
+      )}
+      {showInfo && tab === 'groups' && group && (
+        <ChatInfo group={group} meId={user.id} onClose={() => setShowInfo(false)} onPeople={() => { setShowInfo(false); setShowPeople(true) }} />
+      )}
       {showPeople && group && (
         <GroupPeople group={group} meId={user.id} onChange={loadChats} onClose={() => setShowPeople(false)}
           onLeft={() => { closeThread(); setMessages([]); loadChats() }} />

@@ -182,6 +182,10 @@ body { background: var(--bg); color: var(--text); }
 .auth-screen {
   position: relative; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center;
   padding: 32px 16px; overflow: hidden; background: var(--night); color: #fff;
+  /* clip, not just hidden: a hidden box can still be scrolled when a field
+     in it takes focus, and the big V behind the card gave it room to slide
+     the whole sign-in page off to the left. */
+  overflow: clip;
 }
 .auth-bg-mark {
   position: absolute; left: 50%; top: 50%; width: min(150vw, 1200px); height: auto;

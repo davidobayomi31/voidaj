@@ -217,6 +217,7 @@ export const getVoice = (handle) => req(`/v/${encodeURIComponent(handle)}`)
 // Direct messages
 export const listConversations = () => req('/messages').then((d) => d.conversations)
 export const getThread = (userId) => req(`/messages/${userId}`)
+export const sharedInThread = (userId) => req(`/messages/${userId}/shared`)
 export const setVanish = (userId, seconds) => req(`/messages/${userId}/vanish`, { method: 'POST', body: { seconds } }).then((d) => d.vanish)
 export const sendMessage = async (userId, body, media = [], context = null) => req(`/messages/${userId}`, { method: 'POST', body: { body, media: await prepareMedia(media, 'message'), context } }).then((d) => d.message)
 
@@ -228,6 +229,7 @@ export const joinChat = (id) => req(`/chats/${id}/join`, { method: 'POST' }).the
 export const chatMembers = (id) => req(`/chats/${id}/members`)
 export const addToChat = (id, userId) => req(`/chats/${id}/members`, { method: 'POST', body: { userId } }).then((d) => d.chat)
 export const removeFromChat = (id, userId) => req(`/chats/${id}/members/${userId}`, { method: 'DELETE' })
+export const sharedInChat = (id) => req(`/chats/${id}/shared`)
 export const listChatMessages = (id) => req(`/chats/${id}/messages`).then((d) => d.messages)
 export const sendChatMessage = async (id, body, media = []) => req(`/chats/${id}/messages`, { method: 'POST', body: { body, media: await prepareMedia(media, 'chat') } }).then((d) => d.message)
 

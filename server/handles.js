@@ -8,8 +8,24 @@
 // (server/db.js: users_handle_unique).
 import crypto from 'crypto'
 import q from './db.js'
+import { usernameBlocked } from './content-filter.js'
 
-export const USERNAME_RE = /^[a-z0-9_]{3,20}$/
+// 3 to 20 letters, numbers, underscores and full stops (Nuel, Dec 4). A full
+// stop sits between two other characters, never first, last or doubled, so
+// "@ada." at the end of a sentence still means @ada.
+export const USERNAME_RE = /^(?=.{3,20}$)[a-z0-9_]+(\.[a-z0-9_]+)*$/
+export const USERNAME_RULE = '3–20 letters, numbers, underscores or full stops (a full stop can’t be first, last or doubled)'
+// How often a member can change their own username (Nuel, Dec 4: "allow
+// users to change their usernames, with reasonable limits").
+export const CHANGE_LIMIT = { max: 3, days: 30 }
+
+// When this member can next change their username, or 0 if they can now.
+export async function nextChangeAt(userId, t = Date.now()) {
+  const span = CHANGE_LIMIT.days * 86400000
+  const rows = await q.all(`SELECT created_at FROM handle_history WHERE user_id = ? AND actor_id = ? AND action = 'changed' AND created_at > ?
+    ORDER BY created_at DESC LIMIT ?`, userId, userId, t - span, CHANGE_LIMIT.max)
+  return rows.length < CHANGE_LIMIT.max ? 0 : Number(rows[rows.length - 1].created_at) + span
+}
 
 // Letters and digits only, accents removed ("Zoë" → "zoe").
 const clean = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '')
@@ -47,6 +63,7 @@ export async function reservedReason(h, userId = null) {
   const row = await q.get('SELECT category, assigned_to FROM reserved_handles WHERE handle = ?', name)
   if (row) return row.assigned_to && row.assigned_to === userId ? '' : 'That username is reserved.'
   if (RESTRICTED.includes(name)) return 'That username is reserved.'
+  if (usernameBlocked(name)) return 'That username has language VOIDAJ doesn’t allow.'
   const sk = skeleton(name)
   if (PROTECTED_WORDS.some((w) => sk.includes(skeleton(w)))) return 'That username is too close to an official VOIDAJ name.'
   return ''

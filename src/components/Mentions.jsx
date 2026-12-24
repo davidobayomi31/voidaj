@@ -13,6 +13,7 @@
 // phone. Everything else (value, onChange, onKeyDown, ref…) passes
 // through, so it replaces a <textarea> one for one.
 import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import * as api from '../api.js'
 import { KNOWN_CITIES } from '../places.js'
 import { allCommunities } from '../communities.js'
@@ -100,9 +101,15 @@ export const MentionTextarea = forwardRef(function MentionTextarea({ value, onCh
     const after = el.value.slice(caret)
     const text = `${el.value.slice(0, token.start)}${item.insert}${/^\s/.test(after) ? '' : ' '}`
     const next = text + after
-    onChange?.({ target: { value: next, name: rest.name }, currentTarget: { value: next } })
-    setToken(null); setItems([])
-    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(text.length, text.length) })
+    // Put the new text in the box and the caret after it before the next key
+    // lands. Moving the caret a moment later pulled it back while someone was
+    // already typing, so "at the park" came out as "parkat the".
+    flushSync(() => {
+      onChange?.({ target: { value: next, name: rest.name }, currentTarget: { value: next } })
+      setToken(null); setItems([])
+    })
+    el.focus()
+    el.setSelectionRange(text.length, text.length)
   }
 
   const keyDown = (e) => {
