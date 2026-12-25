@@ -185,7 +185,7 @@ export function UsersGrowth({ state }) {
         <Card label="Finished sign-up" value={u.completionRate == null ? null : `${u.completionRate}%`} />
         <Card label="Retention" value={u.retention.rate == null ? null : `${u.retention.rate}%`} sub={`${n0(u.retention.stillActive)} of ${n0(u.retention.joinedBefore)} who joined the period before are active`} />
         <Card label="Deleted accounts" value={u.deleted} sub="in this period" />
-        <Card label="Suspended accounts" value={null} sub="Suspending isn’t built yet" />
+        <Card label="Suspended accounts" value={u.suspended} sub="can’t sign in until it’s lifted" />
       </Cards>
       <div className="fd-grid">
         <Panel title="New members" icon="user-plus"><Bars series={u.signups} label="New members" /></Panel>
@@ -377,7 +377,7 @@ export function SafetyStats({ state }) {
         <Card label="ID checks waiting" value={x.idChecksPending} sub={`${n0(x.idChecks.value)} sent in this period`} />
         <Card label="Job disputes open" value={x.disputesOpen} />
         <Card label="Possible fraud flags" value={x.riskFlagsOpen} />
-        <Card label="Suspended accounts" value={null} sub="Suspending isn’t built yet" />
+        <Card label="Suspended accounts" value={x.suspended} sub="can’t sign in until it’s lifted" />
       </Cards>
       <div className="fd-grid">
         <Panel title="Report reasons" icon="flag"><TallyList rows={x.byReason} /></Panel>

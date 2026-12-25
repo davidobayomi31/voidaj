@@ -268,7 +268,11 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
     if (!place || !el) return
     let last = null
     const check = () => {
-      const hidden = el.getBoundingClientRect().bottom < 90
+      // On a computer the header's map button shows as soon as "See map" has
+      // gone under the header. On phones it waits until the whole map has
+      // gone, on purpose (David, Dec 24).
+      const box = el.getBoundingClientRect()
+      const hidden = window.innerWidth < 768 ? box.bottom < 90 : box.top < 14
       if (hidden !== last) { last = hidden; window.__voidajHeroMap = hidden; window.dispatchEvent(new CustomEvent('voidaj:hero-map', { detail: { hidden } })) }
     }
     check()
@@ -296,7 +300,7 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
   return (
     <section ref={heroRef} className={`hero-x hero-x-clear${place ? ' hero-x-mapped' : ''}${place && clear ? ' hero-x-see' : ''}`}>
       {place
-        ? <Suspense fallback={<HeroSlides photos={photos} />}><HeroMap lon={place.lon} lat={place.lat} zoom={place.wide ? place.zoom : undefined} mode={mode} label={`Map of ${city}`} events={mapEvents} onOpenEvent={(e) => navigate(`/event/${e.id}`)} /></Suspense>
+        ? <Suspense fallback={<HeroSlides photos={photos} />}><HeroMap lon={place.lon} lat={place.lat} zoom={place.wide ? place.zoom : undefined} mode={mode} label={`Map of ${city}`} events={mapEvents} showMe={clear} onOpenEvent={(e) => navigate(`/event/${e.id}`)} /></Suspense>
         : <HeroSlides key={photos.map((p) => p.src).join()} photos={photos} />}
       <div className="hero-x-shade" aria-hidden="true" />
       {place && (
@@ -315,7 +319,7 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
         </span>
         {home && <button type="button" className="hero-x-home" onClick={onHome}><span className="hero-x-home-arrow"><Icon name="arrow" size={13} /></span> Back to {home}</button>}
         {user
-          ? <h1>{greet}, <em>{first}</em>.</h1>
+          ? <h1 className={String(first || '').length > 10 ? 'long' : undefined}>{greet}, <em>{first}</em>.</h1>
           : <h1>A new space for <em>people</em>, communities &amp; opportunities.</h1>}
         <p>{user ? `Here’s what’s happening around ${city} today.` : PURPOSE}</p>
         <div className="hero-x-actions">

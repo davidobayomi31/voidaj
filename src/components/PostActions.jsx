@@ -9,6 +9,7 @@ import { Icon } from './Icons.jsx'
 import { MediaButtons, MediaTray } from './Media.jsx'
 import { MentionTextarea } from './Mentions.jsx'
 import { PostOptions, photosFor } from './PostOptions.jsx'
+import { Overlay } from './Overlay.jsx'
 
 // Edit your own post: words and photos (Nuel, Dec 4). Where it was posted stays.
 function EditPostDialog({ post, onClose, onSaved }) {
@@ -26,7 +27,7 @@ function EditPostDialog({ post, onClose, onSaved }) {
     try { onSaved(await api.editPost(post.id, { title, body, media: media === post.media ? undefined : media, ...opts })) } catch (err) { setError(err.message); setBusy(false) }
   }
   return (
-    <div className="modal-backdrop" role="dialog" aria-label="Edit post" onClick={onClose}>
+    <Overlay role="dialog" aria-label="Edit post" onClick={onClose}>
       <form className="card modal-card edit-post" onClick={(e) => e.stopPropagation()} onSubmit={save}>
         <h3>Edit post</h3>
         {(community || post.title) && <input className="fc-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" maxLength={140} />}
@@ -41,7 +42,7 @@ function EditPostDialog({ post, onClose, onSaved }) {
           <button className="btn primary small" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
         </div>
       </form>
-    </div>
+    </Overlay>
   )
 }
 

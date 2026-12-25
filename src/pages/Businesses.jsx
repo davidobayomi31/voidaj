@@ -33,7 +33,11 @@ export default function Businesses() {
   const pick = (id) => setParams((p) => { id ? p.set('category', id) : p.delete('category'); return p }, { replace: true })
   const cats = meta?.categories ?? []
   const shownCats = moreCats ? cats : cats.slice(0, 5)
-  const featured = list?.find((b) => b.promoted && b.cover) || list?.find((b) => b.cover)
+  // A different one each day, promoted businesses first (Nuel, Dec 24:
+  // "This shuffles right?").
+  const withCover = (list || []).filter((b) => b.cover)
+  const pool = withCover.some((b) => b.promoted) ? withCover.filter((b) => b.promoted) : withCover
+  const featured = pool[Math.floor(Date.now() / 86_400_000) % pool.length]
 
   return (
     <div className="page biz-explore">

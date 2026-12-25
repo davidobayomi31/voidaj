@@ -28,7 +28,7 @@ const SECTIONS = [
   { id: 'notifications', icon: 'bell', tone: 'orange', label: 'Notifications', sub: 'What you hear about, and how' },
   { id: 'verification', icon: 'badge-check', tone: 'green', label: 'Verification', sub: 'ID check and the blue Verified check' },
   { id: 'payments', icon: 'wallet', tone: 'teal', label: 'Payments', sub: 'Get paid for jobs, your card for hiring' },
-  { id: 'plan', icon: 'award', tone: 'violet', label: 'Plan', sub: 'Pro and Business Pro, and what you’ve paid for' },
+  { id: 'plan', icon: 'award', tone: 'violet', label: 'Subscription & Plans', sub: 'Your plan, what you’re using and what you’ve paid for' },
   { id: 'appearance', icon: 'moon', tone: 'indigo', label: 'Appearance', sub: 'Light or dark mode' },
   { id: 'security', icon: 'lock', tone: 'red', label: 'Security', sub: 'Sign-ins and devices' },
   { id: 'preferences', icon: 'sparkle', tone: 'pink', label: 'Preferences', sub: 'Language, location, accessibility, interests' },
@@ -83,15 +83,19 @@ function Verification() {
     <>
       <div className="verify-explain">
         <p><Icon name="badge-check" size={16} className="id-check" /> <b>ID checked</b> means the VOIDAJ team watched a short video of you looking up, down, left and right: you’re a real person. It protects people from scams and is what verified-only jobs ask for.</p>
-        <p><BlueCheck size={17} /> <b>Verified</b> is the blue check, like Instagram’s: an authentic, notable account, business, community or event. You ask for it below; no ID is needed, and it isn’t a scam check.</p>
+        <p><BlueCheck size={17} /> <b>Verified</b> is the blue check, like Instagram’s: an authentic, notable account, business, community or event. You ask for it once your ID check is approved.</p>
       </div>
-      <Block title="Get the blue check (Verified)"
-        sub="Ask the VOIDAJ team to verify your account, business, trade (Verified Pro), community or event.">
-        <VerificationRequest />
-      </Block>
-      <Block title="ID check: prove you’re a real person"
+      {/* Nuel, Dec 24: the ID check "should be done first before requesting
+          verification". Where ID checks aren't available, asking stays open. */}
+      <Block title="Step 1 · ID check: prove you’re a real person"
         sub="The green ID checked badge on your profile and VOIDAJ ID, and access to verified-only jobs.">
         <IdVerify />
+      </Block>
+      <Block title="Step 2 · Get the blue check (Verified)"
+        sub="Ask the VOIDAJ team to verify your account, business, trade (Verified Pro), community or event.">
+        {user.idVerified || user.features?.idVerification === false ? <VerificationRequest /> : (
+          <p className="meta-dim"><Icon name="lock" size={14} /> Finish step 1 first. Once the team has approved your ID check, you can ask for the blue check here.</p>
+        )}
       </Block>
       <Block title="Email" sub={user.email || ''}>
         {user.emailConfirmed !== false

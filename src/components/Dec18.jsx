@@ -307,7 +307,7 @@ export function NoticesList() {
     <section className="card notices">
       <h3><Icon name="bell" size={15} /> From VOIDAJ</h3>
       <ul className="fd-rows">{list.map((n) => (
-        <li key={n.id} className={n.read ? '' : 'unread'}>
+        <li key={n.id} className={`${n.read ? '' : 'unread'}${n.link ? ' notice-link' : ''}`}>
           <b>{n.link ? <Link to={n.link}>{n.title}</Link> : n.title}</b>
           {n.body && <span style={{ whiteSpace: 'pre-wrap' }}>{n.body}</span>}
           <em className="meta-dim">{when(n.at)}</em>

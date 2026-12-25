@@ -27,6 +27,7 @@ import { GroupPeople } from '../components/GroupPeople.jsx'
 import { NameBadges } from '../components/Badges.jsx'
 import { findCommunity } from '../communities.js'
 import { toast } from '../components/Toast.jsx'
+import { Overlay } from '../components/Overlay.jsx'
 
 // ── Helpers ────────────────────────────────────────────────────────────
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
@@ -331,7 +332,7 @@ function NewMessage({ profile, onPick, onClose }) {
     </button>
   )
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Overlay onClick={onClose}>
       <div className="dm-modal" role="dialog" aria-label="New message" onClick={(e) => e.stopPropagation()}>
         <div className="dm-modal-head">
           <span />
@@ -351,7 +352,7 @@ function NewMessage({ profile, onPick, onClose }) {
           {others.map(row)}
         </div>
       </div>
-    </div>
+    </Overlay>
   )
 }
 
@@ -497,8 +498,13 @@ export default function Chats() {
     }).catch(() => {})
   }, [pending?.kind, pending?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const loadConversations = () => api.listConversations().then(setConversations).catch(() => {})
-  const loadChats = () => api.listChats().then((c) => { setChats(c); setChatsReady(true) }).catch(() => {})
+  // Lists show in the order they were asked for. A slow one that set off
+  // before a change (mute, archive) must not put the old state back.
+  const asked = useRef(0)
+  const shown = useRef({ dm: 0, group: 0 })
+  const latest = (kind, load, set) => { const turn = ++asked.current; return load().then((d) => { if (turn > shown.current[kind]) { shown.current[kind] = turn; set(d) } }).catch(() => {}) }
+  const loadConversations = () => latest('dm', api.listConversations, setConversations)
+  const loadChats = () => latest('group', api.listChats, (c) => { setChats(c); setChatsReady(true) })
   useEffect(() => { if (user) { loadConversations(); loadChats() } }, [user]) // eslint-disable-line
 
   // Open a DM thread.
@@ -539,8 +545,10 @@ export default function Chats() {
   const startReply = (m) => setDraft({ reply: { id: m.id, who: (m.fromId ?? m.author?.id) === user.id ? 'yourself' : (m.author ?? dmUser)?.name?.split(' ')[0] || 'them', text: m.body || 'Photo or voice note' } })
   const setPrefs = async (kind, id, prefs) => {
     const next = await api.setChatPrefs(kind, id, prefs)
+    shown.current[kind] = ++asked.current
     if (kind === 'dm') setConversations((cs) => cs.map((c) => (c.other.id === id ? { ...c, ...next } : c)))
     else setChats((cs) => cs.map((c) => (c.id === id ? { ...c, ...next } : c)))
+    if (kind === 'dm') loadConversations(); else loadChats()
   }
 
   // Name what the chat is about, for the banner above the composer.
