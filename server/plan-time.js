@@ -1,3 +1,8 @@
+// Each plan's name and what it gives, by id, kept up to date by
+// server/plans.js. Here so db.js can read it without asking the database.
+export const planInfo = {}
+export const infoOf = (row) => planInfo[activePlan(row).plan || 'basic'] || planInfo.basic || { name: '', gives: {} }
+
 // Which plan someone is on right now, worked out from their row. Paid time
 // is never lost: moving up keeps what was left of the old plan for
 // afterwards, and moving down waits until the current plan ends. That

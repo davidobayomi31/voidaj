@@ -23,7 +23,7 @@ import { jobFlowRoutes } from './jobs-flow.js'
 import { noticeEmail } from './email-templates.js'
 import { paymentRoutes } from './payments.js'
 import { pricingRoutes } from './pricing.js'
-import { entitlementsFor, needsRoom, can } from './plans.js'
+import { entitlementsFor, needsRoom, can, catalogue, LOOKS } from './plans.js'
 import { ticketRoutes, cleanTicketTypes, saveTicketTypes, hasTicket } from './tickets.js'
 import { chatExtraRoutes, withExtras, replyTarget, prefsFor, prefView } from './chat-extras.js'
 import { canSeePost, visibleSql, viewerArgs, NOT_FOLLOWERS_ONLY } from './post-access.js'
@@ -94,6 +94,10 @@ app.get('/api/health', healthHandler(pool))
 app.use(async (_req, _res, next) => {
   try { await ready(); next() } catch (e) { next(e) }
 })
+// What founders set each plan to give, ready for everyone sent to the app
+// (publicUser and selfUser can't wait for it). If it can't be read the
+// starting values are used: this must never stop anyone signing in.
+app.use('/api', async (_req, _res, next) => { await catalogue().catch(() => {}); next() })
 app.use(attachUser)
 // Counts meaningful actions for the Founder Dashboard (server/founder.js).
 app.use(trackingMiddleware(q))
@@ -2263,6 +2267,14 @@ app.put('/api/me/photo-badge', requireAuth, async (req, res) => {
     value = JSON.stringify({ kind: 'badge', id: b.id, name: b.name, style: b.style, image: b.image || '', custom: !!b.custom })
   }
   await q.run('UPDATE users SET photo_badge = ? WHERE id = ?', value, req.userId)
+  res.json({ user: await selfUser(await getUserById(req.userId)) })
+})
+// The colour of your digital card and profile, for plans that include it.
+app.put('/api/me/look', requireAuth, async (req, res) => {
+  const look = String(req.body?.look ?? '')
+  if (look && !LOOKS.includes(look)) return err(res, 400, 'Pick one of the colours.')
+  if (look && !(await can(req.userRow, 'cardStyles'))) return err(res, 403, 'More colours are part of our paid plans. See Settings → Subscription & Plans.', { code: 'plan_limit' })
+  await q.run('UPDATE users SET card_style = ? WHERE id = ?', look, req.userId)
   res.json({ user: await selfUser(await getUserById(req.userId)) })
 })
 // A hidden or deleted badge comes off the photo too.

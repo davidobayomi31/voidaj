@@ -158,7 +158,10 @@
 .slider-count { margin: 4px 0 0; text-align: center; font-size: 12px; color: var(--text-dim); }
 
 /* Plans, prices, adverts. */
-.plus-badge { display: inline-block; padding: 1px 6px; border-radius: 6px; background: var(--text); color: var(--bg); font-size: 10px; font-weight: 700; line-height: 1.5; vertical-align: middle; }
+.plus-badge { display: inline-flex; flex: none; align-items: center; gap: 3px; max-width: 130px; letter-spacing: 0; padding: 1px 6px; border-radius: 6px; background: var(--text); color: var(--bg); font-size: 10px; font-weight: 700; line-height: 1.5; vertical-align: middle; white-space: nowrap; overflow: hidden; }
+.plus-badge .icon { flex: none; }
+.plus-badge.plus-pro { background: #6D28D9; color: #fff; }
+.plus-badge.plus-business { background: #F5C451; color: #2A1B00; }
 .plan-page { display: grid; gap: 14px; }
 .plan-now { display: flex; gap: 14px; align-items: center; padding: 16px; }
 .plan-now em { display: block; font-style: normal; font-size: 13px; color: var(--text-dim); margin-top: 2px; }
@@ -284,3 +287,31 @@
 :root[data-mode="light"] .hero-x-mapped .hero-x-shade { background: linear-gradient(90deg, rgba(8, 13, 26, .78), rgba(8, 13, 26, .55) 50%, rgba(8, 13, 26, .12)); }
 @media (max-width: 767px) { :root[data-mode="light"] .hero-x-mapped .hero-x-shade { background: linear-gradient(180deg, rgba(8, 13, 26, .72), rgba(8, 13, 26, .55) 60%, rgba(8, 13, 26, .3)); } }
 .filter-row button.on .filter-count { background: color-mix(in srgb, currentColor 16%, transparent) !important; color: inherit !important; }
+
+/* The colours a paid plan can pick (src/looks.js), all dark enough for white. */
+[data-look="classic"] { --look: linear-gradient(135deg, #1B1145, #2A1B6E 45%, #123A8A); }
+[data-look="emerald"] { --look: linear-gradient(135deg, #022C22, #065F46 50%, #0F766E); }
+[data-look="ocean"] { --look: linear-gradient(135deg, #082F49, #075985 50%, #1D4ED8); }
+[data-look="sunset"] { --look: linear-gradient(135deg, #4C0519, #9F1239 50%, #C2410C); }
+[data-look="rose"] { --look: linear-gradient(135deg, #500724, #9D174D 50%, #A21CAF); }
+[data-look="gold"] { --look: linear-gradient(135deg, #2A1B00, #713F12 50%, #92610E); }
+[data-look="graphite"] { --look: linear-gradient(135deg, #0A0A0B, #27272A 55%, #3F3F46); }
+.id-card.id-card-physical[data-look], :root[data-mode="dark"] .id-card.id-card-physical[data-look] { background: repeating-radial-gradient(circle at 80% 120%, rgba(255,255,255,.05) 0 1px, transparent 1px 9px), var(--look); }
+.pf2-idcard[data-look], .pf2-cover[data-look], .biz-cover[data-look] { background: var(--look); }
+.biz-cover[data-look] { color: #fff; }
+.biz-pinned { background: #18181B; color: #fff; }
+.look-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; }
+.look-picker button { display: grid; justify-items: center; gap: 6px; min-width: 0; padding: 8px 4px; border: 1px solid transparent; border-radius: 14px; background: none; color: var(--text-dim); font: inherit; font-size: 12px; cursor: pointer; }
+.look-picker button.on { border-color: var(--text); color: var(--text); font-weight: 600; }
+.look-picker button:disabled { cursor: default; opacity: .55; }
+.look-picker i { display: block; width: 100%; max-width: 58px; aspect-ratio: 85.6 / 54; border-radius: 8px; background: var(--look); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); }
+.id-looks { padding: 16px; margin-top: 16px; display: grid; gap: 10px; } .id-looks :is(h2, p) { margin: 0; } .id-looks h2 { font-size: 16px; }
+/* Ticket commission, in Prices & Plans. */
+.price-in-wrap { display: grid; gap: 4px; align-content: start; justify-items: start; min-width: 0; } .price-in-wrap .price-in { width: 100%; }
+.tk-rates { margin-top: 14px; display: grid; gap: 10px; } .tk-rates > :is(h3, p) { margin: 0; } .tk-rates .seg { justify-self: start; max-width: 100%; }
+.tk-rates .seg button { white-space: nowrap; padding-inline: 14px; }
+.tk-rates ul { list-style: none; margin: 0; padding: 0; }
+.tk-rates li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); font-size: 14px; }
+.tk-rates li > span { min-width: 0; overflow-wrap: anywhere; } .tk-rates em { display: block; font-style: normal; font-size: 12.5px; color: var(--text-dim); }
+.tk-rate-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap: 10px; align-items: end; }
+.tk-rate-form label { display: grid; gap: 5px; min-width: 0; font-size: 12.5px; color: var(--text-dim); } .tk-rate-form :is(input, select) { width: 100%; min-width: 0; }

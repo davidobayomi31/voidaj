@@ -420,6 +420,9 @@ export const chatPreview = (id) => req(`/communities/${id}/chat-preview`).then((
 // ── Dec 24, evening: subscriptions, business team ──
 export const slotCheckout = (entitlement, period, quantity) => req('/slots/checkout', { method: 'POST', body: { entitlement, period, quantity } })
 export const cancelPlan = (cancelled) => req('/plans/cancel', { method: 'POST', body: { cancelled } })
+export const saveTicketRate = (body) => req('/admin/ticket-rates', { method: 'PUT', body })
+export const removeTicketRate = (scope, ref) => req(`/admin/ticket-rates/${scope}/${encodeURIComponent(ref)}`, { method: 'DELETE' })
+export const setLook = (look) => req('/me/look', { method: 'PUT', body: { look } }).then((d) => d.user)
 export const saveAdminPlans = (body) => req('/admin/plans', { method: 'PUT', body })
 export const myInsights = () => req('/me/insights')
 export const businessTeam = (id) => req(`/businesses/${id}/team`)

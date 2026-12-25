@@ -185,6 +185,50 @@ export function PlanSettings() {
   )
 }
 
+// Who pays VOIDAJ's ticket commission, and the organisers and events with a
+// rate of their own.
+const NEW_RATE = { scope: 'host', who: '', kind: 'agreed', percent: '', note: '' }
+function TicketRates({ d, setD }) {
+  const [f, setF] = useState(NEW_RATE)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const act = async (fn) => {
+    setBusy(true); setError('')
+    try { setD(await fn()); setBusy(false); return true } catch (e) { setError(e.message); setBusy(false); return false }
+  }
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
+  const managed = d.prices.ticket_percent_managed ?? d.prices.ticket_percent ?? 0
+  const add = async () => { if (await act(() => api.saveTicketRate(f))) setF(NEW_RATE) }
+  return (
+    <section className="card price-group tk-rates">
+      <h3>Who pays the ticket commission</h3>
+      <div className="seg" role="radiogroup" aria-label="Who pays the ticket commission">
+        {[[false, 'The buyer, on top'], [true, 'The organiser']].map(([v, label]) => <button key={label} type="button" role="radio" aria-checked={d.hostPaysShare === v} className={d.hostPaysShare === v ? 'on' : ''} disabled={!d.founder || busy} onClick={() => act(() => api.saveAdminPlans({ hostPaysShare: v }))}>{label}</button>)}
+      </div>
+      <p className="meta-dim">{d.hostPaysShare ? 'It comes out of the ticket price before the organiser is paid.' : 'It’s added to what the buyer pays, and the organiser gets the full ticket price.'} Free tickets never have commission.</p>
+      <h3>Special rates</h3>
+      <p className="meta-dim">For an organiser you’ve agreed a rate with, or one event. An event’s own rate comes before its organiser’s.</p>
+      {d.ticketRates.length > 0 && (
+        <ul>{d.ticketRates.map((r) => (
+          <li key={`${r.scope}-${r.ref}`}><span><b>{r.name}</b><em>{[r.scope === 'host' ? r.handle || 'Organiser' : 'One event', r.kind === 'managed' ? `VOIDAJ helps run it, ${managed / 100}%` : `Agreed rate, ${r.percent / 100}%`, r.note].filter(Boolean).join(' · ')}</em></span>
+            {d.founder && <button type="button" className="btn ghost small" disabled={busy} onClick={() => act(() => api.removeTicketRate(r.scope, r.ref))}>Remove</button>}</li>
+        ))}</ul>
+      )}
+      {d.founder && (
+        <div className="tk-rate-form">
+          <label><span>For</span><select className="job-select" value={f.scope} onChange={set('scope')}><option value="host">An organiser</option><option value="event">One event</option></select></label>
+          <label><span>{f.scope === 'host' ? 'Their @username' : 'The event’s link'}</span><input className="job-input" value={f.who} onChange={set('who')} placeholder={f.scope === 'host' ? '@username' : 'voidaj.com/event/…'} maxLength={300} autoCapitalize="none" autoCorrect="off" /></label>
+          <label><span>Rate</span><select className="job-select" value={f.kind} onChange={set('kind')}><option value="agreed">Agreed rate</option><option value="managed">VOIDAJ helps run it</option></select></label>
+          {f.kind === 'agreed' && <label><span>Percentage</span><input className="job-input" inputMode="decimal" value={f.percent} onChange={set('percent')} placeholder="3" maxLength={6} /></label>}
+          <label><span>Note (optional)</span><input className="job-input" value={f.note} onChange={set('note')} placeholder="Why, and until when" maxLength={160} /></label>
+          <button type="button" className="btn primary" disabled={busy || !f.who.trim() || (f.kind === 'agreed' && !f.percent.trim())} onClick={add}>Add rate</button>
+        </div>
+      )}
+      {error && <p className="auth-error" role="alert">{error}</p>}
+    </section>
+  )
+}
+
 // What each plan gives, for founders to change. Nothing here is fixed in code.
 function AdminPlans({ d, setD }) {
   const [edits, setEdits] = useState({})
@@ -212,7 +256,7 @@ function AdminPlans({ d, setD }) {
   return (
     <section className="card price-group plan-admin">
       <h3>What each plan gives</h3>
-      <p className="meta-dim">These starting numbers are suggestions. Lowering one never deletes what people already made.</p>
+      <p className="meta-dim">Lowering one never deletes what people already made.</p>
       <div className="plan-switch"><span><b>Limits are {d.limitsOn ? 'on' : 'off'}</b><em>{d.limitsOn ? 'People can’t go over their plan’s numbers.' : 'People see the numbers but can go over them. Making badges is always part of paid plans.'}</em></span>
         {d.founder && <button type="button" className="btn ghost small" disabled={busy} onClick={limits}>{d.limitsOn ? 'Switch off' : 'Switch on'}</button>}</div>
       <div className="plan-admin-cards">
@@ -247,7 +291,7 @@ const GROUPS = [
   ['slots', 'Extra room', 'What one more of something costs, for people who don’t want to change plan. On sale only while limits are on.'],
   ['ads', 'Adverts', 'One price for how long an advert runs and who sees it.'],
   ['promotions', 'Promoted listings', 'What a business pays to put a listing in front of more people.'],
-  ['tickets', 'Event tickets', 'VOIDAJ’s share of each paid ticket, added on top for the buyer. Leave it empty to take nothing.'],
+  ['tickets', 'Event tickets', 'VOIDAJ’s commission on each paid ticket. Leave it empty to take nothing. Who pays it, and special rates, are below.'],
 ]
 const DAYS = { 7: '7 days', 14: '14 days', 30: '30 days' }
 
@@ -261,11 +305,14 @@ export function AdminPrices() {
   if (!d) return <p className="meta-dim">{error || 'Loading…'}</p>
   const saved = (i) => (d.prices[i.id] == null ? '' : i.percent ? String(d.prices[i.id] / 100) : (d.prices[i.id] / 100).toLocaleString('en-NG'))
   const input = (i, label = i.label) => (
-    <label key={i.id} className="price-in"><span>{label}</span>
+    <div key={i.id} className="price-in-wrap">
+    <label className="price-in"><span>{label}</span>
       <span className="price-box"><i>{i.percent ? '%' : '₦'}</i>
         <input inputMode="decimal" value={edits[i.id] ?? saved(i)} disabled={!d.founder || busy} placeholder="Not set" aria-label={i.label}
           onChange={(e) => { setNote(''); setEdits((x) => ({ ...x, [i.id]: e.target.value })) }} /></span>
     </label>
+    {d.founder && i.suggest && d.prices[i.id] == null && !edits[i.id] && <button type="button" className="link-btn" onClick={() => setEdits((x) => ({ ...x, [i.id]: i.suggest }))}>Use {i.percent ? `${i.suggest}%` : `₦${i.suggest}`}</button>}
+    </div>
   )
   const changed = d.items.filter((i) => edits[i.id] !== undefined && edits[i.id].trim() !== saved(i))
   const save = async (e) => {
@@ -297,6 +344,7 @@ export function AdminPrices() {
         </div>
       )}
     </form>
+    <TicketRates d={d} setD={setD} />
     </>
   )
 }

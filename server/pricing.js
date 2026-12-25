@@ -12,7 +12,7 @@
 // What each plan gives is in server/plans.js. A plan, or extra room, is
 // paid for a month or a year at a time and simply ends; the card
 // isn't kept and nobody is charged again without asking. Paying never makes
-// anyone "verified": a plan adds a Plus badge, which is a different mark.
+// anyone "verified": a plan adds a Pro or Business Pro badge, a different mark.
 import crypto from 'crypto'
 import q, { getUserById, transaction, selfUser } from './db.js'
 import { requireAuth } from './auth.js'
@@ -50,8 +50,12 @@ const priceItems = async () => [
   ]),
   ...AD_REACH.flatMap((r) => AD_DAYS.map((d) => ({ id: `ad_${r.id}_${d}`, group: 'ads', label: `${r.label}, ${d} days` }))),
   ...PROMO_DAYS.map((d) => ({ id: `promo_${d}`, group: 'promotions', label: `Promoted listing, ${d} days` })),
-  { id: 'ticket_percent', group: 'tickets', label: 'VOIDAJ’s share of each paid ticket, added on top for the buyer', percent: true },
+  { id: 'ticket_percent', group: 'tickets', label: 'Standard', percent: true },
+  { id: 'ticket_percent_managed', group: 'tickets', label: 'When VOIDAJ helps run the event', percent: true },
 ]
+// What Nuel asked for on Dec 24. Shown beside an empty box for a founder to
+// use; nothing is on sale, and no commission is taken, until one is saved.
+const SUGGESTED = { plan_pro_month: '1,500', plan_business_month: '5,000', ticket_percent: '5', ticket_percent_managed: '7' }
 const itemsById = async () => Object.fromEntries((await priceItems()).map((i) => [i.id, i]))
 
 export async function allPrices() {
@@ -65,9 +69,21 @@ export async function priceOf(id) {
   const row = await q.get('SELECT amount FROM prices WHERE id = ?', id)
   return row && Number(row.amount) > 0 ? Number(row.amount) : null
 }
-export async function ticketShare(subtotal) {
-  const row = await q.get("SELECT amount FROM prices WHERE id = 'ticket_percent'")
-  return row ? Math.round((subtotal * Number(row.amount)) / 10000) : 0 // hundredths of a percent
+// VOIDAJ's share of an event's paid tickets, in hundredths of a percent: a
+// rate set for that event, then one for its organiser, then the standard one.
+export async function ticketRate(ev) {
+  const [rows, prices, { hostPaysShare }] = await Promise.all([
+    q.all("SELECT * FROM ticket_rates WHERE (scope = 'event' AND ref_id = ?) OR (scope = 'host' AND ref_id = ?)", ev.id, ev.creator_id || ''),
+    allPrices(), catalogue(),
+  ])
+  const own = rows.find((r) => r.scope === 'event') || rows[0]
+  const standard = prices.ticket_percent ?? 0
+  const percent = !own ? standard : own.kind === 'managed' ? prices.ticket_percent_managed ?? standard : Number(own.percent)
+  return { percent, from: hostPaysShare ? 'host' : 'buyer' }
+}
+export async function ticketShare(subtotal, ev) {
+  const { percent, from } = await ticketRate(ev)
+  return { share: Math.round((subtotal * percent) / 10000), from }
 }
 
 // ── Buying ───────────────────────────────────────────────────────────
@@ -254,8 +270,11 @@ export function pricingRoutes(app, { requireAdmin, isFounder, audit }) {
   })
 
   // ── Admin → Prices & Plans ──
+  const ticketRates = async () => (await q.all(`SELECT r.*, e.title AS event_title, u.name AS host_name, u.handle AS host_handle FROM ticket_rates r
+    LEFT JOIN events e ON r.scope = 'event' AND e.id = r.ref_id LEFT JOIN users u ON r.scope = 'host' AND u.id = r.ref_id ORDER BY r.created_at DESC`))
+    .map((r) => ({ scope: r.scope, ref: r.ref_id, kind: r.kind, percent: r.percent, note: r.note || '', name: r.scope === 'event' ? r.event_title || 'Deleted event' : r.host_name || 'Former member', handle: r.host_handle || '' }))
   const view = async (req) => ({
-    founder: isFounder(req.userRow), enabled: paymentsReady(), items: await priceItems(), prices: await allPrices(), plans: (await catalogue()).plans, limitsOn: (await catalogue()).limitsOn, entitlements: ENTITLEMENTS, adDays: AD_DAYS, adReach: AD_REACH,
+    founder: isFounder(req.userRow), enabled: paymentsReady(), items: (await priceItems()).map((i) => ({ ...i, suggest: SUGGESTED[i.id] || null })), ticketRates: await ticketRates(), hostPaysShare: (await catalogue()).hostPaysShare, prices: await allPrices(), plans: (await catalogue()).plans, limitsOn: (await catalogue()).limitsOn, entitlements: ENTITLEMENTS, adDays: AD_DAYS, adReach: AD_REACH,
     subscribers: Object.fromEntries((await q.all('SELECT plan, COUNT(*)::int AS n FROM users WHERE plan_until > ? AND deleted_at IS NULL GROUP BY plan', now())).map((r) => [r.plan, r.n])),
   })
   app.get('/api/admin/prices', requireAuth, requireAdmin, async (req, res) => res.json(await view(req)))
@@ -293,6 +312,38 @@ export function pricingRoutes(app, { requireAdmin, isFounder, audit }) {
     res.json(await view(req))
   })
 
+  // A different ticket commission for one organiser or one event (Nuel, Dec
+  // 24: "negotiated commission rates for approved high-volume organisers and
+  // special events"). `who` is a @username, an event's link or its id.
+  app.put('/api/admin/ticket-rates', requireAuth, requireAdmin, async (req, res) => {
+    if (!isFounder(req.userRow)) return err(res, 403, 'Only founders can change prices.')
+    const { scope, kind } = req.body || {}
+    if (!['host', 'event'].includes(scope) || !['managed', 'agreed'].includes(kind)) return err(res, 400, 'Pick an organiser or an event, and a rate.')
+    const who = String(req.body.who || '').trim().split(/[?#]/)[0].replace(/\/+$/, '').split('/').pop().slice(0, 80)
+    const row = !who ? null : scope === 'event'
+      ? await q.get('SELECT id, title AS name FROM events WHERE id = ? AND removed_at IS NULL', who)
+      : await q.get('SELECT id, name FROM users WHERE LOWER(handle) = LOWER(?) AND deleted_at IS NULL', `@${who.replace(/^@/, '')}`)
+    if (!row) return err(res, 404, scope === 'event' ? 'We couldn’t find that event. Paste its link.' : 'We couldn’t find that member. Type their @username.')
+    let percent = null
+    if (kind === 'agreed') {
+      const text = String(req.body.percent ?? '').replace('%', '').trim()
+      const n = Number(text)
+      if (!text || !Number.isFinite(n) || n < 0 || n > 30) return err(res, 400, 'Enter the agreed percentage, from 0 to 30.')
+      percent = Math.round(n * 100)
+    }
+    await q.run(`INSERT INTO ticket_rates (scope, ref_id, kind, percent, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (scope, ref_id) DO UPDATE SET kind = EXCLUDED.kind, percent = EXCLUDED.percent, note = EXCLUDED.note, created_by = EXCLUDED.created_by, created_at = EXCLUDED.created_at`,
+    scope, row.id, kind, percent, String(req.body.note || '').trim().slice(0, 160), req.userId, now())
+    await audit(q, req, 'prices.changed', `ticket commission for ${scope} ${row.id}: ${kind === 'managed' ? 'event management rate' : `${percent / 100}%`}`)
+    res.json(await view(req))
+  })
+  app.delete('/api/admin/ticket-rates/:scope/:ref', requireAuth, requireAdmin, async (req, res) => {
+    if (!isFounder(req.userRow)) return err(res, 403, 'Only founders can change prices.')
+    await q.run('DELETE FROM ticket_rates WHERE scope = ? AND ref_id = ?', req.params.scope, req.params.ref)
+    await audit(q, req, 'prices.changed', `ticket commission for ${req.params.scope} ${req.params.ref}: back to standard`.slice(0, 480))
+    res.json(await view(req))
+  })
+
   // Names, blurbs and allowances of plans, new plans, and the limits switch.
   app.put('/api/admin/plans', requireAuth, requireAdmin, async (req, res) => {
     if (!isFounder(req.userRow)) return err(res, 403, 'Only founders can change plans.')
@@ -319,6 +370,7 @@ export function pricingRoutes(app, { requireAdmin, isFounder, audit }) {
       }
     } catch (e) { return err(res, 400, e.message) }
     if (typeof req.body?.limitsOn === 'boolean') save.push({ id: '_limits', name: '', rank: 0, blurb: '', onSale: req.body.limitsOn, gives: {} })
+    if (typeof req.body?.hostPaysShare === 'boolean') save.push({ id: '_ticket_share', name: '', rank: 0, blurb: '', onSale: req.body.hostPaysShare, gives: {} })
     if (!save.length) return err(res, 400, 'Nothing to change.')
     await transaction(async (t) => {
       for (const p of save) {
@@ -328,7 +380,7 @@ export function pricingRoutes(app, { requireAdmin, isFounder, audit }) {
       }
     })
     forgetPlans()
-    await audit(q, req, 'plans.changed', save.map((p) => (p.id === '_limits' ? `limits ${p.onSale ? 'on' : 'off'}` : `${p.name} ${JSON.stringify(p.gives)}`)).join('; ').slice(0, 480))
+    await audit(q, req, 'plans.changed', save.map((p) => (p.id === '_limits' ? `limits ${p.onSale ? 'on' : 'off'}` : p.id === '_ticket_share' ? `ticket commission from the ${p.onSale ? 'organiser' : 'buyer'}` : `${p.name} ${JSON.stringify(p.gives)}`)).join('; ').slice(0, 480))
     res.json(await view(req))
   })
 

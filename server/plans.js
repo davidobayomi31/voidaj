@@ -3,14 +3,14 @@
 // values for this list, so nothing anywhere asks "is this person Pro?":
 // it asks what they may do, with entitlementsFor(), roomFor() or can().
 // Founders change the values, names and blurbs, and add new plans, in
-// Admin → Prices & Plans; the numbers below are only the starting ones.
+// Admin → Prices & Plans; the numbers below are the ones Nuel sent on Dec 24.
 // Selling plans and extra room is in server/pricing.js.
 //
 //   room     how many you can have at once. Extra ones can be bought.
 //   amount   a size or a length, not something that fills up.
 //   feature  on or off.
 import q, { getUserById } from './db.js'
-import { activePlan } from './plan-time.js'
+import { activePlan, planInfo } from './plan-time.js'
 
 export const ENTITLEMENTS = [
   { id: 'communities', kind: 'room', label: 'Communities you run', one: 'community', many: 'communities', slots: true, free: 'Close one you no longer run' },
@@ -22,20 +22,28 @@ export const ENTITLEMENTS = [
   { id: 'photos', kind: 'amount', label: 'Photos on a post', unit: 'photos on a post', min: 1, max: 20 },
   { id: 'postDays', kind: 'amount', label: 'Days a public post stays up', unit: 'days for a public post', min: 7, max: 3650 },
   { id: 'freePromos', kind: 'amount', label: 'Free promoted listings each month', unit: 'free promoted listings a month', max: 30 },
+  { id: 'promoDays', kind: 'amount', label: 'Longest free promotion, in days', unit: 'days for each free promotion', max: 14 },
   { id: 'team', kind: 'amount', label: 'People on each business’s team', unit: 'people on each business’s team', max: 100 },
+  { id: 'cardStyles', kind: 'feature', label: 'More colours for your VOIDAJ digital card and profile' },
   { id: 'insights', kind: 'feature', label: 'Insights: how your posts, events, jobs and services are doing' },
   { id: 'businessInsights', kind: 'feature', label: 'Business performance: views, enquiries and promotions for each listing' },
+  { id: 'businessStyles', kind: 'feature', label: 'Style your business page: pick its colour and pin a listing to the top' },
 ]
 const ENT = Object.fromEntries(ENTITLEMENTS.map((e) => [e.id, e]))
 
 const DEFAULTS = [
-  { id: 'basic', name: 'Basic', rank: 0, onSale: true, blurb: 'Free, for everyone.',
-    gives: { communities: 2, events: 3, jobs: 3, services: 3, businesses: 1, badges: 0, photos: 5, postDays: 90, freePromos: 0, team: 0, insights: false, businessInsights: false } },
-  { id: 'pro', name: 'Pro', rank: 10, onSale: true, blurb: 'For people who run their work, communities and events on VOIDAJ.',
-    gives: { communities: 5, events: 10, jobs: 10, services: 10, businesses: 2, badges: 1, photos: 10, postDays: 365, freePromos: 0, team: 0, insights: true, businessInsights: false } },
-  { id: 'business', name: 'Business', rank: 20, onSale: true, blurb: 'For businesses and organisations.',
-    gives: { communities: 10, events: 25, jobs: 30, services: 30, businesses: 5, badges: 1, photos: 10, postDays: 365, freePromos: 1, team: 5, insights: true, businessInsights: true } },
+  { id: 'basic', name: 'Basic', rank: 0, onSale: true, blurb: 'For everyday participation and discovery.',
+    gives: { communities: 1, events: 2, jobs: 2, services: 2, businesses: 1, badges: 0, photos: 5, postDays: 90, freePromos: 0, promoDays: 0, team: 0, cardStyles: false, insights: false, businessInsights: false, businessStyles: false } },
+  { id: 'pro', name: 'Pro', rank: 10, onSale: true, blurb: 'For professionals, creators and active organisers.',
+    gives: { communities: 5, events: 10, jobs: 10, services: 10, businesses: 3, badges: 1, photos: 10, postDays: 365, freePromos: 0, promoDays: 0, team: 0, cardStyles: true, insights: true, businessInsights: false, businessStyles: false } },
+  { id: 'business', name: 'Business Pro', rank: 20, onSale: true, blurb: 'For businesses, brands, agencies and organisations looking to grow.',
+    gives: { communities: 10, events: 25, jobs: 30, services: 30, businesses: 5, badges: 1, photos: 10, postDays: 365, freePromos: 1, promoDays: 7, team: 5, cardStyles: true, insights: true, businessInsights: true, businessStyles: true } },
 ]
+// The looks a digital card, profile or business page can have ('' is the
+// usual one). The colours are in src/looks.js.
+export const LOOKS = ['emerald', 'ocean', 'sunset', 'rose', 'gold', 'graphite']
+const remember = (plans) => { for (const p of plans) planInfo[p.id] = { name: p.name, gives: p.gives } }
+remember(DEFAULTS)
 // Before limits are switched on, everyone keeps the room they had.
 const OPEN_ROOM = { businesses: 5 }
 
@@ -47,13 +55,14 @@ export async function catalogue() {
   const rows = await q.all('SELECT * FROM plan_settings')
   const saved = Object.fromEntries(rows.map((r) => [r.id, r]))
   const read = (r) => { try { return JSON.parse(r.gives || '{}') } catch { return {} } }
-  const made = rows.filter((r) => r.id !== '_limits' && !DEFAULTS.some((d) => d.id === r.id))
+  const made = rows.filter((r) => !r.id.startsWith('_') && !DEFAULTS.some((d) => d.id === r.id))
     .map((r) => ({ id: r.id, gives: DEFAULTS[0].gives, name: r.id, rank: 5, onSale: false, blurb: '' }))
   const plans = [...DEFAULTS, ...made].map((d) => {
     const r = saved[d.id]
     return r ? { ...d, name: r.name || d.name, blurb: r.blurb ?? d.blurb, rank: d.id === 'basic' ? 0 : Number(r.rank), onSale: d.id === 'basic' || !!r.on_sale, gives: { ...d.gives, ...read(r) } } : d
   }).sort((a, b) => a.rank - b.rank)
-  cache = { at: Date.now(), plans, limitsOn: !!saved._limits?.on_sale }
+  cache = { at: Date.now(), plans, limitsOn: !!saved._limits?.on_sale, hostPaysShare: saved._ticket_share ? !!saved._ticket_share.on_sale : true }
+  remember(plans)
   return cache
 }
 export async function planOf(row) {

@@ -213,7 +213,7 @@ function BusinessPage({ id }) {
     <div className="page biz-page">
       <div className="biz-grid">
         <section className="card biz-hero">
-          <div className="biz-cover">{biz.cover ? <img src={biz.cover} alt="" /> : <Icon name="store" size={34} />}</div>
+          <div className="biz-cover" data-look={biz.look}>{biz.cover ? <img src={biz.cover} alt="" /> : <Icon name="store" size={34} />}</div>
           <div className="biz-logo"><BusinessLogo business={biz} size={88} /></div>
           <h1>{biz.name} <Verified on={biz.verified} size={18} /></h1>
           <p className="meta-dim">{biz.categoryLabel}</p>

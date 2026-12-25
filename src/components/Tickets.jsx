@@ -141,7 +141,7 @@ export function EventTickets({ event, onChanged }) {
                   : <Link to="/auth" className="btn primary">Sign in to get tickets</Link>}
               </div>
             ))}
-          {type?.price > 0 && <p className="meta-dim">{quote ? `Includes ${naira(quote.fee + quote.share)} in fees. ` : ''}Paid through Paystack, straight to the host’s bank account. For a refund, message the host.</p>}
+          {type?.price > 0 && <p className="meta-dim">{quote ? `Includes ${naira(quote.added)} in fees. ` : ''}Paid through Paystack, straight to the host’s bank account. For a refund, message the host.</p>}
         </>
       )}
       {d.ended && <p className="meta-dim">This event is over, so tickets aren’t on sale.</p>}
@@ -149,6 +149,7 @@ export function EventTickets({ event, onChanged }) {
         <div className="tk-host">
           {d.paid && d.types.some((t) => t.price > 0) && !d.paymentsOn && <p className="meta-dim">Paid tickets go on sale once payments are switched on for VOIDAJ.</p>}
           {d.paid && d.types.some((t) => t.price > 0) && d.paymentsOn && !d.hasPayout && <p className="meta-dim">Your paid tickets aren’t on sale yet. Add the bank account you want paid into: <Link to="/settings/payments">Settings → Payments</Link>.</p>}
+          {d.paid && d.types.some((t) => t.price > 0) && d.rate?.percent > 0 && <p className="meta-dim">VOIDAJ’s commission on this event is {d.rate.percent / 100}%, {d.rate.from === 'host' ? 'taken from the ticket price before it’s paid to you' : 'added on top for the buyer. You get the full ticket price'}.</p>}
           {form
             ? (
               <>
@@ -187,7 +188,7 @@ export function TicketDoor({ eventId }) {
   return (
     <section className="card evd-section tk">
       <h2><Icon name="ticket" size={17} /> Tickets and check-in</h2>
-      <p className="meta-dim">{d.total} {d.total === 1 ? 'ticket' : 'tickets'} · {d.used} checked in{d.taken ? ` · ${naira(d.taken)} in sales` : ''}</p>
+      <p className="meta-dim">{d.total} {d.total === 1 ? 'ticket' : 'tickets'} · {d.used} checked in{d.taken ? ` · ${naira(d.taken)} paid to you` : ''}</p>
       <form className="evm-handle" onSubmit={check}>
         <input className="job-input tk-code-input" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Ticket code" autoCapitalize="characters" autoComplete="off" autoCorrect="off" aria-label="Ticket code" maxLength={12} />
         <button className="btn primary small" disabled={!code.trim() || busy}>Check in</button>

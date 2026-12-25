@@ -6,8 +6,10 @@ import { Icon } from './Icons.jsx'
 import { CategorySelect, CategoryTag } from './Categories.jsx'
 
 export const noOptions = { location: '', category: '', takesOff: false }
-// A post holds 5 photos, or 10 on a paid plan (server/plans.js).
-export const photosFor = (user) => (user?.plan ? 10 : 5)
+// How many photos a post holds, and for how long a public one stays up, come
+// from the member's plan (server/plans.js), which founders can change.
+export const photosFor = (user) => user?.planGives?.photos ?? 5
+export const lifespanFor = (user) => { const d = user?.planGives?.postDays ?? 90; return d === 365 ? 'a year' : `${d} days` }
 
 export function PostOptions({ value, onChange }) {
   const used = [value.location, value.category, value.takesOff].filter(Boolean).length

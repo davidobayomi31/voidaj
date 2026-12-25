@@ -20,7 +20,7 @@ import { findCommunity } from '../communities.js'
 import { showVerifiedTick } from '../verification.js'
 import { NameBadges } from './Badges.jsx'
 import { MentionTextarea } from './Mentions.jsx'
-import { PostOptions, PostDetails, noOptions, photosFor } from './PostOptions.jsx'
+import { PostOptions, PostDetails, noOptions, photosFor, lifespanFor } from './PostOptions.jsx'
 
 export const AUDIENCES = [
   { id: 'public', icon: 'globe', label: 'Public', sub: 'Anyone on VOIDAJ' },
@@ -195,7 +195,7 @@ export function FeedComposer({ onPosted, onCancel, start = false, defaultAudienc
       <MediaTray media={media} setMedia={setMedia} large max={photosFor(user)} />
       <PostOptions value={opts} onChange={setOpts} />
       {audience === 'followers' && <p className="meta-dim fc-lifespan"><Icon name="lock" size={12} /> Only people who follow you can see this. It can’t be loomed.</p>}
-      {['public', 'city'].includes(audience) && <p className="meta-dim fc-lifespan"><Icon name="clock" size={12} /> Active for {user.plan ? 'a year' : '90 days'}, then it moves to your archive, where you can bring it back.</p>}
+      {['public', 'city'].includes(audience) && <p className="meta-dim fc-lifespan"><Icon name="clock" size={12} /> Active for {lifespanFor(user)}, then it moves to your archive, where you can bring it back.</p>}
       {error && <p className="auth-error" role="alert">{error}</p>}
       <div className="composer-foot">
         <MediaButtons media={media} setMedia={setMedia} onBusy={setPreparing} max={photosFor(user)} />

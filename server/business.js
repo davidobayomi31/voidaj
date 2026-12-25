@@ -17,7 +17,7 @@ import crypto from 'crypto'
 import q, { publicUser, getUserById } from './db.js'
 import * as guard from './guard.js'
 import { PROMO_DAYS, priceOf, checkout, sells } from './pricing.js'
-import { entitlementsFor, can, needsRoom } from './plans.js'
+import { entitlementsFor, can, needsRoom, LOOKS } from './plans.js'
 import { requireAuth } from './auth.js'
 import { notice } from './dec18.js'
 import { cleanCover } from './storage.js'
@@ -93,6 +93,10 @@ async function serializeBusiness(row, viewerId, { full = false } = {}) {
     viewerId ? q.get('SELECT 1 FROM business_follows WHERE business_id = ? AND user_id = ?', row.id, viewerId) : null,
   ])
   const promoted = await liveListingIds([row.id])
+  // The colour and pinned listing show while the owner's plan includes them.
+  const looks = row.style || row.pinned_listing || full ? await entitlementsFor(await getUserById(row.owner_id)) : {}
+  const pinned = looks.businessStyles && listings.find((l) => l.id === row.pinned_listing)
+  if (pinned) listings.unshift(...listings.splice(listings.indexOf(pinned), 1))
   const cat = CATEGORIES.find((c) => c.id === row.category) ?? CATEGORIES.at(-1)
   const out = {
     id: row.id, name: row.name, category: cat.id, categoryLabel: (cat.id === 'other' && row.category_other) || cat.label, categoryOther: row.category_other || '', listingKinds: cat.listings,
@@ -102,13 +106,15 @@ async function serializeBusiness(row, viewerId, { full = false } = {}) {
     followers: followers?.n || 0, isFollowing: !!following,
     rating: { count: rating?.n || 0, avg: rating?.avg ? Math.round(rating.avg * 10) / 10 : null },
     listingsCount: listings.length, promoted: promoted.size > 0, createdAt: row.created_at,
+    ...(looks.businessStyles && row.style ? { look: row.style } : {}),
     // The first few listings, for cards in lists.
     preview: listings.slice(0, 3).map((l) => serializeListing(l, promoted, { inline: false })),
   }
   if (full) {
     Object.assign(out, {
       phone: row.phone || '', website: row.website || '', hours: row.hours || '',
-      listings: listings.map((l) => serializeListing(l, promoted)),
+      listings: listings.map((l) => ({ ...serializeListing(l, promoted), ...(l === pinned ? { pinned: true } : {}) })),
+      canStyle: !!looks.businessStyles,
       owner: publicUser(await getUserById(row.owner_id)),
     })
     if (out.canManage) out.stats = { views: row.views || 0, enquiries: row.enquiries || 0, followers: out.followers }
@@ -135,6 +141,10 @@ function cleanBusiness(b, { partial = false } = {}) {
     const w = clip(b.website, 200)
     if (w && !/^https?:\/\/[^\s]+\.[^\s]+$/i.test(w) && !/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(w)) throw new Error('That website doesn’t look right.')
     out.website = w && !/^https?:\/\//i.test(w) ? `https://${w}` : w
+  }
+  if (b.style != null) {
+    if (b.style !== '' && !LOOKS.includes(b.style)) throw new Error('Pick one of the colours.')
+    out.style = b.style
   }
   for (const k of ['logo', 'cover']) {
     if (b[k] == null) continue
@@ -256,6 +266,12 @@ export function businessRoutes(app) {
     const row = await owned(req, res, { teamToo: true }); if (!row) return
     let b
     try { b = cleanBusiness(req.body || {}, { partial: true }) } catch (e) { return err(res, 400, e.message) }
+    if (req.body?.pinned != null) {
+      b.pinned_listing = String(req.body.pinned).slice(0, 80)
+      if (b.pinned_listing && !(await q.get('SELECT 1 FROM business_listings WHERE id = ? AND business_id = ?', b.pinned_listing, row.id))) return err(res, 400, 'Pick one of your listings to pin.')
+    }
+    // Taking a look or a pin off is always allowed; choosing one isn't.
+    if (((b.style && b.style !== row.style) || b.pinned_listing) && !(await can(await getUserById(row.owner_id), 'businessStyles'))) return err(res, 403, 'Styling your business page is part of the Business Pro plan. See Settings → Subscription & Plans.', { code: 'plan_limit' })
     const keys = Object.keys(b)
     if (keys.length) await q.run(`UPDATE businesses SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...keys.map((k) => b[k]), row.id)
     res.json({ business: await serializeBusiness(await q.get('SELECT * FROM businesses WHERE id = ?', row.id), req.userId, { full: true }) })
@@ -331,15 +347,15 @@ export function businessRoutes(app) {
   // Free until a founder sets a price for that many days (server/pricing.js);
   // after that Business still gets one free a month.
   const freeLeft = async (userRow) => {
-    const allowed = (await entitlementsFor(userRow)).freePromos
-    if (!allowed) return 0
+    const { freePromos: allowed, promoDays } = await entitlementsFor(userRow)
+    if (!allowed || !promoDays) return 0
     const used = await q.get("SELECT COUNT(*)::int AS n FROM business_promotions p JOIN businesses b ON b.id = p.business_id WHERE b.owner_id = ? AND p.via = 'plan' AND p.starts_at > ?", userRow.id, now() - 30 * DAY)
     return Math.max(0, allowed - used.n)
   }
   app.get('/api/promotions/offer', requireAuth, async (req, res) => {
     const prices = {}
     for (const d of PROMO_DAYS) prices[d] = await priceOf(`promo_${d}`)
-    res.json({ prices, freeLeft: await freeLeft(req.userRow) })
+    res.json({ prices, freeLeft: await freeLeft(req.userRow), freeDays: (await entitlementsFor(req.userRow)).promoDays })
   })
   app.post('/api/businesses/:id/promote', requireAuth, async (req, res) => {
     const row = await owned(req, res, { teamToo: true }); if (!row) return
@@ -353,7 +369,7 @@ export function businessRoutes(app) {
     const live = await q.get('SELECT id FROM business_promotions WHERE listing_id = ? AND ends_at > ?', listing.id, now())
     if (live) return err(res, 409, 'That listing is already being promoted.')
     const price = await priceOf(`promo_${days}`)
-    const planned = price && days <= 7 && await freeLeft(req.userRow) > 0
+    const planned = price && days <= (await entitlementsFor(req.userRow)).promoDays && await freeLeft(req.userRow) > 0
     const meta = { businessId: row.id, listingId: listing.id, goal: b.goal, audience: b.audience, days }
     if (price && !planned) {
       if (await guard.over(`buy:${req.userId}`, { max: 20, windowMs: 3600000 })) return err(res, 429, 'That’s a lot of attempts. Try again in a while.')
@@ -379,7 +395,7 @@ export function businessRoutes(app) {
   app.post('/api/businesses/:id/team', requireAuth, async (req, res) => {
     const row = await owned(req, res); if (!row) return
     const { most, people } = await teamOf(row)
-    if (!most) return err(res, 403, 'A team is part of the Business plan. See Settings → Subscription & Plans.', { code: 'plan_limit' })
+    if (!most) return err(res, 403, 'A team is part of the Business Pro plan. See Settings → Subscription & Plans.', { code: 'plan_limit' })
     const person = await getUserById(String(req.body?.userId || ''))
     if (!person || person.deleted_at || person.suspended_at || person.id === req.userId || await guard.eitherBlocked(req.userId, person.id)) return err(res, 400, 'Pick someone else on VOIDAJ.')
     if (people.some((p) => p.id === person.id)) return res.json({ most, people })
@@ -398,7 +414,7 @@ export function businessRoutes(app) {
   })
   app.get('/api/businesses/:id/performance', requireAuth, async (req, res) => {
     const row = await owned(req, res, { teamToo: true }); if (!row) return
-    if (!(await can(await getUserById(row.owner_id), 'businessInsights'))) return err(res, 403, 'Business performance is part of the Business plan. See Settings → Subscription & Plans.', { code: 'plan_limit' })
+    if (!(await can(await getUserById(row.owner_id), 'businessInsights'))) return err(res, 403, 'Business performance is part of the Business Pro plan. See Settings → Subscription & Plans.', { code: 'plan_limit' })
     const month = now() - 30 * DAY
     const n = async (sql, ...a) => (await q.get(sql, ...a)).n
     const listings = await q.all('SELECT id, title, views, enquiries FROM business_listings WHERE business_id = ? ORDER BY enquiries DESC, views DESC LIMIT 50', row.id)

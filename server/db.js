@@ -6,7 +6,7 @@
 // function no persistent disk, so the data had to move somewhere that
 // outlives a single request. Every read below is therefore async.
 import pg from 'pg'
-import { activePlan } from './plan-time.js'
+import { activePlan, infoOf } from './plan-time.js'
 import { entitlementsFor } from './plans.js'
 import { attachDatabasePool } from '@vercel/functions'
 import crypto from 'crypto'
@@ -1364,8 +1364,27 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_noticed INTEGER DEFAULT 0;
 -- whether they've said they won't renew.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_queue TEXT DEFAULT '[]';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_cancelled INTEGER DEFAULT 0;
+-- The look a paid plan lets them pick for their digital card and profile,
+-- and for a business page, with one listing pinned to the top.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS card_style TEXT DEFAULT '';
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS style TEXT DEFAULT '';
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS pinned_listing TEXT DEFAULT '';
+-- Ticket commission that isn't the standard one, for an organiser or a single
+-- event. kind: 'managed' (VOIDAJ helps run it, priced in prices) or 'agreed'
+-- (percent, in hundredths).
+CREATE TABLE IF NOT EXISTS ticket_rates (
+  scope TEXT NOT NULL,
+  ref_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  percent INTEGER,
+  note TEXT DEFAULT '',
+  created_by TEXT,
+  created_at BIGINT,
+  PRIMARY KEY (scope, ref_id)
+);
 -- What a founder changed about a plan, or a plan they added. The row
--- '_limits' is the switch for enforcing limits (on_sale = 1 means on).
+-- '_limits' is the switch for enforcing limits (on_sale = 1 means on), and
+-- '_ticket_share' for taking ticket commission from the organiser.
 CREATE TABLE IF NOT EXISTS plan_settings (
   id TEXT PRIMARY KEY,
   name TEXT DEFAULT '',
@@ -1689,7 +1708,8 @@ export function publicUser(row) {
     // The badge or level they chose to show on their photo (PUT /api/me/photo-badge).
     photoBadge: json(row.photo_badge || 'null', null),
     // A paid plan's Plus badge (server/pricing.js). Not a verification.
-    ...(activePlan(row).plan ? { plus: activePlan(row).plan } : {}),
+    ...(activePlan(row).plan ? { plus: activePlan(row).plan, plusName: infoOf(row).name } : {}),
+    ...(row.card_style && infoOf(row).gives.cardStyles ? { look: row.card_style } : {}),
     // Country follows the same "hidden" location setting as city.
     country: row.privacy === 'hidden' ? null : (row.country || 'NG'),
   }
@@ -1758,6 +1778,8 @@ export async function selfUser(row) {
     features: featuresFor(row.country || 'NG'),
     emailConfirmed: !!row.email_confirmed_at || !!row.is_seed,
     plan: activePlan(row).plan, planUntil: activePlan(row).until,
+    // What the composer and the digital card need to know about the plan.
+    planGives: infoOf(row).gives,
   }
 }
 
