@@ -20,6 +20,7 @@ import { Icon } from './Icons.jsx'
 import '../camera.css'
 import { PHOTO_FILTERS, filterById, cssFilter, applyFilter } from '../photoFilters.js'
 import { useUnlocks, LockedNoteFor } from '../unlocks.jsx'
+import { clampTrim, clipLength, clipSrc, cleanText, cleanPosition, drawText, frameAt, TEXT_MAX, TEXT_POSITIONS } from '../videoStudio.js'
 import { Overlay } from './Overlay.jsx'
 
 export const MEDIA_MAX = 5
@@ -386,6 +387,8 @@ function CameraCapture({ onAdd, onClose, onPick, allowVideo = true }) {
   )
 }
 
+const POSITION_LABEL = { top: 'Top', middle: 'Middle', bottom: 'Bottom' }
+
 // ── Simple photo editor: crop to a shape, move, zoom, rotate ───────────
 const ASPECTS = [{ id: 'orig', label: 'Original' }, { id: '1', label: 'Square', v: 1 }, { id: '45', label: '4:5', v: 4 / 5 }, { id: '169', label: '16:9', v: 16 / 9 }]
 // Light, contrast and colour sliders (Nuel's Camera & Media Studio ideas,
@@ -399,7 +402,7 @@ const ADJUST = [
 
 export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null }) {
   const [adj, setAdj] = useState({ brightness: 1, contrast: 1, saturate: 1 })
-  const [panel, setPanel] = useState('crop') // crop | filters | adjust
+  const [panel, setPanel] = useState('crop') // crop | filters | adjust | text
   const frameRef = useRef(null)
   const dragRef = useRef(null)
   const [img, setImg] = useState(null)
@@ -413,6 +416,10 @@ export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null 
   const [showLock, setShowLock] = useState(false)
   const unlocks = useUnlocks()
   const steps = [...filterById(filterId).steps, ...ADJUST.filter((a) => Math.abs(adj[a.id] - 1) > 0.01).map((a) => [a.id, adj[a.id]])]
+  // Text on the photo (Camera Studio, Dec 23): one line, drawn into the
+  // picture when it's saved.
+  const [text, setText] = useState('')
+  const [textPos, setTextPos] = useState('bottom')
 
   useEffect(() => {
     const im = new Image()
@@ -472,6 +479,8 @@ export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null 
       applyFilter(px.data, steps)
       ctx.putImageData(px, 0, 0)
     }
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    drawText(ctx, text, textPos, outW, outH)
     onDone({ kind: 'image', type: 'image/jpeg', src: c.toDataURL('image/jpeg', 0.85), width: outW, height: outH })
   }
 
@@ -494,12 +503,13 @@ export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null 
               }} />
             )}
             <span className="vedit-grid" aria-hidden="true" />
+            {cleanText(text) && <span className={`vstudio-text at-${textPos}`}>{cleanText(text)}</span>}
           </div>
         </div>
       </div>
       <div className="vcam-bottom">
         <div className="vcam-modes vedit-tabs" role="tablist">
-          {[['crop', 'Crop'], ['filters', 'Filters'], ['adjust', 'Adjust']].map(([id, label]) => (
+          {[['crop', 'Crop'], ['filters', 'Filters'], ['adjust', 'Adjust'], ['text', 'Text']].map(([id, label]) => (
             <button key={id} type="button" role="tab" aria-selected={panel === id} className={panel === id ? 'on' : ''} onClick={() => setPanel(id)}>{label}</button>
           ))}
         </div>
@@ -543,9 +553,126 @@ export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null 
             <button type="button" className="vcam-pill" onClick={() => setAdj({ brightness: 1, contrast: 1, saturate: 1 })}>Reset</button>
           </div>
         )}
+        {panel === 'text' && (
+          <div className="vstudio-textrow">
+            <input className="vstudio-input" value={text} maxLength={TEXT_MAX} placeholder="Add text"
+              onChange={(e) => setText(e.target.value)} aria-label="Text on photo" />
+            {cleanText(text) && (
+              <select value={textPos} onChange={(e) => setTextPos(e.target.value)} aria-label="Text position">
+                {TEXT_POSITIONS.map((p) => <option key={p} value={p}>{POSITION_LABEL[p]}</option>)}
+              </select>
+            )}
+          </div>
+        )}
         <div className="vcam-row spread">
           <button type="button" className="vcam-pill" onClick={onClose}>Cancel</button>
           <button type="button" className="vcam-pill primary" onClick={save}>Done <Icon name="check" size={16} /></button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+// ── Video editor (Camera Studio, first version, Dec 23) ───────────────
+// Trim, pick a cover and add a line of text. Nothing is re-encoded: the
+// video keeps its file, and the post says which part plays (start/end),
+// which frame is the cover (a small JPEG) and what text shows over it.
+export function VideoEditor({ item, onDone, onClose }) {
+  const videoRef = useRef(null)
+  const [tab, setTab] = useState('trim') // trim | cover | text
+  const [dur, setDur] = useState(Number(item.duration) || 0)
+  const [start, setStart] = useState(Number(item.start) || 0)
+  const [end, setEnd] = useState(Number(item.end) || 0)
+  const [coverAt, setCoverAt] = useState(item.coverAt ?? null)
+  const [text, setText] = useState(item.text || '')
+  const [pos, setPos] = useState(cleanPosition(item.textPos))
+  const [saving, setSaving] = useState(false)
+  const trim = clampTrim(start, end || dur, dur, VIDEO_MAX_S)
+
+  const onMeta = (e) => {
+    const d = e.currentTarget.duration
+    if (Number.isFinite(d) && d > 0) { setDur(d); if (!end) setEnd(d) } else if (!end && dur) setEnd(dur)
+  }
+  // While trimming, the preview plays only the kept part, round and round.
+  const onTime = (e) => {
+    if (tab === 'cover') return
+    const v = e.currentTarget
+    if (trim.end && v.currentTime >= trim.end - 0.05) v.currentTime = trim.start
+    else if (v.currentTime < trim.start - 0.2) v.currentTime = trim.start
+  }
+  const seek = (t) => { const v = videoRef.current; if (v && Number.isFinite(t)) { v.pause(); try { v.currentTime = t } catch { /* not ready yet */ } } }
+  const setFrom = (t) => { const next = clampTrim(t, Math.max(trim.end, t + 1), dur, VIDEO_MAX_S); setStart(next.start); setEnd(next.end); seek(next.start) }
+  const setTo = (t) => { const next = clampTrim(Math.min(trim.start, t - 1), t, dur, VIDEO_MAX_S); setStart(next.start); setEnd(next.end); seek(Math.max(next.start, next.end - 1)) }
+
+  const save = async () => {
+    setSaving(true)
+    const out = { ...item, text: cleanText(text) || undefined, textPos: cleanText(text) ? pos : undefined }
+    // Only keep a trim that cuts something off.
+    if (dur && (trim.start > 0.05 || trim.end < dur - 0.05)) { out.start = trim.start; out.end = trim.end }
+    else { delete out.start; delete out.end }
+    const at = coverAt ?? (out.start ? out.start + 0.1 : null)
+    if (at != null) {
+      const blob = await frameAt(item.src, at)
+      if (blob) { out.poster = URL.createObjectURL(blob); out.coverAt = at }
+    }
+    setSaving(false)
+    onDone(out)
+  }
+
+  return createPortal(
+    <div className="vcam editor vstudio" role="dialog" aria-label="Edit video">
+      <div className="vcam-top">
+        <button type="button" className="vcam-round" onClick={onClose} aria-label="Cancel"><Icon name="x" size={20} /></button>
+        <span className="vcam-title">Edit video</span>
+        <span />
+      </div>
+      <div className="vcam-stage">
+        <div className="vstudio-preview">
+          <video ref={videoRef} src={item.src} playsInline muted={tab !== 'trim'} controls={tab === 'trim'} loop={false}
+            onLoadedMetadata={onMeta} onTimeUpdate={onTime} />
+          {cleanText(text) && <span className={`vstudio-text at-${pos}`}>{cleanText(text)}</span>}
+        </div>
+      </div>
+      <div className="vcam-bottom">
+        <div className="vcam-modes" role="tablist" aria-label="Video tools">
+          {[['trim', 'Trim'], ['cover', 'Cover'], ['text', 'Text']].map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''}
+              onClick={() => { setTab(id); if (id === 'cover') seek(coverAt ?? trim.start) }}>{label}</button>
+          ))}
+        </div>
+        {tab === 'trim' && (
+          <div className="vstudio-panel">
+            <label>Start <strong>{clock(trim.start)}</strong>
+              <input type="range" min="0" max={dur || 0} step="0.1" value={trim.start} onChange={(e) => setFrom(Number(e.target.value))} aria-label="Start of clip" disabled={!dur} />
+            </label>
+            <label>End <strong>{clock(trim.end)}</strong>
+              <input type="range" min="0" max={dur || 0} step="0.1" value={trim.end} onChange={(e) => setTo(Number(e.target.value))} aria-label="End of clip" disabled={!dur} />
+            </label>
+            <p className="vstudio-note">Plays for {clock(trim.end - trim.start)}{dur ? ` of ${clock(dur)}` : ''}.</p>
+          </div>
+        )}
+        {tab === 'cover' && (
+          <div className="vstudio-panel">
+            <label>Cover frame <strong>{clock(coverAt ?? trim.start)}</strong>
+              <input type="range" min="0" max={dur || 0} step="0.1" value={coverAt ?? trim.start}
+                onChange={(e) => { const t = Number(e.target.value); setCoverAt(t); seek(t) }} aria-label="Cover frame" disabled={!dur} />
+            </label>
+            <p className="vstudio-note">This picture shows on the post until someone presses play.</p>
+          </div>
+        )}
+        {tab === 'text' && (
+          <div className="vstudio-panel">
+            <input className="vstudio-input" value={text} maxLength={TEXT_MAX} placeholder="Add text over the video"
+              onChange={(e) => setText(e.target.value)} aria-label="Text on video" />
+            <div className="vcam-modes" role="radiogroup" aria-label="Text position">
+              {TEXT_POSITIONS.map((p) => <button key={p} type="button" role="radio" aria-checked={pos === p} className={pos === p ? 'on' : ''} onClick={() => setPos(p)}>{POSITION_LABEL[p]}</button>)}
+            </div>
+          </div>
+        )}
+        <div className="vcam-row spread">
+          <button type="button" className="vcam-pill" onClick={onClose}>Cancel</button>
+          <button type="button" className="vcam-pill primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Done'} <Icon name="check" size={16} /></button>
         </div>
       </div>
     </div>,
@@ -710,7 +837,7 @@ export function MediaTray({ media, setMedia, large = false, max = MEDIA_MAX }) {
         <div key={m.src.slice(-40) + i} className={`media-chip ${m.kind}`}>
           {m.kind === 'image' && <img src={m.src} alt={`Attachment ${i + 1}`} />}
           {m.kind === 'video' && <video src={m.src} poster={m.poster} muted playsInline preload="metadata" />}
-          {m.kind === 'video' && m.duration ? <span className="media-chip-time">{clock(m.duration)}</span> : null}
+          {m.kind === 'video' && (m.duration || m.end) ? <span className="media-chip-time">{clock(clipLength(m))}</span> : null}
           {m.kind === 'audio' && <span className="media-chip-audio"><Icon name="mic" size={16} /> {clock(m.duration || 0)}</span>}
           {large && media.length > 1 && (
             <span className="media-chip-order">
@@ -719,7 +846,10 @@ export function MediaTray({ media, setMedia, large = false, max = MEDIA_MAX }) {
             </span>
           )}
           {m.kind === 'image' && m.type !== 'image/gif' && (
-            <button type="button" className="media-chip-edit" onClick={() => setEditing(i)} aria-label="Crop or rotate"><Icon name="edit" size={12} /> {large ? 'Edit' : ''}</button>
+            <button type="button" className="media-chip-edit" onClick={() => setEditing(i)} aria-label="Crop, rotate or add text"><Icon name="edit" size={12} /> {large ? 'Edit' : ''}</button>
+          )}
+          {m.kind === 'video' && (
+            <button type="button" className="media-chip-edit" onClick={() => setEditing(i)} aria-label="Trim, pick a cover or add text"><Icon name="edit" size={12} /> {large ? 'Edit' : ''}</button>
           )}
           <button type="button" className="media-chip-x" onClick={() => setMedia((list) => list.filter((_, n) => n !== i))} aria-label="Remove attachment">
             <Icon name="x" size={12} />
@@ -727,7 +857,11 @@ export function MediaTray({ media, setMedia, large = false, max = MEDIA_MAX }) {
         </div>
       ))}
       <span className="media-note">{media.length}/{max}</span>
-      {editing != null && media[editing] && (
+      {editing != null && media[editing]?.kind === 'video' && (
+        <VideoEditor item={media[editing]} onClose={() => setEditing(null)}
+          onDone={(out) => { setMedia((list) => list.map((x, n) => (n === editing ? out : x))); setEditing(null) }} />
+      )}
+      {editing != null && media[editing]?.kind === 'image' && (
         <PhotoEditor item={media[editing]} onClose={() => setEditing(null)}
           onDone={(out) => { setMedia((list) => list.map((x, n) => (n === editing ? out : x))); setEditing(null) }} />
       )}
@@ -793,12 +927,39 @@ export function MediaView({ media, compact = false }) {
         </Overlay>
       )}
       {others.map((m, i) => (m.kind === 'video'
-        // A cover picture shows until play, and nothing downloads before
-        // that (Nuel, Dec 7: videos showed as a black box). Older videos
-        // with no cover show their first frame (#t=0.1).
-        ? <video key={i} className="media-video" src={m.poster ? m.src : `${m.src}#t=0.1`} poster={m.poster} controls playsInline
-            preload={m.poster ? 'none' : 'metadata'} width={m.width || undefined} height={m.height || undefined} />
+        ? <ClipPlayer key={i} m={m} />
         : <audio key={i} className="media-audio" src={m.src} controls preload="none" />))}
+    </div>
+  )
+}
+
+// A video on a post. A cover picture shows until play, and nothing
+// downloads before that (Nuel, Dec 7: videos showed as a black box). Older
+// videos with no cover show their first frame (#t=0.1). A trimmed video
+// (Camera Studio, Dec 23) plays from its start to its end, and any text
+// added in the editor sits over it.
+export function ClipPlayer({ m }) {
+  const start = Number(m.start) || 0
+  const end = Number(m.end) > start ? Number(m.end) : 0
+  const onTime = (e) => {
+    const v = e.currentTarget
+    if (end && v.currentTime >= end) { v.pause(); v.currentTime = start }
+  }
+  const onPlay = (e) => {
+    const v = e.currentTarget
+    if ((start || end) && (v.currentTime < start - 0.2 || (end && v.currentTime >= end - 0.05))) v.currentTime = start
+  }
+  const text = cleanText(m.text)
+  const video = (
+    <video className="media-video" src={clipSrc(m)} poster={m.poster} controls playsInline
+      preload={m.poster ? 'none' : 'metadata'} width={m.width || undefined} height={m.height || undefined}
+      onTimeUpdate={end ? onTime : undefined} onPlay={start || end ? onPlay : undefined} />
+  )
+  if (!text) return video
+  return (
+    <div className="clip-wrap">
+      {video}
+      <span className={`clip-text at-${cleanPosition(m.textPos)}`}>{text}</span>
     </div>
   )
 }

@@ -37,7 +37,7 @@ import { sharedInDm, sharedInGroup } from './chat-info.js'
 import { registerUsernameAdmin, recordHandle } from './usernames.js'
 import { adRoutes } from './ads.js'
 import { buildAnalytics } from './analytics.js'
-import { textAllowed } from './content-filter.js'
+import { textAllowed, findBlocked } from './content-filter.js'
 import { seedIfEmpty, seedExtras, keepDemoStatuses } from './seed.js'
 import { samplesShown, realUser, notBySample, realCommunity } from './samples.js'
 import { hashPassword, checkPassword, issueSession, clearSession, attachUser, requireAuth } from './auth.js'
@@ -197,8 +197,31 @@ async function cleanMedia(list, ownerId = null, folder = 'posts') {
     if (m.width) out.width = Math.round(Number(m.width)) || undefined
     if (m.height) out.height = Math.round(Number(m.height)) || undefined
     if (m.duration) out.duration = Math.round(Number(m.duration)) || undefined
+    if (kind === 'video') Object.assign(out, cleanClip(m))
     return out
   }))
+}
+
+// Camera Studio, first version (Dec 23): a video can say which part plays
+// (start/end, in seconds) and carry one line of text shown over it. The
+// file itself is never cut, so these are just numbers and a short string.
+const CLIP_TEXT_MAX = 80
+const CLIP_POSITIONS = ['top', 'middle', 'bottom']
+function cleanClip(m) {
+  const out = {}
+  const start = Number(m.start)
+  const end = Number(m.end)
+  const tenth = (n) => Math.round(n * 10) / 10
+  if (Number.isFinite(start) && start > 0 && start < 3600) out.start = tenth(start)
+  if (Number.isFinite(end) && end > (out.start || 0) + 0.5 && end <= 3600) out.end = tenth(end)
+  if (out.start && !out.end && m.end != null) delete out.start
+  const text = String(m.text ?? '').replace(/\s+/g, ' ').trim().slice(0, CLIP_TEXT_MAX)
+  if (text) {
+    if (findBlocked(text)) throw new Error('The text on that video has language VOIDAJ doesn’t allow. Keep it respectful and professional, then try again.')
+    out.text = text
+    out.textPos = CLIP_POSITIONS.includes(m.textPos) ? m.textPos : 'bottom'
+  }
+  return out
 }
 
 // ── Roles + moderation history ───────────────────────────────────────

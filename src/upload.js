@@ -171,7 +171,14 @@ export function videoPoster(blob) {
 export async function prepareMedia(list, purpose = 'post') {
   if (!list?.length) return []
   const fresh = list.filter((m) => !isStored(m.src))
-  if (!fresh.length) return list.map(strip)
+  // Only covers changed in the video editor (an already-posted video being edited).
+  if (!fresh.length) {
+    return Promise.all(list.map(async (m) => {
+      const out = strip(m)
+      if (m.kind === 'video' && isLocal(out.poster)) out.poster = await uploadCover(out.poster, purpose)
+      return out
+    }))
+  }
   const controller = new AbortController()
   const blobs = await Promise.all(fresh.map(toBlob))
   const total = blobs.reduce((n, b) => n + b.size, 0)
@@ -183,7 +190,11 @@ export async function prepareMedia(list, purpose = 'post') {
   try {
     const out = []
     for (const m of list) {
-      if (isStored(m.src)) { out.push(strip(m)); continue }
+      if (isStored(m.src)) {
+        const kept = strip(m)
+        if (m.kind === 'video' && isLocal(kept.poster)) kept.poster = await uploadCover(kept.poster, purpose, controller.signal)
+        out.push(kept); continue
+      }
       const blob = blobs[fresh.indexOf(m)]
       // Only this file starts again on Retry; the ones before it are kept.
       const src = await retrying(id, () => {
@@ -192,6 +203,8 @@ export async function prepareMedia(list, purpose = 'post') {
       })
       base += blob.size
       const item = { ...strip(m), src, type: String(m.type || blob.type).split(';')[0] }
+      // A cover picked in the video editor is still on the phone: send it too.
+      if (m.kind === 'video' && isLocal(item.poster)) item.poster = await uploadCover(item.poster, purpose, controller.signal)
       if (m.kind === 'video' && !item.poster) {
         const poster = await videoPoster(blob)
         if (poster) item.poster = await uploadBlob(poster, 'image/jpeg', purpose, () => {}, controller.signal).catch(() => undefined)
@@ -205,9 +218,17 @@ export async function prepareMedia(list, purpose = 'post') {
   }
 }
 
+// A cover picked in the video editor (Camera Studio, Dec 23) is still on the
+// phone as a blob: link until the post is sent.
+const isLocal = (src) => typeof src === 'string' && (src.startsWith('blob:') || src.startsWith('data:'))
+async function uploadCover(src, purpose, signal) {
+  const cover = await fetch(src).then((r) => r.blob()).catch(() => null)
+  return cover ? uploadBlob(cover, 'image/jpeg', purpose, () => {}, signal).catch(() => undefined) : undefined
+}
+
 // Only what the server keeps.
 function strip(m) {
   const out = { kind: m.kind, type: m.type, src: m.src }
-  for (const k of ['width', 'height', 'duration', 'poster']) if (m[k]) out[k] = m[k]
+  for (const k of ['width', 'height', 'duration', 'poster', 'start', 'end', 'text', 'textPos']) if (m[k]) out[k] = m[k]
   return out
 }

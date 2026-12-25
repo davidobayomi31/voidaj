@@ -11,6 +11,7 @@ import { Avatar } from './bits.jsx'
 import { MediaView } from './Media.jsx'
 import { ReportButton } from './ReportButton.jsx'
 import { askConfirm } from './ConfirmHost.jsx'
+import { clipSrc } from '../videoStudio.js'
 import { Overlay } from './Overlay.jsx'
 
 const TABS = [
@@ -123,7 +124,7 @@ export function ChatInfo({ other, group, meId, vanishLabel, blocked, onBlock, on
       {zoom && (
         <Overlay className="media-zoom ci-zoom" role="dialog" aria-label={zoom.kind === 'video' ? 'Video' : 'Photo'} onClick={(e) => { e.stopPropagation(); setZoom(null) }}>
           {zoom.kind === 'video'
-            ? <video src={zoom.src} poster={zoom.poster || undefined} controls autoPlay playsInline onClick={(e) => e.stopPropagation()} />
+            ? <video src={clipSrc(zoom)} poster={zoom.poster || undefined} controls autoPlay playsInline onClick={(e) => e.stopPropagation()} />
             : <img src={zoom.src} alt="" />}
         </Overlay>
       )}
