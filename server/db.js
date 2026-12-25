@@ -1421,6 +1421,16 @@ ALTER TABLE ads ADD COLUMN IF NOT EXISTS region TEXT DEFAULT '';
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS price BIGINT;
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS paid_at BIGINT;
 ALTER TABLE business_promotions ADD COLUMN IF NOT EXISTS via TEXT DEFAULT '';
+-- A job or service its owner paid to bump up (server/pricing.js): when, and
+-- until when it stays above the others.
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS bumped_at BIGINT;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS bumped_until BIGINT;
+-- Extras bought by the month, { id: until } (server/plan-time.js), and what
+-- they let someone pick. profile_style is NULL until they choose one apart
+-- from their card's.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS addons TEXT DEFAULT '{}';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_style TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS decor TEXT DEFAULT '';
 `
 
 // ── Roles ────────────────────────────────────────────────────────────
@@ -1682,6 +1692,7 @@ export async function journey(row) {
 // Pure — no database access — so it stays synchronous.
 export function publicUser(row) {
   if (!row) return null
+  const { gives } = infoOf(row)
   return {
     active: isActive(row), lastSeenAt: row.last_seen_at ?? null,
     id: row.id, name: row.name, handle: row.handle,
@@ -1709,7 +1720,9 @@ export function publicUser(row) {
     photoBadge: json(row.photo_badge || 'null', null),
     // A paid plan's Plus badge (server/pricing.js). Not a verification.
     ...(activePlan(row).plan ? { plus: activePlan(row).plan, plusName: infoOf(row).name } : {}),
-    ...(row.card_style && infoOf(row).gives.cardStyles ? { look: row.card_style } : {}),
+    ...(row.card_style && gives.cardStyles ? { look: row.card_style } : {}),
+    ...((row.profile_style ?? row.card_style) && gives.profileStyles ? { profileLook: row.profile_style ?? row.card_style } : {}),
+    ...(row.decor && gives.decor ? { decor: row.decor } : {}),
     // Country follows the same "hidden" location setting as city.
     country: row.privacy === 'hidden' ? null : (row.country || 'NG'),
   }
@@ -1930,6 +1943,10 @@ export async function serializeCommunity(row, viewerId) {
 }
 
 // ── Jobs ─────────────────────────────────────────────────────────────
+// Bumped up listings first, the latest bump at the top, then the newest.
+export const bumpedFirst = () => `CASE WHEN bumped_until > ${Date.now()} THEN bumped_at ELSE 0 END DESC, created_at DESC`
+export const bumpedUntil = (row) => (Number(row.bumped_until) > Date.now() ? Number(row.bumped_until) : null)
+
 export async function serializeJob(row, viewerId) {
   const isPoster = viewerId && viewerId === row.poster_id
   const [posterRow, countRow, offerRow, mineRow, offers] = await Promise.all([
@@ -1948,7 +1965,7 @@ export async function serializeJob(row, viewerId) {
   const poster = publicUser(posterRow) || { id: row.poster_id, name: 'Unknown', color: '#888' }
   return {
     id: row.id, title: row.title, category: row.category, description: row.description,
-    area: row.area, city: row.city, budget: row.budget, verifiedOnly: !!row.verified_only,
+    area: row.area, city: row.city, budget: row.budget, verifiedOnly: !!row.verified_only, membersToo: Number(row.verified_only) === 2,
     verified: !!row.verified || !!posterRow?.id_verified,
     timing: row.timing || 'Flexible', remote: !!row.remote, openToOffers: row.open_to_offers !== 0,
     kind: row.kind === 'service' ? 'service' : 'job', opportunity: row.opportunity || 'paid',
@@ -1958,7 +1975,7 @@ export async function serializeJob(row, viewerId) {
     status: row.status, poster, interested: countRow.n, offerCount: offerRow.n,
     iInterested: !!mineRow, myOffer: mineRow?.offer || '', myOfferNote: mineRow?.offer_note || '',
     offers: offers ? offers.map((o) => ({ user: publicUser(o), offer: o.offer || '', note: o.offer_note || '', ago: timeAgo(o.offered_at) })) : undefined,
-    createdAt: row.created_at, ago: timeAgo(row.created_at),
+    createdAt: row.created_at, ago: timeAgo(row.created_at), bumpedUntil: bumpedUntil(row),
   }
 }
 

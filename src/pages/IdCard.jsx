@@ -9,7 +9,7 @@ import { useApp } from '../state.jsx'
 import { Avatar } from '../components/bits.jsx'
 import { Icon } from '../components/Icons.jsx'
 import { VoidajMark } from '../components/VoidajMark.jsx'
-import { LookPicker } from '../components/LookPicker.jsx'
+import { ProfileLooks } from '../components/ProfileLooks.jsx'
 import * as api from '../api.js'
 import { showVerifiedTick } from '../verification.js'
 
@@ -43,11 +43,6 @@ export default function IdCard() {
   if (loading) return <div className="page"><p className="meta-dim" style={{ marginTop: 40 }}>Loading…</p></div>
   if (!user) return <Navigate to="/auth?mode=login" replace />
 
-  const pick = async (look) => {
-    setBusy(true); setError('')
-    try { setUser(await api.setLook(look)) } catch (e) { setError(e.message) }
-    setBusy(false)
-  }
   const share = async () => {
     if (navigator.share) { try { await navigator.share({ title: `${profile.name} on VOIDAJ`, text: 'Find me on VOIDAJ', url }); return } catch { /* cancelled */ } }
     try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1600) } catch { window.prompt('Copy this link:', url) }
@@ -100,12 +95,7 @@ export default function IdCard() {
         <Link to="/profile/me" className="btn ghost"><Icon name="user" size={15} /> View my profile</Link>
       </div>
 
-      <section className="card id-looks">
-        <h2>Card colour</h2>
-        <p className="meta-dim">{user.planGives?.cardStyles ? 'Shows on this card and on your profile.' : <>More colours come with a paid plan. <Link to="/settings/plan">See plans</Link></>}</p>
-        <LookPicker label="Card colour" value={user.look || ''} onChange={pick} disabled={busy || !user.planGives?.cardStyles} />
-        {error && <p className="auth-error" role="alert">{error}</p>}
-      </section>
+      <ProfileLooks />
 
       {showVerifiedTick() && !profile.idVerified && (
         <p className="meta-dim id-note">

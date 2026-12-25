@@ -105,6 +105,26 @@ function ExtraRoom({ slots, buy, busy }) {
   )
 }
 
+// Extras on their own, a month at a time.
+function Extras({ addons, me, buy, busy }) {
+  return (
+    <section className="card plan-extra">
+      <h3>Just want one extra?</h3>
+      <p className="meta-dim">Each lasts a month. Nothing renews by itself; buy it again to add another month.</p>
+      <ul className="addon-list">
+        {addons.map((a) => (
+          <li key={a.id}>
+            <span><b>{a.name}</b><em>{a.about}</em>{me.addons[a.id] && <em>You have it until {date(me.addons[a.id])}.</em>}</span>
+            {me.planHas[a.id] ? <i className="plan-state">In your plan</i>
+              : <button type="button" className="btn ghost small" disabled={!!busy} aria-label={`${a.name}: ${money(a.month)} for a month`} onClick={() => buy(`addon-${a.id}`, () => api.addonCheckout(a.id))}>{busy === `addon-${a.id}` ? 'One moment…' : `${me.addons[a.id] ? 'Add a month' : 'Get it'} · ${money(a.month)}`}</button>}
+          </li>
+        ))}
+      </ul>
+      {(me.allowances.cardStyles || me.allowances.profileStyles || me.allowances.decor) && <p><Link to="/id">Choose your card design, theme and badge</Link></p>}
+    </section>
+  )
+}
+
 export function PlanSettings() {
   const { setUser } = useApp()
   const [me, setMe] = useState(null)
@@ -116,6 +136,7 @@ export function PlanSettings() {
   useEffect(() => { load(); api.prices().then(setOffer).catch((e) => setError(e.message)) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const paidPlan = usePaid('plan', load)
   const paidSlot = usePaid('slot', load)
+  const paidAddon = usePaid('addon', load)
   if (!me || !offer) return <p className="meta-dim">{error || 'Loading…'}</p>
   const periods = ['month', 'year'].filter((k) => offer.compare.some((p) => p[k]))
   const by = periods.includes(period) ? period : periods[0] || 'month'
@@ -136,7 +157,7 @@ export function PlanSettings() {
         : `Renew by ${date(me.planUntil)} to keep it. Nothing is charged by itself; we’ll email you 3 days before.`
   return (
     <div className="plan-page">
-      <PaidNote state={paidPlan || paidSlot}>Payment received. Thank you!</PaidNote>
+      <PaidNote state={paidPlan || paidSlot || paidAddon}>Payment received. Thank you!</PaidNote>
       <section className="card plan-now">
         <Icon name={me.plan ? 'award' : 'user'} size={22} />
         <span><b>You’re on {me.name}{me.plan && <i className={`plan-state${me.cancelled ? ' off' : ''}`}>{me.cancelled ? 'Cancelled' : 'Active'}</i>}</b>
@@ -173,6 +194,7 @@ export function PlanSettings() {
         })}
       </div>
       <p className="meta-dim">Moving up starts as soon as you’ve paid, and any time left on your old plan is kept for afterwards. Moving down starts when your current plan ends. Changing plan never deletes anything you’ve made.</p>
+      {offer.addons?.length > 0 && <Extras addons={offer.addons} me={me} buy={buy} busy={busy} />}
       {offer.slots.length > 0 && <ExtraRoom slots={offer.slots} buy={buy} busy={busy} />}
       {periods.length > 0 && <p className="meta-dim">You pay once through Paystack, for the time you pick. Refunds aren’t automatic: if something went wrong, write to us from Help &amp; Support.</p>}
       {error && <p className="auth-error" role="alert">{error}</p>}
@@ -289,8 +311,10 @@ function AdminPlans({ d, setD }) {
 const GROUPS = [
   ['plans', 'Paid plans', 'What a member pays for one month or one year. They pay again when it ends; nothing renews by itself.'],
   ['slots', 'Extra room', 'What one more of something costs, for people who don’t want to change plan. On sale only while limits are on.'],
+  ['addons', 'Monthly extras', 'One feature on its own, for one month. Paid plans include them. An empty box takes it off sale.'],
   ['ads', 'Adverts', 'One price for how long an advert runs and who sees it.'],
   ['promotions', 'Promoted listings', 'What a business pays to put a listing in front of more people.'],
+  ['bumps', 'Bumped up jobs and services', 'What someone pays to move their own job or service above the others for 30 days.'],
   ['tickets', 'Event tickets', 'VOIDAJ’s commission on each paid ticket. Leave it empty to take nothing. Who pays it, and special rates, are below.'],
 ]
 const DAYS = { 7: '7 days', 14: '14 days', 30: '30 days' }

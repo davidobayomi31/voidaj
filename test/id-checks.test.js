@@ -101,4 +101,19 @@ describe('ID checks', () => {
     await q.run('UPDATE users SET id_verified = 1 WHERE id = ?', worker.user.id)
     expect((await worker.agent.post(`/api/jobs/${job.id}/interest`)).status).toBe(200)
   })
+
+  it('lets paying members apply to new ones, shows the poster who is checked, and leaves older ones ID only', async () => {
+    const [poster, member] = [await signUp(), await signUp()]
+    const post = async (title) => (await poster.agent.post('/api/jobs').send({ title, category: 'Moving', verifiedOnly: true })).body.job
+    const [fresh, older] = [await post('New one'), await post('Older one')]
+    expect(fresh.membersToo).toBe(true)
+    await q.run('UPDATE jobs SET verified_only = 1 WHERE id = ?', older.id)
+    const apply = (j) => member.agent.post(`/api/jobs/${j.id}/interest`)
+    expect((await apply(fresh)).status).toBe(403)
+    await q.run("UPDATE users SET plan = 'pro', plan_until = ? WHERE id = ?", Date.now() + 86400000, member.user.id)
+    expect((await apply(fresh)).status).toBe(200)
+    expect((await apply(older)).status).toBe(403)
+    const [applicant] = (await poster.agent.get(`/api/jobs/${fresh.id}`)).body.applicants
+    expect(applicant.user).toMatchObject({ id: member.user.id, idVerified: false })
+  })
 })
