@@ -43,13 +43,14 @@ export function overlapProblems({ words = true } = {}) {
   }
 
   const root = top || document.body
-  // Faded out, hidden, or for screen readers only.
+  // Faded out, hidden, or for screen readers only. Place names on the map and
+  // the turning globe (.yr-pins) cross each other as they move.
   const visible = (el) => {
     for (let p = el; p && p !== document.documentElement; p = p.parentElement) {
       const cs = getComputedStyle(p)
       if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.1) return false
     }
-    return !el.closest('[aria-hidden="true"], .sr-only, .visually-hidden, .auth-trap, svg, canvas, .maplibregl-map, option, select')
+    return !el.closest('[aria-hidden="true"], .sr-only, .visually-hidden, .auth-trap, svg, canvas, .maplibregl-map, .yr-pins, option, select')
   }
   // Bars that float over the page as it scrolls are meant to cover it.
   const floats = (el) => {
