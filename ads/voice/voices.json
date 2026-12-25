@@ -1,13 +1,19 @@
 {
-  "_help": "Who speaks in the ads. Swap any id for a voice from your ElevenLabs library (run: node tools/voice.mjs --list). Nigerian-accent voices from the Voice Library work best for Tunde, Femi and Chidi.",
-  "model": "eleven_multilingual_v2",
+  "_help": "Who speaks in the ads. Nigerian voices from the ElevenLabs Voice Library (needs a paid plan for API use; the key needs 'Voices: write' so voice.mjs can add them to your account). 'owner' is the library's public_owner_id. Swap any voice: node tools/voice.mjs --list, or search the Voice Library with accent Nigerian.",
+  "model": "eleven_v4",
   "voices": {
-    "narrator": { "id": "JBFqnCBsd6RMkjVDRZzb", "note": "George: warm, calm storyteller", "settings": { "stability": 0.45, "similarity_boost": 0.8, "style": 0.35 } },
-    "hype":     { "id": "TX3LPaxmHKxFdv7VOQHJ", "note": "Liam: energetic social-media ad read", "settings": { "stability": 0.35, "similarity_boost": 0.8, "style": 0.55 } },
-    "tunde":    { "id": "IKne3meq5aSn9XLyUdCD", "note": "Charlie: tired, fed-up homeowner", "settings": { "stability": 0.4, "similarity_boost": 0.75, "style": 0.6 } },
-    "femi":     { "id": "bIHbv24MWmeRgasZH58o", "note": "Will: easy-going cousin full of excuses", "settings": { "stability": 0.3, "similarity_boost": 0.75, "style": 0.7 } },
-    "chidi":    { "id": "pNInz6obpgDQGcFmaJgB", "note": "Adam: calm, confident plumber", "settings": { "stability": 0.55, "similarity_boost": 0.8, "style": 0.3 } },
-    "ada":      { "id": "EXAVITQu4vr4xnSDxMaL", "note": "Sarah: friendly small-business owner", "settings": { "stability": 0.5, "similarity_boost": 0.8, "style": 0.4 } }
+    "narrator": { "id": "neMPCpWtBwWZhxEC8qpe", "owner": "b16c7ef54b7edf4155e112bf7adc8c9078df7510eb4d50d465b1bf6057862a3d", "note": "Victor Hopo: deep, warm storyteller", "settings": { "stability": 0.5, "similarity_boost": 0.8, "speed": 1.08 } },
+    "hype":     { "id": "NVp9wQor3NDIWcxYoZiW", "owner": "2067113f6f964f100784407791595270df5c67c2a30bd6ce0aec579398d1b58c", "note": "Toluwalope: energetic, upbeat ad read", "settings": { "stability": 0.5, "similarity_boost": 0.8, "speed": 1.12 } },
+    "tunde":    { "id": "8L53MDQFE8FzIw7uiRtS", "owner": "18ae7d207e705b4719b2fa449688a1536a71abf7c14122c97053ec44913f8420", "note": "Olamide: conversational, fed-up homeowner", "settings": { "stability": 0.5, "similarity_boost": 0.8, "speed": 1.08 } },
+    "femi":     { "id": "yp4MmTRKvE7VXY3hUJRY", "owner": "6c9b990f350a12267c5368bee31129e976d6919f6c4aa977a3637eaa63397d84", "note": "Timi: engaging cousin full of excuses", "settings": { "stability": 0.5, "similarity_boost": 0.8, "speed": 1.08 } },
+    "chidi":    { "id": "x86DtpnPPuq2BpEiKPRy", "owner": "9914f9f5f3b90eb855d8ec601a4798e2ed4058a7ee8d24323714bb666ddac04c", "note": "Yomi: confident, calm worker (Chidi, Musa)", "settings": { "stability": 0.5, "similarity_boost": 0.8, "speed": 1.08 } },
+    "ada":      { "id": "eOHsvebhdtt0XFeHVMQY", "owner": "47ae34c1cfdc2feb6d8b9b70a6b5637afc4b57a34667bb2342fd57a982a2bb57", "note": "Olabisi: warm, relatable shop owner", "settings": { "stability": 0.5, "similarity_boost": 0.8, "speed": 1.08 } }
+  },
+  "_stock": "The free-plan stock voices used before: narrator JBFqnCBsd6RMkjVDRZzb (George), hype TX3LPaxmHKxFdv7VOQHJ (Liam), tunde IKne3meq5aSn9XLyUdCD, femi bIHbv24MWmeRgasZH58o, chidi pNInz6obpgDQGcFmaJgB, ada EXAVITQu4vr4xnSDxMaL.",
+  "music": {
+    "tomorrow": "Playful Nigerian comedy instrumental, amapiano log drum, light shaker and claps, bouncy and cheeky, 108 bpm, warm and clean, no vocals, steady energy, ends on a button",
+    "tech":     "Modern Afro-house tech commercial instrumental, crisp synth plucks, light percussion, confident and bright, 115 bpm, clean mix with space for a voice, no vocals, ends on a button",
+    "warm":     "Feel-good Afrobeats instrumental, warm highlife guitar, soft percussion, hopeful small-business story, 104 bpm, clean mix with space for a voice, no vocals, ends on a button"
   },
   "sfx": {
     "drip":   "single water drop falling into a puddle, close, clean",

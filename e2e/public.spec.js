@@ -31,7 +31,7 @@ test.describe('signed out @live', () => {
     await page.getByPlaceholder('you@example.com').fill(`nobody-${unique()}@example.com`)
     await page.getByPlaceholder('At least 6 characters').fill('not-the-password')
     await page.locator('form.auth-form').getByRole('button', { name: 'Sign in', exact: true }).click()
-    await expect(page.locator('.auth-error')).toHaveText(/Wrong email or password/)
+    await expect(page.locator('.auth-error')).toHaveText(/Wrong email, username or password/)
   })
 
   test('legal pages and an unknown link open', async ({ page }) => {

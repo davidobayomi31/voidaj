@@ -3,26 +3,24 @@
 // Post opens the composer right here, on top of the page (it used to jump
 // to a community picker at the bottom — Nuel: "it just takes me to a
 // weird spot down the bottom"), and can go to Public, your City or a
-// community. Event opens its form the same way, and can be Public, City
-// or a community too (Nuel, Oct 28: "post an event without going through
-// community route").
+// community. Everything else opens as a page of its own (Dec 24).
 import { useEffect } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useApp } from '../state.jsx'
 import { Icon, IconTile } from '../components/Icons.jsx'
 import { FeedComposer } from '../components/Feed.jsx'
-import { EventForm } from '../components/EventForm.jsx'
 import { FEATURES } from '../features.js'
 import PageTip from '../components/PageTip.jsx'
+import { Overlay } from '../components/Overlay.jsx'
 
 // Each tile's colour, used for its glow (Nuel, Nov 18: "give us something
 // cool here"). Post and Event are the big ones: they're made most often.
 const TONE = { violet: '#7C3AED', pink: '#DB2777', orange: '#EA580C', red: '#DC2626', teal: '#0D9488', green: '#16A34A', blue: '#2563EB' }
 const ROWS = [
   { id: 'post', icon: 'edit', tone: 'violet', title: 'Post', big: true, eg: 'A photo, a thought, a question', sub: 'Share photos, updates and ideas — public, your city or a community', sheet: true },
-  { id: 'event', icon: 'calendar', tone: 'pink', title: 'Event', big: true, eg: 'Meetups, classes, parties', sub: 'A meetup, class or gathering — public, your city or a community', sheet: true },
-  { id: 'job', icon: 'briefcase', tone: 'orange', title: 'Job', sub: 'Find help — paid work, volunteering, free help or a skill swap', to: '/jobs?post=1' },
-  { id: 'service', icon: 'hand-coins', tone: 'red', title: 'Service', sub: 'Show what you can do, proof of past work and when you’re free', to: '/services?new=1' },
+  { id: 'event', icon: 'calendar', tone: 'pink', title: 'Event', big: true, eg: 'Meetups, classes, parties', sub: 'A meetup, class or gathering — public, your city or a community', to: '/events/new' },
+  { id: 'job', icon: 'briefcase', tone: 'orange', title: 'Job', sub: 'Find help — paid work, volunteering, free help or a skill swap', to: '/jobs/new' },
+  { id: 'service', icon: 'hand-coins', tone: 'red', title: 'Service', sub: 'Show what you can do, proof of past work and when you’re free', to: '/services/new' },
   { id: 'community', icon: 'community', tone: 'teal', title: 'Community', sub: 'Bring people together around a place or a passion', to: '/communities/new' },
   { id: 'business', icon: 'store', tone: 'green', title: 'Business', sub: 'Showcase your business, services or products', to: '/business/new' },
   { id: 'voice', icon: 'megaphone', tone: 'blue', title: 'Voice', sub: 'A focused page for one side of who you are', to: '/voices/new', on: FEATURES.vis },
@@ -51,7 +49,7 @@ function Sheet({ title, icon, tone, onClose, children }) {
     return () => document.removeEventListener('keydown', esc)
   }, [onClose])
   return (
-    <div className="modal-backdrop sheet-backdrop" onClick={onClose}>
+    <Overlay className="sheet-backdrop" onClick={onClose}>
       <div className="sheet" role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head">
           <IconTile name={icon} tone={tone} size={36} />
@@ -60,25 +58,27 @@ function Sheet({ title, icon, tone, onClose, children }) {
         </div>
         {children}
       </div>
-    </div>
+    </Overlay>
   )
 }
 
 export default function AddHub() {
   const { user, loading } = useApp()
   const navigate = useNavigate()
-  // ?pick=post or ?pick=event (from Home's icons) opens that sheet.
+  // ?pick=post (from Home's icons) opens the composer; the old event link goes to its page.
   const [params, setParams] = useSearchParams()
-  const picking = ['post', 'event'].includes(params.get('pick')) ? params.get('pick') : null
+  const picking = params.get('pick') === 'post' ? 'post' : null
   const open = (id) => setParams(id ? { pick: id } : {}, { replace: !id })
   const close = () => setParams({}, { replace: true })
 
   if (loading) return <div className="page"><p className="meta-dim" style={{ marginTop: 40 }}>Loading…</p></div>
   if (!user) return <Navigate to="/auth" replace />
 
+  if (params.get('pick') === 'event') return <Navigate to="/events/new" replace />
+
   return (
     <div className="page addhub2">
-      <PageTip id="create" title="Make something">Pick what you want to share. Posts and events open right here; the rest take you to their own form.</PageTip>
+      <PageTip id="create" title="Make something">Pick what you want to share. Posts open right here; the rest take you to their own page.</PageTip>
       <header className="page-head addhub-head">
         <span className="addhub-eyebrow"><Icon name="sparkle" size={13} /> Create</span>
         <h1>What are you making{user.name ? `, ${user.name.split(' ')[0]}` : ''}?</h1>
@@ -133,11 +133,6 @@ export default function AddHub() {
       {picking === 'post' && (
         <Sheet title="New post" icon="edit" tone="violet" onClose={close}>
           <FeedComposer start defaultAudience="public" onCancel={close} onPosted={(p) => navigate(`/post/${p.id}`)} />
-        </Sheet>
-      )}
-      {picking === 'event' && (
-        <Sheet title="New event" icon="calendar" tone="pink" onClose={close}>
-          <EventForm onCancel={close} onCreated={(ev) => navigate(`/event/${ev.id}`)} />
         </Sheet>
       )}
     </div>

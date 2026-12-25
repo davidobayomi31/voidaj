@@ -113,7 +113,7 @@ export default function Onboarding() {
 
   const first = (profile?.name || user?.name || '').split(' ')[0]
   const step = STEPS[i]
-  const canNext = { intent: a.intents.length > 0, type: !!a.type, username: uname.ok !== false && /^[a-z0-9_]{3,20}$/i.test(a.username.trim()), place: a.city.trim().length >= 2 && !!a.country, interests: true, part: a.part.length > 0, safety: true }[step.id]
+  const canNext = { intent: a.intents.length > 0, type: !!a.type, username: uname.ok !== false && /^(?=.{3,20}$)[a-z0-9_]+(\.[a-z0-9_]+)*$/i.test(a.username.trim()), place: a.city.trim().length >= 2 && !!a.country, interests: true, part: a.part.length > 0, safety: true }[step.id]
 
   // Free text adds to the tapped interests.
   const tags = useMemo(() => [...new Set([...a.interests, ...extractTags(a.said)])], [a.interests, a.said])
@@ -200,15 +200,15 @@ export default function Onboarding() {
               <div className="ob-place">
                 <label className="field"><span>Username</span>
                   <span className="settings-prefixed ob-handle"><span>@</span>
-                    <input value={a.username} onChange={(e) => set('username', e.target.value.replace(/[^a-zA-Z0-9_]/g, '').slice(0, 20))}
+                    <input value={a.username} onChange={(e) => set('username', e.target.value.replace(/[^a-zA-Z0-9_.]/g, '').slice(0, 20))}
                       placeholder="yourname" maxLength={20} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="uname-note" autoFocus />
                   </span>
                 </label>
                 <p id="uname-note" className={`ob-uname ${uname.ok === true ? 'ok' : uname.ok === false ? 'bad' : ''}`}>
-                  {uname.ok === true && a.username.trim().toLowerCase() === current.toLowerCase() && <><Icon name="check" size={13} /> This is yours: voidaj.com/u/{a.username.trim().toLowerCase()}</>}
+                  {uname.ok === true && a.username.trim().toLowerCase() === current.toLowerCase() && <><Icon name="check" size={13} /> This is yours: @{a.username.trim().toLowerCase()}</>}
                   {uname.ok === true && a.username.trim().toLowerCase() !== current.toLowerCase() && <><Icon name="check" size={13} /> @{a.username.trim().toLowerCase()} is free</>}
                   {uname.ok === false && <><Icon name="x" size={13} /> {uname.note}</>}
-                  {uname.ok === null && (uname.note || 'Letters, numbers and underscores, 3 to 20 characters.')}
+                  {uname.ok === null && (uname.note || 'Letters, numbers, underscores and full stops, 3 to 20 characters.')}
                 </p>
                 <p className="meta-dim">You can change it later in Settings.</p>
               </div>
@@ -281,9 +281,9 @@ export default function Onboarding() {
                   {MESSAGES.map((x) => <Choice key={x.id} icon={x.id === 'everyone' ? 'message-circle' : 'user-check'} label={x.label} on={a.messages === x.id} onClick={() => set('messages', x.id)} />)}
                 </div>
                 <div className="ob-safety">
-                  <span><Icon name="badge-check" size={15} /> Want the ID checked badge (it shows people you’re real)? Send your ID in <b>Settings → Verification</b> whenever you’re ready.</span>
-                  <span><Icon name="flag" size={15} /> See something wrong? Every post, person and event has <b>Report</b>.</span>
-                  <span><Icon name="book" size={15} /> We all follow the <Link to="/terms">VOIDAJ Charter</Link>.</span>
+                  <span><Icon name="badge-check" size={15} /> <span>Want the ID checked badge (it shows people you’re real)? Record a short face video in <b>Settings → Verification</b> whenever you’re ready.</span></span>
+                  <span><Icon name="flag" size={15} /> <span>See something wrong? Every post, person and event has <b>Report</b>.</span></span>
+                  <span><Icon name="book" size={15} /> <span>We all follow the <Link to="/terms">VOIDAJ Charter</Link>.</span></span>
                 </div>
               </>
             )}

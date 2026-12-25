@@ -23,6 +23,7 @@
 // work as before (payment arranged between the two people).
 import { sweepUploads, moveInlineMedia } from './storage.js'
 import { keepActiveTick } from './dec18.js'
+import { expireOldChecks } from './id-checks.js'
 import crypto from 'crypto'
 import q, { getUserById } from './db.js'
 import { requireAuth } from './auth.js'
@@ -103,7 +104,7 @@ export const money = (kobo, currency = 'NGN') => {
 }
 
 // ── Paystack ─────────────────────────────────────────────────────────
-async function paystack(path, { method = 'GET', body } = {}) {
+export async function paystack(path, { method = 'GET', body } = {}) {
   const r = await fetch(API + path, {
     method,
     headers: { Authorization: `Bearer ${env('PAYSTACK_SECRET_KEY')}`, 'Content-Type': 'application/json' },
@@ -379,6 +380,13 @@ async function checkoutFor(req, p) {
   return d.authorization_url
 }
 
+// Other things VOIDAJ sells (server/pricing.js) add themselves here, so one
+// webhook, one verify route and one cron serve them all.
+const SETTLERS = []
+const CRON_JOBS = []
+export const onSettle = (s) => SETTLERS.push(s)
+export const onCron = (fn) => CRON_JOBS.push(fn)
+
 // Settle a reference that came back from Paystack (the browser returning,
 // or the webhook). Always re-checked with Paystack, never trusted as sent.
 async function settle(reference, data) {
@@ -403,6 +411,10 @@ async function settle(reference, data) {
     const ok = data?.status === 'success' && Number(data.amount) === Number(p.amount) + Number(p.fee) && String(data.currency || p.currency).toUpperCase() === p.currency
     if (ok) await markPaid(p, reference, 'checkout')
     return { kind: 'job', userId: p.payer_id, ok, jobId: p.job_id }
+  }
+  for (const s of SETTLERS) {
+    const out = await s.settle(reference, data)
+    if (out) return out
   }
   return { kind: 'unknown', ok: false }
 }
@@ -560,7 +572,9 @@ export function paymentRoutes(app) {
     const reference = String(req.body?.reference || '').slice(0, 80)
     const setup = await q.get('SELECT user_id FROM payment_setups WHERE reference = ?', reference)
     const pay = setup ? null : ((await q.get('SELECT payer_id FROM job_payments WHERE reference = ?', reference)) || (await q.get('SELECT payer_id FROM event_contributions WHERE reference = ?', reference)))
-    if ((setup?.user_id || pay?.payer_id) !== req.userId) return err(res, 404, 'Payment not found.')
+    let owner = setup?.user_id || pay?.payer_id
+    for (const s of SETTLERS) owner ||= await s.owner(reference)
+    if (owner !== req.userId) return err(res, 404, 'Payment not found.')
     let data
     try { data = await paystack(`/transaction/verify/${encodeURIComponent(reference)}`) } catch (e) { return err(res, 502, e.message) }
     const out = await settle(reference, data)
@@ -680,10 +694,20 @@ export function paymentRoutes(app) {
     if (!env('CRON_SECRET') || req.get('authorization') !== `Bearer ${env('CRON_SECRET')}`) return res.status(401).end()
     // Uploads that were started but never finished (server/storage.js).
     await sweepUploads()
+    // Accounts deleted before Dec 21 left their posts, businesses and ads up.
+    const gone = 'SELECT id FROM users WHERE deleted_at IS NOT NULL'
+    await q.run(`UPDATE posts SET hidden = 1 WHERE hidden = 0 AND author_id IN (${gone})`).catch(() => {})
+    await q.run(`DELETE FROM ads WHERE owner_id IN (${gone})`).catch(() => {})
+    // Disappearing messages whose time is up are deleted for good.
+    await q.run('DELETE FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at < ?', Date.now()).catch(() => {})
+    await q.run("DELETE FROM message_reactions r WHERE r.kind = 'dm' AND NOT EXISTS (SELECT 1 FROM dm_messages m WHERE m.id = r.message_id)").catch(() => {})
+    // Face videos nobody reviewed within 14 days, as the Privacy policy says.
+    await expireOldChecks().catch((e) => console.error('expireOldChecks:', e.message))
     // Old photos still kept inside rows move out a few at a time (egress fix).
     const mediaMoved = await moveInlineMedia().catch((e) => { console.error('moveInlineMedia:', e.message); return 0 })
     // Keep Active: 7-day notices and moving old public posts to archives.
     await keepActiveTick().catch((e) => console.error('keepActiveTick:', e.message))
+    for (const job of CRON_JOBS) await job().catch((e) => console.error('[payments] cron job', e.message))
     if (!paymentsReady()) return res.json({ charged: 0, reminded: 0, retried: 0, mediaMoved })
     const noDispute = "NOT EXISTS (SELECT 1 FROM job_disputes d WHERE d.job_id = p.job_id AND d.status = 'open')"
     const due = await q.all(`SELECT p.id FROM job_payments p WHERE p.status = 'awaiting' AND p.created_at < ? AND ${noDispute} LIMIT 50`, now() - CONFIRM_MS)
@@ -721,7 +745,12 @@ export function paymentRoutes(app) {
 async function chargeback(event, data) {
   const ref = data?.transaction?.reference || data?.transaction_reference || data?.reference
   const p = ref && await q.get('SELECT * FROM job_payments WHERE reference = ?', String(ref))
-  if (!p) return
+  if (!p) {
+    // A ticket, plan or advert: nothing to do by itself, so the team is told.
+    const bought = ref && event === 'charge.dispute.create' && await q.get('SELECT label, reference FROM purchases WHERE reference = ?', String(ref))
+    if (bought) guard.sendMail(teamEmail(), `Chargeback: ${bought.label}`, `A card payment on VOIDAJ was disputed with the bank (reference ${bought.reference}): ${bought.label}.\n\nAnswer it in the Paystack dashboard before its deadline.`).catch(() => {})
+    return
+  }
   const open = event !== 'charge.dispute.resolve'
   await q.run('UPDATE job_payments SET chargeback_at = COALESCE(chargeback_at, ?), chargeback_status = ? WHERE id = ?',
     now(), open ? 'open' : `resolved:${String(data?.resolution || data?.status || '').slice(0, 40)}`, p.id)

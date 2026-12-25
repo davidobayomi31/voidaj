@@ -22,9 +22,10 @@ function eventPin(ev, onOpen) {
   return el
 }
 
-export default function HeroMap({ lon, lat, zoom = 11.6, mode = 'light', label, events = [], onOpenEvent }) {
+export default function HeroMap({ lon, lat, zoom = 11.6, mode = 'light', label, events = [], onOpenEvent, showMe = false }) {
   const box = useRef(null)
   const map = useRef(null)
+  const me = useRef(null)
 
   useEffect(() => {
     const m = new maplibregl.Map({
@@ -49,9 +50,10 @@ export default function HeroMap({ lon, lat, zoom = 11.6, mode = 'light', label, 
     // the locate button, or straight away if you've already allowed it.
     const locate = new maplibregl.GeolocateControl({
       positionOptions: { enableHighAccuracy: false, timeout: 10000 },
-      fitBoundsOptions: { maxZoom: zoom }, trackUserLocation: false, showAccuracyCircle: false,
+      fitBoundsOptions: { maxZoom: Math.max(zoom, 11) }, trackUserLocation: false, showAccuracyCircle: false,
     })
     m.addControl(locate, 'top-right')
+    me.current = locate
     m.once('load', () => {
       navigator.permissions?.query({ name: 'geolocation' })
         .then((p) => { if (p.state === 'granted' && map.current === m) locate.trigger() })
@@ -61,6 +63,16 @@ export default function HeroMap({ lon, lat, zoom = 11.6, mode = 'light', label, 
     m.once('load', () => m.easeTo({ center: [lon, lat], zoom, duration: reduced() ? 0 : 1800 }))
     return () => { m.remove(); map.current = null }
   }, [lon, lat, mode]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // "See map" shows where you are, as a beating point (Nuel, Dec 24), without
+  // having to find the small locate button. The browser asks first, once.
+  useEffect(() => {
+    if (!showMe) return
+    let tries = 0
+    // The control takes a moment to get ready after the map does.
+    const t = setInterval(() => { if (me.current?.trigger() || ++tries > 20) clearInterval(t) }, 250)
+    return () => clearInterval(t)
+  }, [showMe])
 
   // Events on the map (David, Nov 28): one pin per event with a place.
   useEffect(() => {

@@ -59,7 +59,7 @@ async function loadEvent(req, res, roles) {
   return { event, role }
 }
 
-async function findByHandle(handle) {
+export async function findByHandle(handle) {
   const h = String(handle || '').trim().replace(/^@/, '').toLowerCase()
   if (!h) return null
   return q.get('SELECT * FROM users WHERE LOWER(handle) = ? AND deleted_at IS NULL', '@' + h)
@@ -112,6 +112,7 @@ export function eventRoutes(app) {
       next.date = String(b.date)
     }
     if (b.time != null) next.time = String(b.time).trim().slice(0, 20)
+    if (b.endTime != null) next.end_time = String(b.endTime).trim().slice(0, 20)
     if (b.venue != null) next.venue = String(b.venue).trim().slice(0, 100)
     if (b.description != null) next.description = String(b.description).trim().slice(0, 600)
     if (b.category != null) next.category = cleanCategory(b.category)
@@ -124,12 +125,12 @@ export function eventRoutes(app) {
       if (next.cover === null) return err(res, 400, 'That cover photo can’t be used. Upload it again.')
     }
     await q.run(`UPDATE events SET title = ?, date = ?, time = ?, venue = ?, description = ?, category = ?, format = ?, capacity = ?,
-      invite_only = ?, timezone = ?, cover = ?, updated_at = ? WHERE id = ?`,
+      invite_only = ?, timezone = ?, cover = ?, end_time = ?, updated_at = ? WHERE id = ?`,
       next.title, next.date, next.time, next.venue, next.description, next.category, next.format, next.capacity,
-      next.invite_only || 0, next.timezone, next.cover || '', now(), event.id)
+      next.invite_only || 0, next.timezone, next.cover || '', next.end_time || '', now(), event.id)
     await geocodeEvent(event.id)
     // More places: people waiting move up.
-    if (next.capacity == null || next.capacity > (event.capacity || 0)) {
+    if (!event.paid && (next.capacity == null || next.capacity > (event.capacity || 0))) {
       const { n } = await q.get("SELECT COUNT(*)::int AS n FROM event_rsvps WHERE event_id = ? AND status = 'going'", event.id)
       const room = next.capacity == null ? 100000 : next.capacity - n
       if (room > 0) {
@@ -206,8 +207,9 @@ export function eventRoutes(app) {
       await q.run('DELETE FROM event_rsvps WHERE event_id = ? AND user_id = ?', event.id, req.params.userId)
       return res.json({ status: null })
     }
-    let status = 'going'
-    if (event.capacity) {
+    // With tickets, a yes from the host lets them buy one.
+    let status = event.paid ? 'invited' : 'going'
+    if (!event.paid && event.capacity) {
       const { n } = await q.get("SELECT COUNT(*)::int AS n FROM event_rsvps WHERE event_id = ? AND status = 'going'", event.id)
       if (n >= event.capacity) status = 'waitlist'
     }
@@ -235,10 +237,11 @@ export function eventRoutes(app) {
     if (!found) return
     const { event } = found
     const cur = await q.get('SELECT status FROM event_rsvps WHERE event_id = ? AND user_id = ?', event.id, req.params.userId)
+    if (await q.get('SELECT 1 FROM event_tickets WHERE event_id = ? AND user_id = ? LIMIT 1', event.id, req.params.userId)) return err(res, 400, 'They hold a ticket, so they can’t be taken off the list.')
     await q.run('DELETE FROM event_rsvps WHERE event_id = ? AND user_id = ?', event.id, req.params.userId)
     const chat = await q.get('SELECT id FROM chats WHERE event_id = ?', event.id)
     if (chat && req.params.userId !== event.creator_id) await q.run('DELETE FROM chat_members WHERE chat_id = ? AND user_id = ?', chat.id, req.params.userId)
-    if (cur?.status === 'going' && event.capacity) {
+    if (cur?.status === 'going' && event.capacity && !event.paid) {
       const next = await q.get("SELECT user_id FROM event_rsvps WHERE event_id = ? AND status = 'waitlist' ORDER BY created_at LIMIT 1", event.id)
       if (next) {
         await q.run("UPDATE event_rsvps SET status = 'going' WHERE event_id = ? AND user_id = ?", event.id, next.user_id)

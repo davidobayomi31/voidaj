@@ -3,7 +3,9 @@
 // card at the top, then Account, Privacy, Notifications, Verification,
 // Payments (coming soon), Appearance, Security, Preferences, Help &
 // Support, Terms & Policies and Data.
+import { PlanSettings } from '../components/Plans.jsx'
 import { useEffect, useState } from 'react'
+import { BankPicker } from '../components/BankPicker.jsx'
 import { askConfirm } from '../components/ConfirmHost.jsx'
 import { Link, NavLink, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useApp } from '../state.jsx'
@@ -26,6 +28,7 @@ const SECTIONS = [
   { id: 'notifications', icon: 'bell', tone: 'orange', label: 'Notifications', sub: 'What you hear about, and how' },
   { id: 'verification', icon: 'badge-check', tone: 'green', label: 'Verification', sub: 'ID check and the blue Verified check' },
   { id: 'payments', icon: 'wallet', tone: 'teal', label: 'Payments', sub: 'Get paid for jobs, your card for hiring' },
+  { id: 'plan', icon: 'award', tone: 'violet', label: 'Subscription & Plans', sub: 'Your plan, what you’re using and what you’ve paid for' },
   { id: 'appearance', icon: 'moon', tone: 'indigo', label: 'Appearance', sub: 'Light or dark mode' },
   { id: 'security', icon: 'lock', tone: 'red', label: 'Security', sub: 'Sign-ins and devices' },
   { id: 'preferences', icon: 'sparkle', tone: 'pink', label: 'Preferences', sub: 'Language, location, accessibility, interests' },
@@ -44,7 +47,7 @@ export default function Settings() {
   const current = SECTIONS.find((s) => s.id === section)
   if (!current) return <Navigate to="/settings" replace />
 
-  const Body = { account: Account, privacy: Privacy, security: Security, notifications: Notifications, verification: Verification, payments: Payments, appearance: Appearance, preferences: Preferences, help: Help, terms: Terms, data: Data }[section]
+  const Body = { account: Account, privacy: Privacy, security: Security, notifications: Notifications, verification: Verification, payments: Payments, plan: PlanSettings, appearance: Appearance, preferences: Preferences, help: Help, terms: Terms, data: Data }[section]
   return (
     <div className={`page settings-page settings2 ${picked ? 'is-section' : 'is-index'}`}>
       <header className="page-head"><h1>Settings</h1></header>
@@ -79,16 +82,20 @@ function Verification() {
   return (
     <>
       <div className="verify-explain">
-        <p><Icon name="badge-check" size={16} className="id-check" /> <b>ID checked</b> means the VOIDAJ team checked your photo ID and a selfie: you’re a real person. It protects people from scams and is what verified-only jobs ask for.</p>
-        <p><BlueCheck size={17} /> <b>Verified</b> is the blue check, like Instagram’s: an authentic, notable account, business, community or event. You ask for it below; no ID is needed, and it isn’t a scam check.</p>
+        <p><Icon name="badge-check" size={16} className="id-check" /> <b>ID checked</b> means the VOIDAJ team watched a short video of you looking up, down, left and right: you’re a real person. It protects people from scams and is what verified-only jobs ask for.</p>
+        <p><BlueCheck size={17} /> <b>Verified</b> is the blue check, like Instagram’s: an authentic, notable account, business, community or event. You ask for it once your ID check is approved.</p>
       </div>
-      <Block title="Get the blue check (Verified)"
-        sub="Ask the VOIDAJ team to verify your account, business, trade (Verified Pro), community or event.">
-        <VerificationRequest />
-      </Block>
-      <Block title="ID check: prove you’re a real person"
+      {/* Nuel, Dec 24: the ID check "should be done first before requesting
+          verification". Where ID checks aren't available, asking stays open. */}
+      <Block title="Step 1 · ID check: prove you’re a real person"
         sub="The green ID checked badge on your profile and VOIDAJ ID, and access to verified-only jobs.">
         <IdVerify />
+      </Block>
+      <Block title="Step 2 · Get the blue check (Verified)"
+        sub="Ask the VOIDAJ team to verify your account, business, trade (Verified Pro), community or event.">
+        {user.idVerified || user.features?.idVerification === false ? <VerificationRequest /> : (
+          <p className="meta-dim"><Icon name="lock" size={14} /> Finish step 1 first. Once the team has approved your ID check, you can ask for the blue check here.</p>
+        )}
       </Block>
       <Block title="Email" sub={user.email || ''}>
         {user.emailConfirmed !== false
@@ -107,9 +114,6 @@ function Verification() {
 // to come (DO-LATER.md).
 const PAY_SOON = [
   ['wallet', 'Wallet', 'Add funds and pay for things on VOIDAJ'],
-  ['rocket', 'Promote a business or post', 'Plans from a few days to two weeks'],
-  ['award', 'Premium', 'Custom profile designs, advanced search, priority support'],
-  ['ticket', 'Event tickets', 'Regular, VIP and group tickets'],
   ['heart', 'Support a creator', 'One-off or monthly tips'],
 ]
 
@@ -187,12 +191,7 @@ function PayoutForm({ current, pending, onSaved }) {
   }
   return (
     <form className="settings-form" onSubmit={submit}>
-      <Field label="Bank">
-        <select className="job-select" value={bankCode} onChange={(e) => setBankCode(e.target.value)} required>
-          <option value="">{banks ? 'Choose your bank' : 'Loading banks…'}</option>
-          {(banks || []).map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}
-        </select>
-      </Field>
+      <BankPicker banks={banks} value={bankCode} onChange={setBankCode} />
       {banksError && <p className="auth-error" role="alert">{banksError}</p>}
       <Field label="Account number" hint={current ? 'We check the name on the account with your bank and email you a code. The change takes effect 24 hours later.' : '10 digits. We check the name on the account with your bank and email you a code.'}>
         <input value={account} onChange={(e) => setAccount(e.target.value.replace(/\D/g, '').slice(0, 10))} inputMode="numeric" placeholder="0123456789" required />
@@ -400,7 +399,7 @@ function Account() {
         <form className="settings-form" onSubmit={saveInfo}>
           <div className="settings-row">
             <Field label="Name"><input value={info.name} onChange={(e) => setInfo({ ...info, name: e.target.value })} required /></Field>
-            <Field label="Username" hint="3–20 letters, numbers or underscores.">
+            <Field label="Username" hint="3–20 letters, numbers, underscores or full stops. You can change it 3 times in 30 days.">
               <span className="settings-prefixed"><span>@</span><input value={info.handle} onChange={(e) => setInfo({ ...info, handle: e.target.value })} required /></span>
             </Field>
           </div>
@@ -620,8 +619,17 @@ const THEME_OPTIONS = [
   { id: 'dark', icon: 'moon', label: 'Dark', sub: 'Always dark' },
 ]
 
+const ACCENT_OPTIONS = [
+  { id: 'mono', label: 'Black and white', sub: 'The usual look' },
+  { id: 'blue', label: 'Ocean' },
+  { id: 'violet', label: 'Violet' },
+  { id: 'green', label: 'Forest' },
+  { id: 'orange', label: 'Sunset' },
+  { id: 'rose', label: 'Rose' },
+]
+
 function ThemeBlock() {
-  const { theme, setTheme } = useApp()
+  const { theme, setTheme, accent, setAccent } = useApp()
   return (
     <Block title="Appearance" sub="Choose how VOIDAJ looks. System follows your phone or computer’s setting.">
       <div className="theme-picker" role="radiogroup" aria-label="Theme">
@@ -631,6 +639,16 @@ function ThemeBlock() {
             <span className="theme-swatch" aria-hidden="true"><span /><span /></span>
             <span className="theme-option-label"><Icon name={o.icon} size={15} /> {o.label}</span>
             <span className="meta-dim">{o.sub}</span>
+          </button>
+        ))}
+      </div>
+      <span className="accent-head">Colour</span>
+      <div className="accent-picker" role="radiogroup" aria-label="Colour theme">
+        {ACCENT_OPTIONS.map((o) => (
+          <button key={o.id} type="button" role="radio" aria-checked={accent === o.id}
+            className={`accent-option ${accent === o.id ? 'on' : ''}`} onClick={() => setAccent(o.id).catch(() => {})}>
+            <span className={`accent-dot accent-${o.id}`} aria-hidden="true">{accent === o.id && <Icon name="check" size={16} />}</span>
+            <span>{o.label}</span>
           </button>
         ))}
       </div>

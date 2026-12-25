@@ -61,7 +61,7 @@
 .media-dots i.on { background: var(--brand, #3878F6); width: 16px; border-radius: 3px; }
 
 /* Full-size view */
-.media-zoom { z-index: 300; cursor: zoom-out; }
+.media-zoom { z-index: 300; padding: 0; cursor: zoom-out; } /* no padding: 94vw plus it pushed the photo off centre on phones */
 .media-zoom img { max-width: 94vw; max-height: 90vh; object-fit: contain; border-radius: var(--radius-sm); }
 .media-zoom .media-arrow { display: grid; position: fixed; }
 

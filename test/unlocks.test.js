@@ -245,14 +245,19 @@ describe('what each tier unlocks', () => {
   it('unlocks disappearing messages at Neighbour, gone for both people after a day', async () => {
     const ada = await signUp('Ada Vanish')
     const bo = await signUp('Bo Vanish')
-    const locked = await ada.agent.post(`/api/messages/${bo.user.id}`).send({ body: 'secret', disappear: true })
+    const timer = (who, other, seconds) => who.agent.post(`/api/messages/${other.user.id}/vanish`).send({ seconds })
+    const locked = await timer(ada, bo, 86400)
     expect(locked.status).toBe(403)
     expect(locked.body.locked).toMatchObject({ id: 'disappearing-messages', tier: 2 })
 
     await addFriends(ada.user.id, 15)
-    const sent = await ada.agent.post(`/api/messages/${bo.user.id}`).send({ body: 'secret', disappear: true })
+    expect((await timer(ada, bo, 86400)).body.vanish).toBe(86400)
+    const sent = await ada.agent.post(`/api/messages/${bo.user.id}`).send({ body: 'secret' })
     expect(sent.status).toBe(200)
     expect(sent.body.message.expiresAt - sent.body.message.createdAt).toBe(DAY)
+    // Bo hasn't unlocked it, but can still switch the timer off.
+    expect((await timer(bo, ada, 604800)).status).toBe(403)
+    expect((await timer(bo, ada, 0)).body.vanish).toBe(0)
     await ada.agent.post(`/api/messages/${bo.user.id}`).send({ body: 'plain' }).expect(200)
     expect((await bo.agent.get(`/api/messages/${ada.user.id}`)).body.messages.map((m) => m.body)).toEqual(['secret', 'plain'])
 

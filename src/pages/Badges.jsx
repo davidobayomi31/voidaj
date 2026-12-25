@@ -11,6 +11,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon } from '../components/Icons.jsx'
+import { Avatar } from '../components/bits.jsx'
+import { Overlay } from '../components/Overlay.jsx'
 
 export const BADGE_STYLES = ['violet', 'blue', 'teal', 'gold', 'red', 'green', 'orange', 'silver']
 const ICON = { origin: 'globe', 'early-explorer': 'compass', verified: 'badge-check', 'first-post': 'edit', 'top-contributor': 'star', thinker: 'chat', supporter: 'heart', connector: 'community', 'community-builder': 'users', 'event-host': 'calendar', weaver: 'shuffle', 'trusted-hand': 'wrench', 'well-known': 'award', recruiter: 'user-plus', ambassador: 'megaphone' }
@@ -76,12 +78,48 @@ export function InviteCard({ user, count, label = 'joined' }) {
   )
 }
 
+// Which badge shows on your photo, wherever your photo appears (Nuel,
+// Nov 27 and Dec 3). "Usual" keeps the level number on your profile only.
+function PhotoBadge({ user, setUser, badges, level }) {
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const now = user.photoBadge?.kind === 'badge' ? user.photoBadge.id : user.photoBadge?.kind || ''
+  const pick = async (id) => {
+    if (id === now || busy) return
+    setBusy(id || 'usual'); setError('')
+    try { setUser(await api.setPhotoBadge(id)) } catch (e) { setError(e.message) }
+    setBusy('')
+  }
+  const options = [
+    { id: '', name: 'Usual', art: <span className="pb-word">Lv {level.level + 1}</span>, hint: 'Your level, on your profile only' },
+    { id: 'level', name: 'Level, everywhere', art: <span className="pb-level">{level.level + 1}</span> },
+    ...badges.map((b) => ({ id: b.id, name: b.name, art: <BadgeArt badge={b} size={40} /> })),
+    { id: 'none', name: 'Nothing', art: <Icon name="x" size={20} /> },
+  ]
+  return (
+    <section className="card bd-section pb-card">
+      <div className="pb-head">
+        <Avatar user={user} size={72} level />
+        <span><h2>On your photo</h2><p className="meta-dim">Pick a badge or your level to show on your profile photo, wherever people see it.</p></span>
+      </div>
+      <div className="pb-options" role="radiogroup" aria-label="What shows on your photo">
+        {options.map((o) => (
+          <button key={o.id || 'usual'} type="button" role="radio" aria-checked={now === o.id} title={o.hint} className={now === o.id ? 'on' : ''} disabled={!!busy} onClick={() => pick(o.id)}>
+            <span className="pb-art">{o.art}</span><span>{o.name}</span>
+          </button>
+        ))}
+      </div>
+      {error && <p className="auth-error" role="alert">{error}</p>}
+    </section>
+  )
+}
+
 function BadgeSheet({ badge, mine, onClose, onChange }) {
   const [busy, setBusy] = useState(false)
   const toggle = async () => { setBusy(true); try { onChange(await api.setBadgeHidden(badge.id, !badge.hidden)) } finally { setBusy(false); onClose() } }
   const remove = async () => { setBusy(true); try { onChange(await api.deleteBadge(badge.id)) } finally { setBusy(false); onClose() } }
   return (
-    <div className="modal-backdrop sheet-backdrop" onClick={onClose}>
+    <Overlay className="sheet-backdrop" onClick={onClose}>
       <div className="sheet bd-detail" role="dialog" aria-label={badge.name} onClick={(e) => e.stopPropagation()}>
         <button className="icon-btn subtle bd-close" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
         <BadgeArt badge={badge} size={112} locked={!badge.earned && !badge.custom} />
@@ -95,12 +133,12 @@ function BadgeSheet({ badge, mine, onClose, onChange }) {
           </div>
         )}
       </div>
-    </div>
+    </Overlay>
   )
 }
 
 export default function Badges() {
-  const { user } = useApp()
+  const { user, setUser } = useApp()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const tab = ['mine', 'discover', 'create'].includes(params.get('tab')) ? params.get('tab') : 'mine'
@@ -134,6 +172,8 @@ export default function Badges() {
       </div></div>
     )
   }
+  // Making badges comes with the paid plans (server/plans.js).
+  const room = j ? j.canMakeBadge : null
   const mine = j ? [...j.badges, ...j.custom] : []
   const create = async (e) => {
     e.preventDefault(); setBusy(true); setError('')
@@ -160,6 +200,7 @@ export default function Badges() {
       {j && tab === 'mine' && (
         <>
           <LevelCard j={j} />
+          <PhotoBadge user={user} setUser={setUser} badges={mine.filter((b) => !b.hidden)} level={j.level} />
           <InviteCard user={user} count={j.stats?.referrals ?? 0} label="active" />
           <section className="card bd-section">
             <div className="row-head"><h2>Your badges ({mine.length})</h2><button className="link-btn" onClick={() => setTab('discover')}>See all</button></div>
@@ -205,7 +246,10 @@ export default function Badges() {
           {(mode === 'gift' || mode === 'buy') && (
             <div className="bd-soon"><Icon name="clock" size={18} /><span><b>Coming soon</b><em>{mode === 'gift' ? 'Send a badge to someone (they accept it before it shows).' : 'Exclusive badges you can buy.'} This opens when payments go live.</em></span></div>
           )}
-          {mode === 'create' && (
+          {mode === 'create' && room === false && (
+            <div className="bd-soon"><Icon name="lock" size={18} /><span><b>{j.custom.length ? 'You’ve made the badges your plan allows' : 'Make your own badge with a paid plan'}</b><em>{j.custom.length ? 'Yours stay. Delete one to make another. ' : 'Pro and Business each let you design one badge for your profile. '}<Link to="/settings/plan">See plans</Link></em></span></div>
+          )}
+          {mode === 'create' && room && (
             <form onSubmit={create} className="bd-form">
               <BadgeArt badge={{ custom: true, style, image }} size={110} />
               <div className="bd-field"><span>Picture (optional)</span>

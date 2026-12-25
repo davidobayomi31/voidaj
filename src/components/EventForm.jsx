@@ -12,6 +12,8 @@ import { AUDIENCES } from './Feed.jsx'
 import { CoverPicker } from './CoverPicker.jsx'
 import { CategorySelect } from './Categories.jsx'
 import { deviceTimeZone } from '../countries.js'
+import { MentionTextarea } from './Mentions.jsx'
+import { TicketEditor, newTicket } from './Tickets.jsx'
 
 // How people attend (Nuel's Events notes, Nov 9).
 export const EVENT_FORMATS = [
@@ -20,7 +22,7 @@ export const EVENT_FORMATS = [
   { id: 'hybrid', label: 'Hybrid', icon: 'globe' },
 ]
 
-const blank = { title: '', date: '', time: '', venue: '', description: '', cover: '', category: '', format: 'in-person', capacity: '', inviteOnly: false, keepFor: '' }
+const blank = { title: '', date: '', time: '', venue: '', description: '', cover: '', category: '', format: 'in-person', capacity: '', inviteOnly: false, keepFor: '', endTime: '', paid: false, tickets: [newTicket()], cohosts: '' }
 
 // An unfinished event is kept on this device as a draft (Events note:
 // "save drafts"), one per place the form is opened from.
@@ -97,7 +99,7 @@ export function EventForm({ community, onCreated, onCancel, heading, editing }) 
       }
       // The time is in the zone of the device making it (shown to others
       // as "6:00 PM WAT", with their own time beside it).
-      const body = { ...form, timezone: deviceTimeZone() }
+      const body = { ...form, tickets: form.paid ? form.tickets : [], cohosts: form.cohosts.match(/@?[a-z0-9_.]+/gi) || [], timezone: deviceTimeZone() }
       const ev = community
         ? await api.createEvent(community.id, body)
         : await api.createOpenEvent({ ...body, audience, communityId: audience === 'community' ? communityId : undefined })
@@ -135,13 +137,16 @@ export function EventForm({ community, onCreated, onCancel, heading, editing }) 
       <Field label="Event name">
         <input className="composer-title" value={form.title} onChange={set('title')} placeholder="e.g. Cake dinner night" maxLength={100} autoFocus aria-label="Event title" />
       </Field>
+      <Field label="Date">
+        <input className="job-input" type="date" min={today} value={form.date} onChange={set('date')} aria-label="Date" required />
+      </Field>
       <div className="job-form-row two">
-        <Field label="Date">
-          <input className="job-input" type="date" min={today} value={form.date} onChange={set('date')} aria-label="Date" required />
-        </Field>
         {/* A real time picker (Nuel, Nov 28: "Is there an easier way to input it"); stored as "6:00 PM" like before. */}
         <Field label="Start time">
           <input className="job-input" type="time" step="900" value={to24(form.time)} onChange={(e) => setForm((f) => ({ ...f, time: to12(e.target.value) }))} aria-label="Time" />
+        </Field>
+        <Field label="End time">
+          <input className="job-input" type="time" step="900" value={to24(form.endTime)} onChange={(e) => setForm((f) => ({ ...f, endTime: to12(e.target.value) }))} aria-label="End time" />
         </Field>
       </div>
       <div className="job-form-row two">
@@ -161,6 +166,20 @@ export function EventForm({ community, onCreated, onCancel, heading, editing }) 
           ))}
         </div>
       </Field>
+      {!editing && (
+        <Field label="Free or paid?">
+          <div className="fc-audience" role="radiogroup" aria-label="Free or paid?">
+            <button type="button" role="radio" aria-checked={!form.paid} className={!form.paid ? 'on' : ''} onClick={() => setForm((f) => ({ ...f, paid: false }))}><Icon name="heart" size={14} /> Free</button>
+            <button type="button" role="radio" aria-checked={form.paid} className={form.paid ? 'on' : ''} onClick={() => setForm((f) => ({ ...f, paid: true }))}><Icon name="ticket" size={14} /> Tickets</button>
+          </div>
+          {form.paid && (
+            <>
+              <TicketEditor value={form.tickets} onChange={(tickets) => setForm((f) => ({ ...f, tickets }))} />
+              <p className="meta-dim">People pay with Paystack, straight to your bank account. <Link to="/settings/payments">Add your bank account</Link> if you haven’t; paid tickets go on sale once it’s there.</p>
+            </>
+          )}
+        </Field>
+      )}
       {/* Nuel, Dec 3: the venue should be an address people can open in
           Google Maps or Apple Maps, so ask for the address and show both. */}
       {form.format === 'online' ? (
@@ -186,13 +205,18 @@ export function EventForm({ community, onCreated, onCancel, heading, editing }) 
       {!editing && (
         <label className="field">
           <span>Keep this event up for <em>after the day it happens</em></span>
-          <select value={form.keepFor} onChange={set('keepFor')}>
+          <select className="job-select" value={form.keepFor} onChange={set('keepFor')}>
             <option value="">No end. Keep it up</option>
             <option value="1w">1 week</option>
             <option value="1m">1 month</option>
             <option value="3m">3 months</option>
           </select>
         </label>
+      )}
+      {!editing && (
+        <Field label="Co-organisers" hint="Optional. They can edit the event and manage who’s coming.">
+          <MentionTextarea className="job-input ef-cohosts" rows={1} value={form.cohosts} onChange={set('cohosts')} placeholder="@username, @another" aria-label="Co-organisers" />
+        </Field>
       )}
       <label className="evd-visible ev-invite-only">
         <input type="checkbox" checked={!!form.inviteOnly} onChange={(e) => setForm((f) => ({ ...f, inviteOnly: e.target.checked }))} />

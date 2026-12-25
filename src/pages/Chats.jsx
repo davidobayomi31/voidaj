@@ -12,7 +12,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { useApp } from '../state.jsx'
-import { USERS, EVENTS } from '../data/seed.js'
+import { EVENTS } from '../data/seed.js'
 import { StoriesRow } from '../components/Stories.jsx'
 import * as api from '../api.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
@@ -22,7 +22,12 @@ import { showVerifiedTick } from '../verification.js'
 import { moneyTalk } from '../money-words.js'
 import PageTip from '../components/PageTip.jsx'
 import { LinkCard } from '../components/LinkCard.jsx'
+import { ChatInfo } from '../components/ChatInfo.jsx'
+import { GroupPeople } from '../components/GroupPeople.jsx'
 import { NameBadges } from '../components/Badges.jsx'
+import { findCommunity } from '../communities.js'
+import { toast } from '../components/Toast.jsx'
+import { Overlay } from '../components/Overlay.jsx'
 
 // ── Helpers ────────────────────────────────────────────────────────────
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
@@ -140,9 +145,58 @@ function Delivery({ m, mine, isGroup }) {
   )
 }
 
+// What you can do with one message: react, reply, copy, and change your own
+// for the first 15 minutes (server/chat-extras.js).
+const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏']
+const REACTION_NAMES = { '👍': 'Thumbs up', '❤️': 'Heart', '😂': 'Laughing', '😮': 'Surprised', '😢': 'Sad', '🙏': 'Thank you' }
+const EDIT_MS = 15 * MIN
+function MessageMenu({ m, mine, canReply, onReact, onReply, onEdit, onClose }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: 'nearest' })
+    ref.current?.focus({ preventScroll: true })
+    const away = (e) => { if (!ref.current?.contains(e.target) && !e.target.closest?.('.dm-more, .dm-bubble')) onClose() }
+    const esc = (e) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc) }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const my = m.reactions?.find((x) => x.mine)?.emoji
+  const act = (fn) => () => { onClose(); fn() }
+  const copy = () => navigator.clipboard?.writeText(m.body).then(() => toast('Copied.')).catch(() => {})
+  return (
+    <div className="dm-menu" ref={ref} tabIndex={-1} role="group" aria-label="Message options">
+      {canReply && (
+        <div className="dm-menu-emoji">
+          {REACTIONS.map((e) => <button key={e} type="button" aria-pressed={my === e} className={my === e ? 'on' : ''} aria-label={REACTION_NAMES[e]} onClick={act(() => onReact(m, my === e ? null : e))}>{e}</button>)}
+        </div>
+      )}
+      <div className="dm-menu-acts">
+        {canReply && <button type="button" onClick={act(() => onReply(m))}><Icon name="reply" size={15} /> Reply</button>}
+        {canReply && mine && m.body && Date.now() - m.createdAt < EDIT_MS && <button type="button" onClick={act(() => onEdit(m))}><Icon name="edit" size={15} /> Edit</button>}
+        {m.body && <button type="button" onClick={act(copy)}><Icon name="file-text" size={15} /> Copy</button>}
+      </div>
+    </div>
+  )
+}
+
+// The message being answered, above the reply. Tapping it goes there.
+function Quote({ to, meId, onOpen }) {
+  if (to.gone) return <span className="dm-quote gone">This message is no longer here</span>
+  return <button type="button" className="dm-quote" onClick={() => onOpen(to.id)}><b>{to.fromId === meId ? 'You' : to.name}</b><span>{to.text}</span></button>
+}
+
 // ── Thread ─────────────────────────────────────────────────────────────
-function Thread({ messages, meId, other, isGroup, intro }) {
+function Thread({ messages, meId, other, isGroup, intro, canReply = true, onReact, onReply, onEdit }) {
   const boxRef = useRef(null)
+  const [menu, setMenu] = useState(null)
+  const goTo = (id) => {
+    const el = document.getElementById(`m-${id}`)
+    if (!el) return
+    el.scrollIntoView({ block: 'center' })
+    el.classList.add('flash')
+    setTimeout(() => el.classList.remove('flash'), 1400)
+  }
   // Open on the newest message. scrollIntoView was swallowed by the site's
   // smooth scrolling; setting the container's own scrollTop before paint isn't.
   useLayoutEffect(() => {
@@ -159,18 +213,26 @@ function Thread({ messages, meId, other, isGroup, intro }) {
         const { m, mine, first, last } = r
         const author = m.author ?? other
         return (
-          <div key={r.id} className={`dm-row ${mine ? 'mine' : 'theirs'} ${first ? 'first' : ''} ${last ? 'last' : ''}`}>
+          <div key={r.id} id={`m-${m.id}`} className={`dm-row ${menu === m.id ? 'menu-open' : ''} ${mine ? 'mine' : 'theirs'} ${first ? 'first' : ''} ${last ? 'last' : ''}`}>
             {!mine && <span className="dm-row-face">{last && <Face user={author} size={28} />}</span>}
             <div className="dm-bubble-col">
               {isGroup && !mine && first && <span className="dm-sender">{author?.name}</span>}
               {m.context && <OriginCard context={m.context} compact />}
+              {m.replyTo && <Quote to={m.replyTo} meId={meId} onOpen={goTo} />}
               {m.media?.length > 0 && <div className="dm-media" title={stamp(m.createdAt)}><MediaView media={m.media} /></div>}
-              {m.body && <div className="dm-bubble" title={stamp(m.createdAt)}>{m.body}</div>}
-              {m.expiresAt && <span className="dm-vanish-mark" title={`Disappears ${stamp(m.expiresAt)}`}><Icon name="clock" size={11} /> Disappears after a day</span>}
+              {m.body && <div className="dm-bubble" title={stamp(m.createdAt)} onClick={() => { if (!String(window.getSelection?.() || '')) setMenu((x) => (x === m.id ? null : m.id)) }}>{m.body}</div>}
+              {m.reactions?.length > 0 && (
+                <span className="dm-reactions">
+                  {m.reactions.map((x) => <button key={x.emoji} type="button" className={x.mine ? 'on' : ''} disabled={!canReply} aria-pressed={!!x.mine} aria-label={`${REACTION_NAMES[x.emoji] || 'Reaction'}, ${x.count}`} onClick={() => onReact(m, x.mine ? null : x.emoji)}>{x.emoji}{x.count > 1 && <em>{x.count}</em>}</button>)}
+                </span>
+              )}
+              {m.expiresAt && <span className="dm-vanish-mark" title={`Disappears ${stamp(m.expiresAt)}`}><Icon name="clock" size={11} /> Disappears after {VANISH_LABEL[Math.round((m.expiresAt - m.createdAt) / 1000)] || 'a while'}</span>}
               {m.body && <LinkCard text={m.body} />}
               {!isGroup && !mine && moneyTalk(m.body) && <MoneyNote />}
-              {last && <Delivery m={m} mine={mine} isGroup={isGroup} />}
+              {(last || m.editedAt) && <span className="dm-foot">{m.editedAt && <span className="dm-meta">Edited</span>}{last && <Delivery m={m} mine={mine} isGroup={isGroup} />}</span>}
+              {menu === m.id && <MessageMenu m={m} mine={mine} canReply={canReply} onReact={onReact} onReply={onReply} onEdit={onEdit} onClose={() => setMenu(null)} />}
             </div>
+            <button type="button" className="dm-more" aria-label="Message options" aria-expanded={menu === m.id} onClick={() => setMenu((x) => (x === m.id ? null : m.id))}><Icon name="smile" size={16} /></button>
           </div>
         )
       })}
@@ -178,24 +240,37 @@ function Thread({ messages, meId, other, isGroup, intro }) {
   )
 }
 
-// `vanish` adds the disappearing-messages switch (direct messages only; a
-// Neighbour referral unlock, see /invite).
-function Composer({ onSend, placeholder = 'Type a message…', pending, onDropPending, vanish = false }) {
+function Composer({ onSend, placeholder = 'Type a message…', pending, onDropPending, reply, editing, onDropDraft, onSaveEdit }) {
   const [text, setText] = useState('')
   const [media, setMedia] = useState([])
   const [sending, setSending] = useState(false)
-  const [disappear, setDisappear] = useState(false)
-  const [showLock, setShowLock] = useState(false)
-  const unlocks = useUnlocks()
-  const canVanish = unlocks.has('disappearing-messages')
   const inputRef = useRef(null)
+  // Editing puts the old words in the box, and puts back whatever was being
+  // typed when it's done or cancelled.
+  const kept = useRef('')
+  const typing = useRef('')
+  typing.current = text
+  useEffect(() => {
+    if (!editing) return
+    kept.current = typing.current
+    setText(editing.body)
+    return () => setText(kept.current)
+  }, [editing?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (reply || editing) inputRef.current?.focus() }, [reply?.id, editing?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const submit = async (e) => {
     e.preventDefault()
     const body = text.trim()
+    if (editing) {
+      if (!body || sending) return
+      setSending(true)
+      try { await onSaveEdit(body) } catch (err) { alert(err.message) }
+      setSending(false)
+      return
+    }
     if ((!body && !media.length) || sending) return
     setSending(true)
     try {
-      await onSend(body, media, { disappear: vanish && canVanish && disappear })
+      await onSend(body, media)
       setText(''); setMedia([])
     } catch (err) { alert(err.message) }
     setSending(false)
@@ -210,22 +285,19 @@ function Composer({ onSend, placeholder = 'Type a message…', pending, onDropPe
           <button type="button" className="dm-icon-btn" onClick={onDropPending} aria-label="Don’t attach this"><Icon name="x" size={14} /></button>
         </div>
       )}
-      <MediaTray media={media} setMedia={setMedia} large />
-      {vanish && showLock && !canVanish && <LockedNoteFor data={unlocks.data} id="disappearing-messages" compact />}
-      {vanish && disappear && canVanish && <div className="dm-pending"><Icon name="clock" size={14} /><span>Disappearing messages are on: what you send now is deleted a day after you send it.</span></div>}
+      {(editing || reply) && (
+        <div className="dm-pending dm-draft">
+          <Icon name={editing ? 'edit' : 'reply'} size={14} />
+          <span><b>{editing ? 'Edit message' : `Reply to ${reply.who}`}</b> {editing ? '' : reply.text}</span>
+          <button type="button" className="dm-icon-btn" onClick={onDropDraft} aria-label={editing ? 'Stop editing' : 'Don’t reply to this'}><Icon name="x" size={14} /></button>
+        </div>
+      )}
+      {!editing && <MediaTray media={media} setMedia={setMedia} large />}
       <div className="dm-composer-pill">
-        <MediaButtons media={media} setMedia={setMedia} className="dm-composer-icons" />
-        {vanish && (
-          <button type="button" className={`dm-icon-btn dm-vanish-toggle ${disappear && canVanish ? 'on' : ''}`}
-            aria-pressed={disappear && canVanish} aria-label={canVanish ? 'Disappearing messages' : 'Disappearing messages, locked'}
-            title={canVanish ? 'Disappearing messages' : 'Disappearing messages (locked)'}
-            onClick={() => (canVanish ? setDisappear((d) => !d) : setShowLock((v) => !v))}>
-            <Icon name={canVanish ? 'clock' : 'lock'} size={16} />
-          </button>
-        )}
+        {!editing && <MediaButtons media={media} setMedia={setMedia} className="dm-composer-icons" />}
         <input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} aria-label="Message" />
-        <button type="submit" className="dm-send-round" disabled={sending || (!text.trim() && !media.length)} aria-label="Send">
-          <Icon name="send" size={18} />
+        <button type="submit" className="dm-send-round" disabled={sending || (!text.trim() && (editing || !media.length))} aria-label={editing ? 'Save' : 'Send'}>
+          <Icon name={editing ? 'check' : 'send'} size={18} />
         </button>
       </div>
     </form>
@@ -235,22 +307,32 @@ function Composer({ onSend, placeholder = 'Type a message…', pending, onDropPe
 // ── New message picker ──────────────────────────────────────────────────
 function NewMessage({ profile, onPick, onClose }) {
   const [q, setQ] = useState('')
-  // Real members from the server (the demo list only if that fails).
+  // People you've talked to or are connected with; everyone else only when
+  // you search for them (Nuel, Dec 23: don't list every member).
+  const [known, setKnown] = useState(null)
   const [found, setFound] = useState(null)
+  useEffect(() => { api.knownPeople().then(setKnown).catch(() => setKnown([])) }, [])
+  const needle = q.trim().toLowerCase()
   useEffect(() => {
-    const t = setTimeout(() => api.searchPeople(q.trim()).then(setFound).catch(() => setFound(null)), q ? 250 : 0)
+    setFound(null)
+    if (!needle) return
+    const t = setTimeout(() => api.searchPeople(needle).then(setFound).catch(() => setFound([])), 250)
     return () => clearTimeout(t)
-  }, [q])
-  // People you're connected to first, then everyone else in the city.
-  const people = useMemo(() => {
-    const conn = new Set(profile.connections)
-    return (found ?? USERS).filter((u) => u.id !== profile.id)
-      .sort((a, b) => Number(conn.has(b.id)) - Number(conn.has(a.id)))
-      .filter((u) => found || u.name.toLowerCase().includes(q.toLowerCase()))
-      .map((u) => ({ ...u, connected: conn.has(u.id) }))
-  }, [q, found, profile])
+  }, [needle])
+  const mine = (known ?? []).filter((u) => !needle || `${u.name} ${u.handle || ''}`.toLowerCase().includes(needle))
+  const have = new Set([profile.id, ...mine.map((u) => u.id)])
+  const others = needle ? (found ?? []).filter((u) => !have.has(u.id)) : []
+  const row = (u) => (
+    <button key={u.id} className="dm-person" onClick={() => onPick(u.id)}>
+      <Face user={u} size={44} />
+      <span className="dm-person-text">
+        <strong>{u.name}</strong>
+        <span className="dm-muted">{u.handle || u.title}</span>
+      </span>
+    </button>
+  )
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Overlay onClick={onClose}>
       <div className="dm-modal" role="dialog" aria-label="New message" onClick={(e) => e.stopPropagation()}>
         <div className="dm-modal-head">
           <span />
@@ -259,40 +341,125 @@ function NewMessage({ profile, onPick, onClose }) {
         </div>
         <label className="dm-modal-search">
           <span>To:</span>
-          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" />
+          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or @username" />
         </label>
         <div className="dm-modal-list">
-          {people.length === 0 && <p className="dm-muted" style={{ padding: 16 }}>No one found.</p>}
-          {people.map((u) => (
-            <button key={u.id} className="dm-person" onClick={() => onPick(u.id)}>
-              <Face user={u} size={44} />
-              <span className="dm-person-text">
-                <strong>{u.name}</strong>
-                <span className="dm-muted">{u.connected ? 'Connected' : u.title}</span>
-              </span>
-            </button>
-          ))}
+          {known === null || (needle && found === null && mine.length === 0) ? <p className="dm-muted dm-pick-note">Loading…</p>
+            : mine.length + others.length === 0 && <p className="dm-muted dm-pick-note">{needle ? 'No one found.' : 'People you chat with or connect with show up here. To message anyone else, search for their name.'}</p>}
+          {mine.length > 0 && <p className="dm-list-label">Your people</p>}
+          {mine.map(row)}
+          {others.length > 0 && <p className="dm-list-label">Others on VOIDAJ</p>}
+          {others.map(row)}
         </div>
       </div>
-    </div>
+    </Overlay>
   )
 }
 
 const pendingLink = (p) => ({ job: `/jobs?job=${p.id}`, post: `/post/${p.id}`, event: `/event/${p.id}`, community: `/community/${p.id}`, profile: `/profile/${p.id}`, map: '/home' }[p.kind])
 
 // ── Inbox ──────────────────────────────────────────────────────────────
+// Disappearing messages (Nuel, Dec 20): a timer for the whole conversation
+// that both people see and either can change. Setting one is a Neighbour
+// referral unlock when that lock is on (see /invite); Off always works.
+const VANISH_LABEL = { 0: 'Off', 86400: '24 hours', 604800: '7 days', 7776000: '90 days' }
+function VanishPicker({ value, onChange }) {
+  const [open, setOpen] = useState(false)
+  const unlocks = useUnlocks()
+  const locked = unlocks.ready && !unlocks.has('disappearing-messages')
+  return (
+    <span className="dm-vanish">
+      <button type="button" className={`dm-icon-btn${value ? ' on' : ''}`} aria-label="Disappearing messages" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Icon name="clock" size={22} />
+      </button>
+      {open && (
+        <span className="dm-vanish-menu" role="menu">
+          <b>Disappearing messages</b>
+          <em>New messages in this chat vanish for both of you after:</em>
+          {locked && <LockedNoteFor data={unlocks.data} id="disappearing-messages" compact />}
+          {Object.entries(VANISH_LABEL).map(([secs, label]) => (
+            <button key={secs} type="button" disabled={locked && secs !== '0'} role="menuitemradio" aria-checked={Number(secs) === value} className={Number(secs) === value ? 'on' : ''}
+              onClick={() => { setOpen(false); onChange(Number(secs)) }}>
+              {Number(secs) === value && <Icon name="check" size={14} />} {label}
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
+  )
+}
+
+// Which chats the inbox shows. It was a row of seven pills that ran off the
+// side; now one button says where you are and opens to show them all (David,
+// Dec 24). Waiting requests keep a button of their own so they aren't missed.
+const INBOXES = [
+  ['all', 'All chats', 'message-circle'], ['direct', 'Direct', 'user'], ['groups', 'Groups', 'users'], ['jobs', 'Jobs', 'briefcase'],
+  ['events', 'Events', 'calendar'], ['communities', 'Communities', 'community'], ['requests', 'Requests', 'mail'], ['archived', 'Archived', 'inbox'],
+]
+function InboxPicker({ value, unread, requests, onPick }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef(null)
+  const button = useRef(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (e) => { if (!box.current?.contains(e.target)) setOpen(false) }
+    const esc = (e) => { if (e.key === 'Escape') { setOpen(false); button.current?.focus() } }
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc) }
+  }, [open])
+  const pick = (id) => { onPick(id); setOpen(false); button.current?.focus() }
+  const count = { all: unread, requests }
+  const [, label, icon] = INBOXES.find(([id]) => id === value) ?? INBOXES[0]
+  return (
+    <div className="dm-picker" ref={box}>
+      <div className="dm-picker-row">
+        <button ref={button} type="button" className="dm-picker-btn" aria-expanded={open} aria-controls="dm-picker-list" onClick={() => setOpen((o) => !o)}>
+          <Icon name={icon} size={17} /> <b>{label}</b>
+          {count[value] > 0 && <span className="dm-count">{count[value]}</span>}
+          <Icon name="chevron-down" size={16} />
+        </button>
+        {requests > 0 && value !== 'requests' && !open && (
+          <button type="button" className="dm-picker-req" onClick={() => pick('requests')}>{requests} {requests === 1 ? 'request' : 'requests'}</button>
+        )}
+      </div>
+      {open && (
+        <div className="dm-picker-list" id="dm-picker-list" role="group" aria-label="Show">
+          {INBOXES.map(([id, name, ic]) => (
+            <button key={id} type="button" aria-pressed={id === value} className={id === value ? 'on' : ''} onClick={() => pick(id)}>
+              <Icon name={ic} size={17} /> <span>{name}</span>
+              {count[id] > 0 && <span className="dm-count">{count[id]}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// Whether a fresh copy of a chat says anything new: messages, ticks,
+// reactions or edits.
+const mark = (m) => `${m.id}|${m.read}|${m.editedAt || ''}|${m.replyTo?.gone ? 1 : ''}|${(m.reactions || []).map((r) => `${r.emoji}${r.count}${r.mine}`).join()}`
+const sameMessages = (a, b) => a.length === b.length && a.every((m, i) => mark(m) === mark(b[i]))
+
 export default function Chats() {
   const { user, profile, loading } = useApp()
   const [params, setParams] = useSearchParams()
   const [tab, setTab] = useState(params.get('tab') === 'groups' ? 'groups' : 'direct')
   const [conversations, setConversations] = useState([])
   const [chats, setChats] = useState([])
+  const [chatsReady, setChatsReady] = useState(false)
+  const [showPeople, setShowPeople] = useState(false)
+  const [showInfo, setShowInfo] = useState(false)
+  useEffect(() => { setShowInfo(false) }, [params]) // another chat, another page
   const [activeDm, setActiveDm] = useState(params.get('dm') || null)
   // ?chat=<id> opens that group straight away (an event's Event Circle).
   const [activeGroup, setActiveGroup] = useState(params.get('chat') || null)
   const [dmUser, setDmUser] = useState(null)
+  const [dmGone, setDmGone] = useState(false)
   // Whether a block stands between you and the person in the open chat.
   const [block, setBlock] = useState({ blocked: false, blockedYou: false })
+  const [vanish, setVanishState] = useState(0)
   const [messages, setMessages] = useState([])
   const [search, setSearch] = useState('')
   // Typing a name also finds people you haven't messaged yet.
@@ -331,18 +498,24 @@ export default function Chats() {
     }).catch(() => {})
   }, [pending?.kind, pending?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const loadConversations = () => api.listConversations().then(setConversations).catch(() => {})
-  const loadChats = () => api.listChats().then(setChats).catch(() => {})
+  // Lists show in the order they were asked for. A slow one that set off
+  // before a change (mute, archive) must not put the old state back.
+  const asked = useRef(0)
+  const shown = useRef({ dm: 0, group: 0 })
+  const latest = (kind, load, set) => { const turn = ++asked.current; return load().then((d) => { if (turn > shown.current[kind]) { shown.current[kind] = turn; set(d) } }).catch(() => {}) }
+  const loadConversations = () => latest('dm', api.listConversations, setConversations)
+  const loadChats = () => latest('group', api.listChats, (c) => { setChats(c); setChatsReady(true) })
   useEffect(() => { if (user) { loadConversations(); loadChats() } }, [user]) // eslint-disable-line
 
   // Open a DM thread.
   useEffect(() => {
     if (tab !== 'direct' || !activeDm) return
     setMessages([])
+    setDmGone(false)
     setBlock({ blocked: false, blockedYou: false })
-    api.getThread(activeDm).then(({ other, messages, blocked, blockedYou }) => {
-      setDmUser(other); setMessages(messages); setBlock({ blocked: !!blocked, blockedYou: !!blockedYou }); loadConversations()
-    }).catch(() => api.getUser(activeDm).then(setDmUser).catch(() => {}))
+    api.getThread(activeDm).then(({ other, messages, blocked, blockedYou, vanish: v }) => {
+      setDmUser(other); setMessages(messages); setBlock({ blocked: !!blocked, blockedYou: !!blockedYou }); setVanishState(Number(v) || 0); loadConversations()
+    }).catch(() => api.getUser(activeDm).then(setDmUser).catch((e) => { if (e.status === 404) { setDmUser(null); setDmGone(true) } }))
   }, [activeDm, tab]) // eslint-disable-line
 
   // While a chat is open, look for new messages and for the other person
@@ -353,14 +526,30 @@ export default function Chats() {
       if (document.hidden) return
       api.getThread(activeDm).then(({ messages: fresh }) => {
         setMessages((cur) => {
-          const same = cur.length === fresh.length && cur.every((m, i) => m.id === fresh[i].id && m.read === fresh[i].read)
-          return same ? cur : fresh
+          return sameMessages(cur, fresh) ? cur : fresh
         })
       }).catch(() => {})
     }
     const t = setInterval(tick, 5000)
     return () => clearInterval(t)
   }, [activeDm, tab])
+
+  // A reply or an edit in progress belongs to the chat it was started in.
+  const [draft, setDraft] = useState(null) // {reply} or {editing}
+  const chatKind = tab === 'groups' ? 'group' : 'dm'
+  const chatId = tab === 'groups' ? activeGroup : activeDm
+  useEffect(() => { setDraft(null) }, [chatKind, chatId])
+  const swap = (msg) => setMessages((ms) => ms.map((m) => (m.id === msg.id ? { ...m, ...msg } : m)))
+  const react = async (m, emoji) => { try { swap(await api.reactToMessage(chatKind, m.id, emoji)) } catch (e) { alert(e.message) } }
+  const saveEdit = async (body) => { swap(await api.editMessage(chatKind, draft.editing.id, body)); setDraft(null); if (tab === 'groups') loadChats(); else loadConversations() }
+  const startReply = (m) => setDraft({ reply: { id: m.id, who: (m.fromId ?? m.author?.id) === user.id ? 'yourself' : (m.author ?? dmUser)?.name?.split(' ')[0] || 'them', text: m.body || 'Photo or voice note' } })
+  const setPrefs = async (kind, id, prefs) => {
+    const next = await api.setChatPrefs(kind, id, prefs)
+    shown.current[kind] = ++asked.current
+    if (kind === 'dm') setConversations((cs) => cs.map((c) => (c.other.id === id ? { ...c, ...next } : c)))
+    else setChats((cs) => cs.map((c) => (c.id === id ? { ...c, ...next } : c)))
+    if (kind === 'dm') loadConversations(); else loadChats()
+  }
 
   // Name what the chat is about, for the banner above the composer.
   useEffect(() => {
@@ -377,7 +566,14 @@ export default function Chats() {
   useEffect(() => {
     if (tab !== 'groups' || !activeGroup) return
     setMessages([])
-    api.listChatMessages(activeGroup).then(setMessages).catch(() => setMessages([]))
+    let live = true
+    api.listChatMessages(activeGroup).then((ms) => { if (live) setMessages(ms) }).catch(() => {})
+    // Groups stay up to date while they're open too.
+    const t = setInterval(() => {
+      if (document.hidden) return
+      api.listChatMessages(activeGroup).then((fresh) => { if (live) setMessages((cur) => (sameMessages(cur, fresh) ? cur : fresh)) }).catch(() => {})
+    }, 5000)
+    return () => { live = false; clearInterval(t) }
   }, [activeGroup, tab])
 
   if (loading) return <div className="page"><p className="meta-dim" style={{ marginTop: 40 }}>Loading…</p></div>
@@ -389,22 +585,17 @@ export default function Chats() {
     setParams(t === 'groups' ? { tab: 'groups' } : {}, { replace: true })
   }
   const openDm = (id) => { if (id !== activeDm && pending?.kind !== 'person') setPending(null); setTab('direct'); setActiveDm(id); setComposing(false); setParams({ dm: id }, { replace: true }) }
-  const openGroup = async (chat) => {
-    if (!chat.joined) {
-      const updated = await api.joinChat(chat.id)
-      setChats((cs) => cs.map((c) => (c.id === chat.id ? updated : c)))
-    }
-    setActiveGroup(chat.id)
-  }
-  const closeThread = () => { setPending(null); setActiveDm(null); setActiveGroup(null); setDmUser(null); setParams(tab === 'groups' ? { tab: 'groups' } : {}, { replace: true }) }
+  const openGroup = (chat) => { setShowPeople(false); if (tab !== 'groups') setTab('groups'); setActiveGroup(chat.id) }
+  const closeThread = () => { setShowPeople(false); setPending(null); setActiveDm(null); setActiveGroup(null); setDmUser(null); setParams(tab === 'groups' ? { tab: 'groups' } : {}, { replace: true }) }
 
-  const sendDm = async (body, media, opts) => {
-    const msg = await api.sendMessage(activeDm, body, media, pending, opts)
-    setPending(null)
+  const sendDm = async (body, media) => {
+    const msg = await api.sendMessage(activeDm, body, media, pending, draft?.reply?.id)
+    setPending(null); setDraft(null)
     setMessages((m) => [...m, msg]); loadConversations()
   }
   const sendGroup = async (body, media) => {
-    const msg = await api.sendChatMessage(activeGroup, body, media)
+    const msg = await api.sendChatMessage(activeGroup, body, media, draft?.reply?.id)
+    setDraft(null)
     setMessages((m) => [...m, msg]); loadChats()
   }
   const createGroup = async (e) => {
@@ -412,21 +603,43 @@ export default function Chats() {
     if (!groupName.trim()) return
     const chat = await api.createChat({ name: groupName.trim(), description: '' })
     setChats((cs) => [chat, ...cs]); setGroupName(''); setNewGroup(false); setActiveGroup(chat.id)
+    // Nobody can find a new group, so the next step is adding people.
+    setShowPeople(true)
   }
 
   const needle = search.trim().toLowerCase()
   const dmRows = conversations
     .filter((c) => !needle || `${c.other.name} ${c.context?.title || ''}`.toLowerCase().includes(needle))
-    .filter((c) => ({ all: true, direct: !c.context || c.context.kind === 'profile', jobs: c.context?.kind === 'job', events: c.context?.kind === 'event', communities: c.context?.kind === 'community', requests: c.request }[filter] ?? true))
-  const requests = conversations.filter((c) => c.request).length
+    .filter((c) => (needle ? true : filter === 'archived' ? c.archived : !c.archived))
+    .filter((c) => ({ all: true, archived: true, direct: !c.context || c.context.kind === 'profile', jobs: c.context?.kind === 'job', events: c.context?.kind === 'event', communities: c.context?.kind === 'community', requests: c.request }[filter] ?? true))
+  const requests = conversations.filter((c) => c.request && !c.archived).length
   // The conversation's subject: the newest message that carried one.
   const threadContext = [...messages].reverse().find((m) => m.context)?.context ?? conversations.find((c) => c.other.id === activeDm)?.context ?? null
   const groupRows = [...chats]
     .sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0))
     .filter((c) => !needle || c.name.toLowerCase().includes(needle))
+    .filter((c) => (needle ? true : tab === 'direct' ? c.archived : !c.archived))
+  const conversation = conversations.find((c) => c.other.id === activeDm)
   const group = chats.find((c) => c.id === activeGroup)
   const threadOpen = tab === 'direct' ? !!activeDm : !!activeGroup
-  const unreadTotal = conversations.reduce((n, c) => n + (c.unread || 0), 0)
+  const unreadTotal = conversations.reduce((n, c) => n + (c.muted ? 0 : c.unread || 0), 0)
+  const roomClosed = !!group?.communityId && !!findCommunity(group.communityId)?.chatOff
+  const roomSeen = !!group?.communityId && !!findCommunity(group.communityId)?.chatPreview
+  const threadProps = { onReact: react, onReply: startReply, onEdit: (m) => setDraft({ editing: { id: m.id, body: m.body } }) }
+  const composerProps = { reply: draft?.reply, editing: draft?.editing, onDropDraft: () => setDraft(null), onSaveEdit: saveEdit }
+
+  const groupItem = (c) => (
+    <button key={c.id} className={`dm-item ${activeGroup === c.id ? 'active' : ''}`} onClick={() => openGroup(c)}>
+      <Face user={c} size={56} group />
+      <span className="dm-item-text">
+        <span className="dm-item-name">{c.name}{c.muted && <span className="dm-request dm-quiet">Muted</span>}</span>
+        <span className="dm-item-preview">
+          <span className="dm-item-last">{c.lastMessage || `${c.memberCount} member${c.memberCount === 1 ? '' : 's'}`}</span>
+          {c.lastMessage && <><span className="dm-item-dot">·</span><span>{shortAgo(c.lastAt)}</span></>}
+        </span>
+      </span>
+    </button>
+  )
 
   return (
     <div className="dm-page">
@@ -440,7 +653,7 @@ export default function Chats() {
               <Icon name="edit" size={22} />
             </button>
           </header>
-          <div className="dm-tip"><PageTip id="chats" title="Your messages">Chats are private between you and the other person. The Groups tab has group chats, including event circles.</PageTip></div>
+          <div className="dm-tip"><PageTip id="chats" title="Your messages">Chats are private between you and the other person. Tap “All chats” to see just groups, jobs, events or requests.</PageTip></div>
 
           <label className="dm-search">
             <Icon name="search" size={16} />
@@ -450,32 +663,20 @@ export default function Chats() {
           {/* Nuel, Nov 28: "status update should be somewhere here also". */}
           <div className="dm-stories"><StoriesRow /></div>
 
-          <div className="dm-chips" role="tablist" aria-label="Show">
-            {[
-              ['all', 'All', unreadTotal], ['direct', 'Direct'], ['groups', 'Groups'], ['jobs', 'Jobs'],
-              ['events', 'Events'], ['communities', 'Communities'], ['requests', 'Requests', requests],
-            ].map(([id, label, n]) => {
-              const on = id === 'groups' ? tab === 'groups' : tab === 'direct' && filter === id
-              return (
-                <button key={id} role="tab" aria-selected={on} className={on ? 'on' : ''}
-                  onClick={() => { if (id === 'groups') switchTab('groups'); else { if (tab !== 'direct') switchTab('direct'); setFilter(id) } }}>
-                  {label}{n > 0 && <span className="dm-count">{n}</span>}
-                </button>
-              )
-            })}
-          </div>
+          <InboxPicker value={tab === 'groups' ? 'groups' : filter} unread={unreadTotal} requests={requests}
+            onPick={(id) => { if (id === 'groups') switchTab('groups'); else { if (tab !== 'direct') switchTab('direct'); setFilter(id) } }} />
 
           <div className="dm-list">
             {tab === 'direct' && (
               <>
-                {dmRows.length === 0 && !(needle && peopleHits.length) && (
-                  <p className="dm-muted dm-list-empty">{needle ? 'No matches.' : filter === 'requests' ? 'No message requests.' : filter !== 'all' ? 'Nothing here yet.' : 'No messages yet.'}</p>
+                {dmRows.length === 0 && !(needle && peopleHits.length) && !(filter === 'archived' && !needle && groupRows.length > 0) && (
+                  <p className="dm-muted dm-list-empty">{needle ? 'No matches.' : filter === 'requests' ? 'No message requests.' : filter === 'archived' ? 'No archived chats. Archive one from its ⓘ page to tidy it away; it comes back when there’s a new message.' : filter !== 'all' ? 'Nothing here yet.' : 'No messages yet.'}</p>
                 )}
                 {dmRows.map((c) => (
                   <button key={c.other.id} className={`dm-item ${activeDm === c.other.id ? 'active' : ''} ${c.unread ? 'unread' : ''}`} onClick={() => openDm(c.other.id)}>
                     <Face user={c.other} size={56} />
                     <span className="dm-item-text">
-                      <span className="dm-item-name">{c.other.name}{c.blocked ? <span className="dm-request">Blocked</span> : c.request && <span className="dm-request">Request</span>}</span>
+                      <span className="dm-item-name">{c.other.name}{c.blocked ? <span className="dm-request">Blocked</span> : c.request && <span className="dm-request">Request</span>}{c.muted && <span className="dm-request dm-quiet">Muted</span>}</span>
                       <OriginChip context={c.context} />
                       <span className="dm-item-preview">
                         <span className="dm-item-last">{c.lastMessage}</span>
@@ -486,6 +687,7 @@ export default function Chats() {
                     {c.unread > 0 && <span className="dm-unread" aria-label={`${c.unread} unread`} />}
                   </button>
                 ))}
+                {filter === 'archived' && !needle && groupRows.map(groupItem)}
                 {needle && (() => {
                   const have = new Set(dmRows.map((c) => c.other.id))
                   const more = peopleHits.filter((u) => u.id !== profile.id && !have.has(u.id))
@@ -517,18 +719,7 @@ export default function Chats() {
                   </form>
                 )}
                 {groupRows.length === 0 && !newGroup && <p className="dm-muted dm-list-empty">{needle ? 'No matches.' : 'No groups yet.'}</p>}
-                {groupRows.map((c) => (
-                  <button key={c.id} className={`dm-item ${activeGroup === c.id ? 'active' : ''}`} onClick={() => openGroup(c)}>
-                    <Face user={c} size={56} group />
-                    <span className="dm-item-text">
-                      <span className="dm-item-name">{c.name}</span>
-                      <span className="dm-item-preview">
-                        <span className="dm-item-last">{c.joined ? (c.lastMessage || `${c.memberCount} member${c.memberCount === 1 ? '' : 's'}`) : 'Tap to join'}</span>
-                        {c.lastMessage && <><span className="dm-item-dot">·</span><span>{shortAgo(c.lastAt)}</span></>}
-                      </span>
-                    </span>
-                  </button>
-                ))}
+                {groupRows.map(groupItem)}
               </>
             )}
           </div>
@@ -547,12 +738,14 @@ export default function Chats() {
                     <span className="dm-muted">{dmUser.title || 'Voidaj member'}</span>
                   </span>
                 </Link>
-                <Link to={`/profile/${dmUser.id}`} className="dm-icon-btn" aria-label="Profile details"><Icon name="info" size={24} /></Link>
+                <VanishPicker value={vanish} onChange={async (secs) => { try { setVanishState(await api.setVanish(dmUser.id, secs)) } catch (e) { alert(e.message) } }} />
+                <button type="button" className="dm-icon-btn" onClick={() => setShowInfo(true)} aria-label="Chat info"><Icon name="info" size={24} /></button>
               </header>
+              {vanish > 0 && <div className="dm-vanish-bar"><Icon name="clock" size={14} /> Disappearing messages are on. New messages vanish after {VANISH_LABEL[vanish]}.</div>}
               {(threadContext || pending) && BANNER.includes((threadContext && !pending ? threadContext : pending)?.kind) && <div className="dm-origin-bar"><OriginCard context={threadContext && !pending ? threadContext : { ...pending, link: pendingLink(pending) }} /></div>}
               {(threadContext || pending)?.kind === 'job' && <MoneyNote />}
               <Thread
-                messages={messages} meId={user.id} other={dmUser}
+                key={dmUser.id} messages={messages} meId={user.id} other={dmUser} canReply={!block.blocked && !block.blockedYou} {...threadProps}
                 intro={(
                   <div className="dm-intro">
                     <Face user={dmUser} size={96} />
@@ -570,7 +763,7 @@ export default function Chats() {
               ) : block.blockedYou ? (
                 <div className="dm-blocked"><span>You can’t reply to this conversation.</span></div>
               ) : (
-                <Composer onSend={sendDm} pending={pending} onDropPending={() => setPending(null)} vanish />
+                <Composer key={`box-${activeDm}`} onSend={sendDm} pending={pending} onDropPending={() => setPending(null)} {...composerProps} />
               )}
             </>
           )}
@@ -579,17 +772,19 @@ export default function Chats() {
             <>
               <header className="dm-pane-head">
                 <button className="dm-icon-btn dm-back" onClick={closeThread} aria-label="Back"><Icon name="back" size={22} /></button>
-                <div className="dm-pane-who">
+                <button type="button" className="dm-pane-who gp-open" onClick={() => setShowPeople(true)}>
                   <Face user={group} size={44} group />
                   <span>
                     <strong>{group.name}</strong>
                     <span className="dm-muted">{group.memberCount} member{group.memberCount === 1 ? '' : 's'}</span>
                   </span>
-                </div>
-                <span />
+                </button>
+                <button type="button" className="dm-icon-btn" onClick={() => setShowPeople(true)} aria-label="People in this group"><Icon name="users" size={22} /></button>
+                <button type="button" className="dm-icon-btn" onClick={() => setShowInfo(true)} aria-label="Chat info"><Icon name="info" size={24} /></button>
               </header>
+              {roomSeen && <div className="dm-vanish-bar"><Icon name="eye" size={14} /> This is an open community. People who haven’t joined can see the latest messages.</div>}
               <Thread
-                messages={messages} meId={user.id} isGroup
+                key={group.id} messages={messages} meId={user.id} isGroup canReply={!roomClosed} {...threadProps}
                 intro={(
                   <div className="dm-intro">
                     <Face user={group} size={96} group />
@@ -598,8 +793,28 @@ export default function Chats() {
                   </div>
                 )}
               />
-              <Composer onSend={sendGroup} />
+              {roomClosed
+                ? <div className="dm-blocked"><span>Chat is switched off in this community.</span></div>
+                : <Composer key={`box-${activeGroup}`} onSend={sendGroup} {...composerProps} />}
             </>
+          )}
+
+          {tab === 'direct' && activeDm && !dmUser && dmGone && (
+            <div className="dm-empty">
+              <span className="dm-empty-ring"><Icon name="user" size={44} /></span>
+              <strong>We couldn’t find that person</strong>
+              <span className="dm-muted">The link may be old, or they may have left VOIDAJ.</span>
+              <button className="dm-primary" onClick={closeThread}>Back to your chats</button>
+            </div>
+          )}
+
+          {tab === 'groups' && activeGroup && !group && chatsReady && (
+            <div className="dm-empty">
+              <span className="dm-empty-ring"><Icon name="lock" size={44} /></span>
+              <strong>You’re not in this group</strong>
+              <span className="dm-muted">Group chats are only for the people in them. Ask someone in it to add you.</span>
+              <button className="dm-primary" onClick={closeThread}>Back to your groups</button>
+            </div>
           )}
 
           {!threadOpen && (
@@ -615,6 +830,17 @@ export default function Chats() {
         </section>
       </div>
 
+      {showInfo && tab === 'direct' && dmUser && (
+        <ChatInfo prefs={conversation} onPrefs={(p) => setPrefs('dm', dmUser.id, p)} other={dmUser} meId={user.id} vanishLabel={VANISH_LABEL[vanish]} blocked={block.blocked} onClose={() => setShowInfo(false)}
+          onBlock={() => api.toggleBlock(dmUser.id).then(() => { setBlock((b) => ({ ...b, blocked: !b.blocked })); loadConversations() })} />
+      )}
+      {showInfo && tab === 'groups' && group && (
+        <ChatInfo prefs={group} onPrefs={(p) => setPrefs('group', group.id, p)} group={group} meId={user.id} onClose={() => setShowInfo(false)} onPeople={() => { setShowInfo(false); setShowPeople(true) }} />
+      )}
+      {showPeople && group && (
+        <GroupPeople group={group} meId={user.id} onChange={loadChats} onClose={() => setShowPeople(false)}
+          onLeft={() => { closeThread(); setMessages([]); loadChats() }} />
+      )}
       {composing && <NewMessage profile={profile} onPick={openDm} onClose={() => setComposing(false)} />}
     </div>
   )

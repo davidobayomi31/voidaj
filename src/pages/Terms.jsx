@@ -16,11 +16,13 @@ import { VERIFICATION_IS_REAL } from '../verification.js'
 import { LegalPage, Section } from '../components/LegalPage.jsx'
 
 export const TERMS_EFFECTIVE = '28 November 2026'
+// The last time any wording changed (Dec 23: section 7, the face video).
+const TERMS_UPDATED = '23 December 2026'
 const Mail = () => <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
 
 export default function Terms() {
   return (
-    <LegalPage title="Terms and Conditions of Use" updated={TERMS_EFFECTIVE}>
+    <LegalPage title="Terms and Conditions of Use" updated={TERMS_UPDATED}>
       <p className="legal-meta">
         <strong>Effective date:</strong> {TERMS_EFFECTIVE}<br />
         <strong>Platform:</strong> VOIDAJ<br />
@@ -88,7 +90,7 @@ export default function Terms() {
         <p>Verification indicates only the checks expressly described by VOIDAJ. It does not guarantee that a person is trustworthy, qualified, safe, financially reliable or certain to fulfil an agreement.</p>
         <p>Users must not falsify verification documents, misuse verification badges or claim checks they have not completed.</p>
         {VERIFICATION_IS_REAL && (
-          <p><strong>What the green “ID checked” badge means:</strong> someone on the VOIDAJ team has looked at a photo of that person's official ID and a selfie, and they matched. It confirms a real person with that name is behind the account. It is not a background check, and you should never send money or bank details to someone just because they are ID checked. Sending a fake or someone else's ID gets your account closed.</p>
+          <p><strong>What the green “ID checked” badge means:</strong> someone on the VOIDAJ team watched a short video of that person's face and was satisfied that a real person, matching their profile photo if they have one, is behind the account. Members checked before December 2026 sent an official ID and a selfie instead. We don't check the video against an ID document, so the badge does not confirm a legal name. It is not a background check, and you should never send money or bank details to someone just because they are ID checked. Sending a fake video, or a video of someone else, gets your account closed.</p>
         )}
         <p><strong>What the blue “Verified” check means:</strong> the VOIDAJ team agreed, on request, that an account, business, community or event is the authentic one it claims to be and is notable enough to be confused with others. No ID is required for it, so it is not a scam check. “Verified Pro” means the team looked at proof of that trade, and a licence where the trade needs one.</p>
         <p>Badges you earn or create on VOIDAJ are not verification and never claim that any check took place.</p>

@@ -1,6 +1,53 @@
 {
   "ad": "lp-2-ada-shop",
-  "dur": 24.5,
+  "dur": 27.49,
+  "pageDur": 24.5,
+  "warp": [
+    [
+      0,
+      0
+    ],
+    [
+      0.4,
+      0.4
+    ],
+    [
+      2.56,
+      2.3
+    ],
+    [
+      6,
+      5.5
+    ],
+    [
+      9.44,
+      8.7
+    ],
+    [
+      12.44,
+      11.7
+    ],
+    [
+      14.64,
+      13.9
+    ],
+    [
+      17.92,
+      16.95
+    ],
+    [
+      21.36,
+      19.3
+    ],
+    [
+      24.64,
+      21.7
+    ],
+    [
+      27.490000000000002,
+      24.5
+    ]
+  ],
   "clips": [
     {
       "t": 0.4,
@@ -8,78 +55,78 @@
       "kind": "voice",
       "who": "ada",
       "text": "I run a cake shop in Yaba.",
-      "len": 1.69,
+      "len": 1.98,
       "vol": 1
     },
     {
-      "t": 2.3,
+      "t": 2.56,
       "file": "1-ada.mp3",
       "kind": "voice",
       "who": "ada",
-      "text": "Before I left, I posted one delivery job.",
-      "len": 2.77,
+      "text": "[warmly] Before I left, I posted one delivery job.",
+      "len": 3.26,
       "vol": 1
     },
     {
-      "t": 5.5,
+      "t": 6,
       "file": "2-ada.mp3",
       "kind": "voice",
       "who": "ada",
-      "text": "By the bus stop, my phone already had three riders.",
-      "len": 3.13,
+      "text": "[impressed] At the bus stop, three riders already.",
+      "len": 3.26,
       "vol": 1
     },
     {
-      "t": 8.7,
+      "t": 9.44,
       "file": "3-ada.mp3",
       "kind": "voice",
       "who": "ada",
-      "text": "I picked Musa. Verified, four point nine stars.",
-      "len": 2.95,
+      "text": "I picked Musa. Verified.",
+      "len": 2.45,
       "vol": 1
     },
     {
-      "t": 11.7,
+      "t": 12.44,
       "file": "4-chidi.mp3",
       "kind": "voice",
       "who": "chidi",
       "text": "Picked up. On my way!",
-      "len": 2.06,
+      "len": 1.9,
       "vol": 1
     },
     {
-      "t": 13.9,
+      "t": 14.64,
       "file": "5-ada.mp3",
       "kind": "voice",
       "who": "ada",
       "text": "And at home, my laptop showed the same job.",
-      "len": 3,
+      "len": 3.1,
       "vol": 1
     },
     {
-      "t": 16.95,
+      "t": 17.92,
       "file": "6-ada.mp3",
       "kind": "voice",
       "who": "ada",
-      "text": "Delivered. I paid when it was done.",
-      "len": 2.11,
+      "text": "[satisfied] Delivered. Paid when it's done.",
+      "len": 3.26,
       "vol": 1
     },
     {
-      "t": 19.3,
+      "t": 21.36,
       "file": "7-narrator.mp3",
       "kind": "voice",
       "who": "narrator",
       "text": "Start on one screen. Finish on any.",
-      "len": 2.4,
+      "len": 3.1,
       "vol": 1
     },
     {
-      "t": 21.7,
+      "t": 24.64,
       "file": "8-hype.mp3",
       "kind": "voice",
       "who": "hype",
-      "text": "Comment Voidaj for early access.",
+      "text": "[excited] Comment Voidaj for early access.",
       "len": 2.45,
       "vol": 1
     },
@@ -92,7 +139,7 @@
       "vol": 0.35
     },
     {
-      "t": 4.5,
+      "t": 4.925,
       "file": "sfx-pop.mp3",
       "kind": "sfx",
       "name": "pop",
@@ -100,7 +147,7 @@
       "vol": 0.5
     },
     {
-      "t": 5.6,
+      "t": 6.107,
       "file": "sfx-ping.mp3",
       "kind": "sfx",
       "name": "ping",
@@ -108,7 +155,7 @@
       "vol": 0.5
     },
     {
-      "t": 9.6,
+      "t": 10.34,
       "file": "sfx-pop.mp3",
       "kind": "sfx",
       "name": "pop",
@@ -116,7 +163,7 @@
       "vol": 0.5
     },
     {
-      "t": 11.7,
+      "t": 12.44,
       "file": "sfx-pop.mp3",
       "kind": "sfx",
       "name": "pop",
@@ -124,7 +171,7 @@
       "vol": 0.35
     },
     {
-      "t": 12.6,
+      "t": 13.34,
       "file": "sfx-pop.mp3",
       "kind": "sfx",
       "name": "pop",
@@ -132,7 +179,7 @@
       "vol": 0.35
     },
     {
-      "t": 13.6,
+      "t": 14.34,
       "file": "sfx-ping.mp3",
       "kind": "sfx",
       "name": "ping",
@@ -140,7 +187,7 @@
       "vol": 0.4
     },
     {
-      "t": 17.7,
+      "t": 19.018,
       "file": "sfx-chime.mp3",
       "kind": "sfx",
       "name": "chime",
@@ -148,7 +195,7 @@
       "vol": 0.5
     },
     {
-      "t": 19.1,
+      "t": 21.067,
       "file": "sfx-whoosh.mp3",
       "kind": "sfx",
       "name": "whoosh",
@@ -156,12 +203,20 @@
       "vol": 0.4
     },
     {
-      "t": 22.9,
+      "t": 25.861,
       "file": "sfx-pop.mp3",
       "kind": "sfx",
       "name": "pop",
       "len": 1.17,
       "vol": 0.5
+    },
+    {
+      "t": 0,
+      "file": "music-warm.mp3",
+      "kind": "music",
+      "style": "warm",
+      "len": 29.04,
+      "vol": 0.3
     }
   ]
 }

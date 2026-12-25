@@ -6,6 +6,7 @@
 //   authentic, notable account or business. No ID is needed for it, and it
 //   says nothing about being checked for scams.
 import { Icon } from './Icons.jsx'
+import { decorOf } from '../decor.js'
 import { showVerifiedTick, hasBlueCheck, verifiedLongLabel, BLUE_CHECK_NOTE } from '../verification.js'
 
 export function BlueCheck({ size = 15, className = '' }) {
@@ -22,11 +23,23 @@ export function IdCheck({ size = 14, className = '' }) {
   return <span className={`id-check ${className}`} title={verifiedLongLabel()}><Icon name="badge-check" size={size} /></span>
 }
 
-// What goes right after a member's name: the blue check, then the shield.
+// What goes right after a member's name: the blue check, the shield, then
+// the paid plan they're on. That one is a worded pill, never a round mark,
+// so it can't be taken for a verification (Nuel, Dec 24).
+export function PlanBadge({ user }) {
+  if (!user?.plus) return null
+  const name = user.plusName || 'Plus'
+  return <span className={`plus-badge plus-${user.plus}`} title={`On the ${name} plan. It isn’t a verification.`}><Icon name={user.plus === 'business' ? 'briefcase' : 'star'} size={9} />{name}</span>
+}
+// A picture they picked for fun (src/decor.js).
+export function DecorBadge({ user }) {
+  const d = decorOf(user?.decor)
+  return d ? <span className="decor-mark" role="img" aria-label={`Decorative badge: ${d.label}`} title="A decorative badge. It isn’t a verification.">{d.mark}</span> : null
+}
 export function NameBadges({ user, size = 14 }) {
   if (!user) return null
   const blue = hasBlueCheck(user)
   const id = showVerifiedTick() && user.idVerified
-  if (!blue && !id) return null
-  return <span className="name-badges">{blue && <BlueCheck size={size + 1} />}{id && <IdCheck size={size} />}</span>
+  if (!blue && !id && !user.plus && !user.decor) return null
+  return <span className="name-badges">{blue && <BlueCheck size={size + 1} />}{id && <IdCheck size={size} />}<DecorBadge user={user} /><PlanBadge user={user} /></span>
 }

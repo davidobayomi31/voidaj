@@ -1,3 +1,4 @@
+import { NameBadges } from './Badges.jsx'
 // Small shared building blocks: avatars, trace chips, tag pills, cards.
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -26,6 +27,11 @@ export function Avatar({ user, size = 40, level = false }) {
   const color = user.color || '#888'
   const initials = user.name.split(' ').map((w) => w[0]).slice(0, 2).join('')
   const lv = Number.isFinite(user.citizenLevel) ? user.citizenLevel + 1 : null
+  // What they chose to show on their photo (Badges → On your photo). Too
+  // small to read on tiny photos, so it starts at 34px.
+  const chosen = user.photoBadge?.kind
+  const badge = chosen === 'badge' && size >= 34 ? user.photoBadge : null
+  const showLevel = lv && (chosen === 'level' ? size >= 34 : level && !chosen)
   return (
     <div
       className={`avatar ${user.ring === 'gold' ? 'ring-gold' : ''}`}
@@ -38,8 +44,11 @@ export function Avatar({ user, size = 40, level = false }) {
     >
       {user.photo ? <img className="avatar-photo" src={user.photo} alt="" loading="lazy" /> : initials}
       {user.active && <span className="active-dot" style={{ '--dot': `${Math.max(8, Math.round(size * 0.24))}px` }} aria-hidden="true" />}
-      {level && lv && (
-        <span className="avatar-level" style={{ '--lv': `${Math.max(20, Math.round(size * 0.3))}px` }} title={`Level ${lv}`}>
+      {badge && (
+        <span className="avatar-badge" title={badge.name}><BadgeArt badge={badge} size={Math.max(18, Math.round(size * 0.38))} /></span>
+      )}
+      {showLevel && (
+        <span className="avatar-level" style={{ '--lv': `${Math.max(18, Math.round(size * 0.3))}px` }} title={`Level ${lv}`}>
           <b>{lv}</b>
         </span>
       )}
@@ -109,7 +118,7 @@ export function CommunityCard({ community, shared = [], source, because, compact
               <Icon name={community.scope === 'global' ? 'globe' : 'map-pin'} size={11} />
               {community.scope === 'global' ? 'Global' : community.city}
             </span>
-            <span className="meta-dim">{community.memberCount.toLocaleString()} members</span>
+            <span className="meta-dim">{community.memberCount.toLocaleString()} {community.memberCount === 1 ? 'member' : 'members'}</span>
             {meta && <RatingSummary rating={meta.rating} />}
             {meta?.live && <LiveBadge />}
           </div>
@@ -180,7 +189,9 @@ export function PersonCard({ user: person, shared = [], source, because }) {
         <Avatar user={person} size={44} />
         <div>
           <Link to={`/profile/${person.id}`} className="card-title stretched">{person.name}</Link>
-          <div className="meta-dim">{person.title} · {person.area ?? person.city}</div>
+          {/* Nuel, Dec 20: a verified member's check wasn't showing here. */}
+          <NameBadges user={person} />
+          <div className="meta-dim">{[person.title, person.area ?? person.city].filter(Boolean).join(' · ')}</div>
         </div>
       </div>
       <TagPills tags={person.interests} max={3} />
@@ -224,7 +235,7 @@ export function EventCard({ event, shared = [], source, because }) {
         <span className="meta-dim"><Icon name="users" size={13} /> {event.attending} attending</span>
         <span className="card-actions-end">
           <FavoriteButton item={{ kind: 'event', id: event.id, title: event.title, subtitle: `${event.date} · ${event.time}${community ? ` · ${community.name}` : ''}`, href: community ? `/community/${community.id}?tab=events` : '/home' }} />
-          <button className="btn primary small">RSVP</button>
+          <Link to={`/event/${event.id}`} className="btn primary small">{event.paid ? 'Tickets' : 'View'}</Link>
         </span>
       </div>
     </div>

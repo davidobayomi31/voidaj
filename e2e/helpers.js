@@ -50,9 +50,8 @@ export async function signUpInPage(page, { name = `Ada Test${unique()}`, email =
 }
 
 // An account that has finished onboarding, signed in on this page.
-export async function quickAccount(page, { city = 'Lagos' } = {}) {
+export async function quickAccount(page, { city = 'Lagos', name = `Bola Test${unique()}` } = {}) {
   const email = `e2e-${unique()}@example.com`
-  const name = `Bola Test${unique()}`
   const req = page.request
   const first = await req.post('/api/auth/register', { data: { name, email, password: PASSWORD, over16: true, country: 'NG' } })
   expect(first.ok(), await first.text()).toBeTruthy()

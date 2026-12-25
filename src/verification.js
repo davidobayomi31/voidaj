@@ -8,7 +8,7 @@ export const VERIFICATION_IS_REAL = true
 // Dec 18: the ID check is called "ID checked" so it can't be mixed up with
 // the blue "Verified" check people request (see components/Badges.jsx).
 export const verifiedLabel = () => (VERIFICATION_IS_REAL ? 'ID checked' : 'Demo badge')
-export const verifiedLongLabel = () => (VERIFICATION_IS_REAL ? 'ID checked: a real person (photo ID and selfie checked by VOIDAJ)' : 'Demo badge — not a real ID check')
+export const verifiedLongLabel = () => (VERIFICATION_IS_REAL ? 'ID checked: a real person (liveness video checked by VOIDAJ)' : 'Demo badge — not a real ID check')
 
 // The blue check: an approved "account" or "business" verification request.
 export const hasBlueCheck = (u) => (u?.verifiedKinds || []).some((k) => k === 'account' || k === 'business')

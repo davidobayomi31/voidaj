@@ -20,6 +20,13 @@ const THEMES = ['system', 'light', 'dark']
 // the old 'voidaj-theme' was written for everyone, so it's ignored now.
 export const DEFAULT_THEME = 'light'
 const keepChoice = (t) => { try { localStorage.setItem('voidaj-theme-choice', t) } catch { /* private mode */ } }
+// The colour theme (buttons, selected tabs, links), on top of light or dark.
+// Black and white is the usual look; the colours are in dec24.css.
+export const ACCENTS = ['mono', 'blue', 'violet', 'green', 'orange', 'rose']
+const keepAccent = (a) => { try { localStorage.setItem('voidaj-accent', a) } catch { /* private mode */ } }
+function readAccent() {
+  try { const a = localStorage.getItem('voidaj-accent'); return ACCENTS.includes(a) ? a : 'mono' } catch { return 'mono' }
+}
 function readTheme() {
   try { const t = localStorage.getItem('voidaj-theme-choice'); return THEMES.includes(t) ? t : DEFAULT_THEME } catch { return DEFAULT_THEME }
 }
@@ -29,6 +36,7 @@ export function AppProvider({ children }) {
   const [loading, setLoading] = useState(true)
   const [assistantOpen, setAssistantOpen] = useState(false)
   const [theme, setThemeState] = useState(readTheme)
+  const [accent, setAccentState] = useState(readAccent)
   // The city being looked at: the member's own, until they tap another
   // one on the My City map. The ads rail and My City's lists follow it.
   const [placeOverride, setPlace] = useState(null)
@@ -128,6 +136,18 @@ export function AppProvider({ children }) {
     if (user) { const u = await api.patchMe({ settings: { theme: t } }); setUser(u) }
   }
 
+  const savedAccent = user?.settings?.accent
+  useEffect(() => { if (ACCENTS.includes(savedAccent)) { setAccentState(savedAccent); keepAccent(savedAccent) } }, [savedAccent])
+  useEffect(() => {
+    const root = document.documentElement
+    if (accent === 'mono') delete root.dataset.accent
+    else root.dataset.accent = accent
+  }, [accent])
+  const setAccent = async (a) => {
+    setAccentState(a); keepAccent(a)
+    if (user) { const u = await api.patchMe({ settings: { accent: a } }); setUser(u) }
+  }
+
   const register = async (data) => { const u = await api.register(data); if (u?.needsCode) return u; setUser(u); return u }
   const login = async (data) => { const u = await api.login(data); setUser(u); return u }
   // Signing out used to fail silently when offline: the menu closed and the
@@ -162,7 +182,7 @@ export function AppProvider({ children }) {
     profile: user ?? GUEST,
     loading,
     assistantOpen, setAssistantOpen,
-    theme, setTheme,
+    theme, setTheme, accent, setAccent,
     place: placeOverride ?? user?.city ?? '', setPlace, adScope, setAdScope,
     register, login, logout, refreshMe, saveProfile,
     joinCommunity, leaveCommunity, connect, follow,

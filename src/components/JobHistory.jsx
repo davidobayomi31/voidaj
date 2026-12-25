@@ -7,7 +7,11 @@ import { Link } from 'react-router-dom'
 import { showVerifiedTick } from '../verification.js'
 import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
+import { BumpedTag } from './BumpUp.jsx'
 import { withCurrency } from '../countries.js'
+import { JOB_CATEGORIES } from '../data/seed.js'
+
+const catLabel = (id) => JOB_CATEGORIES.find((c) => c.id === id)?.label || id
 
 const STATUSES = [
   { id: 'applied', label: 'Waiting to hear back' },
@@ -110,7 +114,7 @@ export function JobHistory({ profile }) {
             ))}
           </div>
 
-          <div className="jh-list">
+          <div className="jh-list jh-cards">
             {shown.length === 0 && <p className="meta-dim">Nothing in this group.</p>}
             {shown.map((a) => {
               const days = daysSince(a.appliedAt)
@@ -125,7 +129,7 @@ export function JobHistory({ profile }) {
                       {stale && <span className="jh-flag warn">Follow up</span>}
                     </div>
                     <div className="meta-dim jh-meta">
-                      <span>{a.job.category}</span>
+                      <span>{catLabel(a.job.category)}</span>
                       {a.job.budget && <span>{withCurrency(a.job.budget, a.job.currency)}</span>}
                       {a.job.area && <span><Icon name="map-pin" size={11} /> {a.job.area}</span>}
                       <span>Posted by {a.job.poster.name}</span>
@@ -163,9 +167,9 @@ export function JobHistory({ profile }) {
               // The whole row opens the job (Nuel, Dec 5: "I tap but doesn't open").
               <Link key={j.id} to={`/jobs?job=${j.id}`} className="jh-row jh-row-link">
                 <div className="jh-main">
-                  <div className="jh-title"><strong>{j.title}</strong>{j.status !== 'open' && <span className="jh-flag">{STAGE[j.status] || 'Closed'}</span>}</div>
+                  <div className="jh-title"><strong>{j.title}</strong>{j.status !== 'open' && <span className="jh-flag">{STAGE[j.status] || 'Closed'}</span>}{j.status === 'open' && <BumpedTag on={j.bumpedUntil} />}</div>
                   <div className="meta-dim jh-meta">
-                    <span>{j.category}</span>
+                    <span>{catLabel(j.category)}</span>
                     <span>Posted {j.ago}</span>
                     <span><strong>{j.interested}</strong> {j.interested === 1 ? 'person' : 'people'} interested</span>
                   </div>

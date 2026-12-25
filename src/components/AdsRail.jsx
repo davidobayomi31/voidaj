@@ -9,10 +9,14 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
+import { uploadBlob, withRetry } from '../upload.js'
 import { Icon } from './Icons.jsx'
 import { compressPhoto } from './Media.jsx'
 import { ADS_CLICKABLE } from '../features.js'
 import { SHOW_SAMPLES } from '../data/seed.js'
+import { COUNTRIES, findCountry } from '../countries.js'
+import { STATE_NAMES } from '../../server/regions.js'
+import { Overlay } from './Overlay.jsx'
 
 const ACCENTS = ['#C0342A', '#1F5FA8', '#1B7F3B', '#6B3FA0', '#B45309', '#0F6E6E']
 
@@ -109,6 +113,8 @@ function AdCard({ ad, active, onExample, still }) {
   const body = (
     <>
       <span className="ad2-cover" style={cover ? { '--img': `url(${cover})` } : undefined}>
+        {/* A short silent video loops in place of the photo (Nuel, Dec 20). */}
+        {ad.video && <video className="ad2-video" src={ad.video} muted loop autoPlay playsInline preload="metadata" aria-hidden="true" />}
         <span className="ad2-tag">Advert</span>
       </span>
       <span className="ad2-body">
@@ -150,14 +156,57 @@ function ImagePick({ label, hint, value, onChange, round }) {
   )
 }
 
+// A short video for the ad: 15 seconds at most, played without sound.
+const AD_VIDEO_SECONDS = 15
+function VideoPick({ value, onChange, onBusy }) {
+  const [state, setState] = useState('')
+  const pick = async (e) => {
+    const f = e.target.files?.[0]
+    e.target.value = ''
+    if (!f) return
+    const seconds = await new Promise((resolve) => {
+      const v = document.createElement('video')
+      v.preload = 'metadata'
+      v.onloadedmetadata = () => { resolve(v.duration); URL.revokeObjectURL(v.src) }
+      v.onerror = () => resolve(0)
+      v.src = URL.createObjectURL(f)
+    })
+    if (seconds > AD_VIDEO_SECONDS + 0.5) { setState(`Keep it to ${AD_VIDEO_SECONDS} seconds or less.`); return }
+    setState('Uploading…'); onBusy(true)
+    try { onChange(await withRetry('Uploading video', () => uploadBlob(f, f.type, 'ad'))); setState('') } catch (err) { setState(err.message) }
+    onBusy(false)
+  }
+  return (
+    <div className="adform-video">
+      <label className="btn ghost small">
+        <Icon name="video" size={14} /> {value ? 'Change video' : 'Add a short video (optional)'}
+        <input type="file" accept="video/mp4,video/webm,video/quicktime" hidden onChange={pick} />
+      </label>
+      {value && <button type="button" className="link-btn" onClick={() => onChange('')}>Remove</button>}
+      <span className="meta-dim">{state || `Up to ${AD_VIDEO_SECONDS} seconds. It plays without sound.`}</span>
+    </div>
+  )
+}
+
+// Who sees an advert, in words.
+export const adWhere = (a) => (a.reach === 'city' ? a.city : a.reach === 'region' ? `${a.region} State` : a.reach === 'country' ? findCountry(a.country)?.name || a.country : 'Everywhere')
+const naira = (kobo) => `₦${(kobo / 100).toLocaleString('en-NG')}`
+const REACH = [['city', 'One city'], ['region', 'One state'], ['country', 'One country'], ['universal', 'Everywhere']]
+
 // "Post an advert": a request that the VOIDAJ team reviews before it goes
-// live (server/ads.js). Nothing is charged here.
-function AdvertiseForm({ onClose }) {
+// live (server/ads.js). They pick how long and where; we never promise how
+// many people will see it (Nuel, Dec 23). Nothing is charged here: once it's
+// approved they pay from Your adverts.
+export function AdvertiseForm({ onClose }) {
   const { user } = useApp()
   const [form, setForm] = useState({
     businessName: '', tagline: '', ctaLabel: 'Learn more', accent: ACCENTS[1],
-    contactEmail: user?.email || '', phone: '', link: '', logo: '', cover: '',
+    contactEmail: user?.email || '', phone: '', link: '', logo: '', cover: '', video: '',
+    days: 14, reach: 'city', city: user?.city || '', region: '', country: user?.country || 'NG',
   })
+  const [offer, setOffer] = useState(null)
+  useEffect(() => { api.prices().then(setOffer).catch(() => setOffer({ prices: {} })) }, [])
+  const cost = offer?.prices[`ad_${form.reach}_${form.days}`]
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -173,23 +222,25 @@ function AdvertiseForm({ onClose }) {
   const preview = { ...form, businessName: form.businessName || 'Your business', tagline: form.tagline || 'One line about what you offer', id: 'preview' }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Overlay onClick={onClose}>
       <div className="card modal-card adform" onClick={(e) => e.stopPropagation()}>
         <div className="side-card-head"><Icon name="tag" size={16} /> Advertise on VOIDAJ</div>
         {sent ? (
           <div className="adform-sent">
             <Icon name="check" size={28} />
             <b>Request sent</b>
-            <p className="meta-dim">We’ll look at it and email you at {form.contactEmail}, usually within a day. Nothing is charged until you’ve agreed the details with us.</p>
+            <p className="meta-dim">We’ll look at it and email you at {form.contactEmail}, usually within a day. {cost ? `Once it’s approved you pay ${naira(cost)} from Your adverts, and it goes live.` : 'You can follow it in Your adverts.'}</p>
+            <Link to="/adverts" className="btn ghost small" onClick={onClose}>Your adverts</Link>
             <button className="btn primary small" onClick={onClose}>Done</button>
           </div>
         ) : (
           <form className="composer-full" onSubmit={submit}>
             <p className="meta-dim">Tell us about your business. Someone on the VOIDAJ team reviews every advert before it goes live.</p>
             <div className="adform-media">
-              <ImagePick round label="Logo" hint="Square works best" value={form.logo} onChange={set('logo')} />
+              <ImagePick round label="Logo" hint="Square" value={form.logo} onChange={set('logo')} />
               <ImagePick label="Cover photo" hint="Shows at the top of your ad" value={form.cover} onChange={set('cover')} />
             </div>
+            <VideoPick value={form.video} onChange={set('video')} onBusy={setBusy} />
             <input className="composer-title" value={form.businessName} onChange={set('businessName')} placeholder="Business name" maxLength={60} required autoFocus />
             <input className="job-input" value={form.tagline} onChange={set('tagline')} placeholder="One-line tagline" maxLength={90} />
             <div className="job-form-row">
@@ -205,6 +256,29 @@ function AdvertiseForm({ onClose }) {
               <input className="job-input" type="tel" value={form.phone} onChange={set('phone')} placeholder="Phone or WhatsApp (optional)" maxLength={30} />
             </div>
             <input className="job-input" value={form.link} onChange={set('link')} placeholder="Website or page to send people to (optional)" maxLength={200} />
+            <fieldset className="adform-choice"><legend>How long should it run?</legend>
+              <div className="chip-row">
+                {[7, 14, 30].map((n) => <button key={n} type="button" aria-pressed={form.days === n} className={form.days === n ? 'on' : ''} onClick={() => set('days')(n)}>{n} days</button>)}
+              </div>
+            </fieldset>
+            <fieldset className="adform-choice"><legend>Who should see it?</legend>
+              <div className="chip-row">
+                {REACH.map(([id, label]) => <button key={id} type="button" aria-pressed={form.reach === id} className={form.reach === id ? 'on' : ''} onClick={() => set('reach')(id)}>{label}</button>)}
+              </div>
+              {form.reach === 'city' && <input className="job-input" value={form.city} onChange={set('city')} placeholder="City, e.g. Lagos" maxLength={40} aria-label="City" required />}
+              {form.reach === 'region' && (
+                <select className="job-select" value={form.region} onChange={set('region')} aria-label="State" required>
+                  <option value="" disabled>Pick a state in Nigeria</option>
+                  {STATE_NAMES.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+              )}
+              {form.reach === 'country' && (
+                <select className="job-select" value={form.country} onChange={set('country')} aria-label="Country">
+                  {COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+                </select>
+              )}
+            </fieldset>
+            {offer && <p className="adform-cost" role="status">{cost ? <><b>{naira(cost)}</b> for {form.days} days. You pay after it’s approved.</> : <><b>Free for now.</b> {form.days} days, once it’s approved.</>}</p>}
             <div className="adform-preview">
               <span className="meta-dim">How it will look</span>
               <AdCard ad={preview} still />
@@ -217,7 +291,7 @@ function AdvertiseForm({ onClose }) {
           </form>
         )}
       </div>
-    </div>
+    </Overlay>
   )
 }
 
@@ -303,7 +377,7 @@ export function AdsRail() {
         {windowOf(ads, active, RAIL_SHOWN).map((ad, i) => <AdCard key={ad.id} ad={ad} active={i === 0} onExample={() => (user ? setShowForm(true) : navigate('/auth'))} />)}
       </div>
       <div className="ads-rail-foot">
-        <span className="meta-dim">Your business here</span>
+        {user ? <Link to="/adverts" className="meta-dim">Your adverts</Link> : <span className="meta-dim">Your business here</span>}
         <button className="btn brand-outline small ads-rail-cta" onClick={() => (user ? setShowForm(true) : navigate('/auth'))}>
           <Icon name="plus" size={13} /> Advertise
         </button>
@@ -351,12 +425,12 @@ export function HomeAds({ max = 4 }) {
         ))}
       </div>
       {open && (
-        <div className="modal-backdrop" onClick={() => setOpen(null)}>
+        <Overlay onClick={() => setOpen(null)}>
           <div className="ad-full" onClick={(e) => e.stopPropagation()}>
             <button type="button" className="ads-close ad-full-x" onClick={() => setOpen(null)} aria-label="Close advert"><Icon name="x" size={16} /></button>
             <AdCard ad={open} active onExample={advertise} />
           </div>
-        </div>
+        </Overlay>
       )}
       {showForm && <AdvertiseForm onClose={() => setShowForm(false)} />}
     </div>
@@ -399,9 +473,9 @@ export function SearchAd({ ad }) {
   )
 }
 
-// An advert inside the feed, shaped like a post (Nuel, Dec 6–7: "more
-// distinctive", with an X sponsored post as the example): the advertiser,
-// a "Sponsored" label, their line, a big picture and the button.
+// An advert inside the feed (Nuel, Dec 6–7; redesigned Dec 23: "Remove
+// sponsored and write advert. Remove the .com"): the picture first with an
+// Advert label on it, then who it's from, their line and one wide button.
 export function SponsoredPost({ ad }) {
   useEffect(() => {
     if (shownAds.has('feed:' + ad.id)) return
@@ -412,13 +486,14 @@ export function SponsoredPost({ ad }) {
   const tapped = () => api.track('ad_click', ad.id)
   const inner = (
     <>
-      <header className="sp-head">
-        <AdMark ad={ad} size={40} />
-        <span className="sp-who"><strong>{ad.businessName}</strong><em>Sponsored</em></span>
-      </header>
-      {ad.tagline && <p className="sp-line">{ad.tagline}</p>}
-      <span className="sp-cover" style={cover ? { backgroundImage: `url(${cover})` } : undefined} />
-      <span className="sp-foot"><span className="sp-host">{/^https?:/.test(to) ? to.replace(/^https?:\/\/(www\.)?/, '').split('/')[0] : 'voidaj.com'}</span><span className="sp-cta">{ad.ctaLabel || 'Learn more'}</span></span>
+      <span className="sp-cover" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>
+        <span className="sp-label">Advert</span>
+      </span>
+      <span className="sp-body">
+        <span className="sp-head"><AdMark ad={ad} size={40} /><strong>{ad.businessName}</strong></span>
+        {ad.tagline && <span className="sp-line">{ad.tagline}</span>}
+        <span className="sp-cta">{ad.ctaLabel || 'Learn more'} <Icon name="arrow" size={15} /></span>
+      </span>
     </>
   )
   return /^https?:/.test(to)

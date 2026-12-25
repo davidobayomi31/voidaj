@@ -74,7 +74,7 @@ function ProCard({ pro, category }) {
         )}
         <div className="pro-actions">
           <Link to={user ? `/chats?dm=${pro.id}` : '/auth'} className="btn ghost small"><Icon name="message-circle" size={14} /> Message</Link>
-          <Link to={user ? `/jobs?post=1&category=${category}` : '/auth'} className="btn primary small">Offer a job</Link>
+          <Link to={user ? `/jobs/new?category=${category}` : '/auth'} className="btn primary small">Offer a job</Link>
           <FavoriteButton item={{ kind: 'person', id: pro.id, title: pro.name, subtitle: o.role, href: `/profile/${pro.id}` }} />
         </div>
       </div>

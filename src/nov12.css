@@ -232,6 +232,9 @@
 .ended-note { display: inline-flex; align-items: center; gap: 6px; margin: 6px 0 0; padding: 4px 10px; border-radius: 999px; background: var(--surface-2); color: var(--text-dim); font-size: 12.5px; }
 .auth-note { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0; font-size: 13.5px; line-height: 1.45; color: var(--text-dim); }
 .auth-note b { color: var(--text); }
+/* The words stay one sentence beside the icon, and a long email wraps. */
+.auth-note > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.auth-note > .icon { flex: none; margin-top: 3px; }
 
 /* ── Suggestions ("For you") ──────────────────────────────────────── */
 .suggest-page section { margin-top: 28px; }
@@ -304,7 +307,14 @@
 .hero-x-reveal svg { transition: transform .35s var(--ease-out); }
 .hero-x-see .hero-x-reveal svg { transform: rotate(180deg); }
 .hero-x-reveal:hover { background: rgba(12, 14, 20, .72); }
-.hero-x-mapped .maplibregl-ctrl-top-right { top: 56px; }
+/* Nuel, Dec 20: See map in its own standout colour, moved to the side.
+   Dec 23: that colour is VOIDAJ purple, the same as the level bar below it. */
+.hero-x-mapped .hero-x-reveal { left: auto; right: 14px; transform: none; background: #7C3AED; color: #fff; border-color: transparent; box-shadow: 0 6px 18px rgba(124, 58, 237, .4); }
+.hero-x-mapped .hero-x-reveal:hover { background: #6D28D9; }
+.hero-x-see .hero-x-reveal svg { transform: none; }
+.hero-x-locate { position: absolute; z-index: 3; top: 58px; right: 14px; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 999px;
+  background: rgba(12, 14, 20, .7); color: #fff; font: 600 12.5px/1 inherit; text-decoration: none; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,.22); }
+.hero-x-mapped .maplibregl-ctrl-top-right { top: 100px; }
 @media (max-width: 767px) { .hero-x-mapped.hero-x { min-height: 520px; } }
 /* Businesses sits in the side panel now (Nuel, Nov 27); only phones, which have no side panel, keep the button. */
 @media (min-width: 681px) { .xp-biz-phone { display: none; } }
@@ -416,3 +426,48 @@
 .ad-bar > .icon { flex: none; opacity: .6; }
 .ad-full { position: relative; width: min(340px, 92vw); }
 .ad-full-x { position: absolute; top: 8px; right: 8px; z-index: 4; background: rgba(0,0,0,.55); color: #fff; border-radius: 999px; width: 30px; height: 30px; display: grid; place-items: center; border: 0; }
+
+/* ── @ and # suggestions while typing (src/components/Mentions.jsx) ── */
+.mention-wrap { position: relative; display: flex; flex: 1; min-width: 0; width: 100%; }
+.mention-wrap > textarea { flex: 1; min-width: 0; width: 100%; }
+.mention-list {
+  position: absolute; left: 0; top: calc(100% + 4px); z-index: 60; width: min(320px, 100%); max-height: 260px; overflow-y: auto;
+  margin: 0; padding: 4px; list-style: none; background: var(--surface, var(--bg)); color: var(--text);
+  border: 1px solid var(--border-strong, var(--border)); border-radius: var(--radius-sm, 10px); box-shadow: 0 12px 32px rgba(0, 0, 0, .35);
+}
+/* In a pop-up sheet the list pushes the sheet taller instead of floating,
+   so its lower half isn't cut off at the sheet's bottom edge. */
+:is(.sheet, .modal-card) .mention-wrap:has(> .mention-list) { flex-direction: column; }
+:is(.sheet, .modal-card) .mention-list { position: static; width: 100%; box-shadow: none; }
+.mention-list li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.mention-list li.on, .mention-list li:hover { background: var(--surface-2, rgba(127, 127, 127, .15)); }
+.mention-list .mention-icon { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--surface-2, rgba(127, 127, 127, .15)); }
+.mention-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.mention-text b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mention-text em { font-style: normal; font-size: 12.5px; color: var(--text-dim, var(--muted)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Date and time boxes on iPhone (David, Dec 23: the New event sheet's
+   Start time box ran past the right edge). iOS Safari gives these inputs a
+   built-in minimum width that ignores width: 100%, so in two columns they
+   pushed out of the sheet. Letting them shrink fixes every form with one. */
+input[type="date"], input[type="time"], input[type="datetime-local"], input[type="month"] { min-width: 0; max-width: 100%; box-sizing: border-box; }
+@supports (-webkit-touch-callout: none) {
+  input[type="date"], input[type="time"], input[type="datetime-local"], input[type="month"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; }
+  input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-date-and-time-value { text-align: left; }
+}
+/* The suggestion list must sit on top of what comes after the box: in the
+   feed, the posts below the composer were drawn over it, so the lower
+   suggestions couldn't be tapped (found by e2e/mentions.spec.js). While a
+   list is open, the card or comment holding it rises above its neighbours. */
+:is(.card, .comment, .feed-composer, .composer, .reply-box, .modal-card, .edit-post):has(.mention-list) { position: relative; z-index: 40; }
+
+/* Opening hours: all four day choices fit on a phone. They sat in a row that
+   scrolled sideways, so Weekends was cut off at the form's edge (Nuel, Dec 23). */
+.hours-picker > .hours-presets.chip-row { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; }
+@media (max-width: 480px) {
+  .hours-presets.chip-row { display: grid; grid-template-columns: repeat(2, 1fr); }
+  .hours-presets.chip-row button { justify-content: center; }
+  .hours-days { display: grid; grid-template-columns: repeat(7, 1fr); }
+  .hours-days button { min-width: 0; padding: 8px 0; }
+}
+.svc-form textarea { padding: 10px 14px; font: inherit; line-height: 1.45; }

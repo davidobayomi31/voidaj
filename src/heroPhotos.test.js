@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { heroPhotos, worldHeroPhotos } from './heroPhotos.js'
+import { heroPhotos, visitorHeroPhotos, worldHeroPhotos } from './heroPhotos.js'
 
 describe('hero photos follow where you live', () => {
   it('puts the CN Tower first for Toronto, then places around it', () => {
@@ -18,9 +18,12 @@ describe('hero photos follow where you live', () => {
     expect(heroPhotos('Tokyo', 'JP').map((x) => x.src)).toEqual(worldHeroPhotos().map((x) => x.src))
     expect(heroPhotos('', '').length).toBeGreaterThanOrEqual(2)
   })
+  it('shows visitors Nigeria', () => {
+    for (const p of visitorHeroPhotos()) expect(p.tags.some((t) => ['lagos', 'enugu'].includes(t)), p.src).toBe(true)
+  })
   it('only points at photos that exist', async () => {
     const fs = await import('node:fs')
-    const all = new Set([...worldHeroPhotos(), ...heroPhotos('Toronto', 'CA'), ...heroPhotos('Lagos', 'NG'), ...heroPhotos('London', 'GB'), ...heroPhotos('Accra', 'GH'),
+    const all = new Set([...worldHeroPhotos(), ...visitorHeroPhotos(), ...heroPhotos('Toronto', 'CA'), ...heroPhotos('Lagos', 'NG'), ...heroPhotos('London', 'GB'), ...heroPhotos('Accra', 'GH'),
       ...heroPhotos('Cape Town', 'ZA'), ...heroPhotos('Cairo', 'EG'), ...heroPhotos('Dubai', 'AE'), ...heroPhotos('Paris', 'FR'), ...heroPhotos('Chicago', 'US'), ...heroPhotos('Kampala', 'UG')].map((x) => x.src))
     for (const src of all) expect(fs.existsSync(`public${src}`), src).toBe(true)
   })

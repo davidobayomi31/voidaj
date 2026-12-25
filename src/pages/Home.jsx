@@ -7,7 +7,7 @@ import { seenSnapshot, watchSeen } from '../seenPosts.js'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { EVENTS, USERS, PURPOSE } from '../data/seed.js'
 import { placeLabel, findCity, countryView } from '../places.js'
-import { heroPhotos, worldHeroPhotos } from '../heroPhotos.js'
+import { heroPhotos, visitorHeroPhotos } from '../heroPhotos.js'
 import { Avatar, FavoriteButton } from '../components/bits.jsx'
 import { useCommunities, findCommunity } from '../communities.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
@@ -147,7 +147,7 @@ export function CommunityTile({ community: c }) {
       <div className="tile-top"><Icon name={c.icon} size={34} /><Cover src={c.cover} /></div>
       <div className="tile-body">
         <Link to={`/community/${c.id}`} className="tile-title stretched">{c.name}</Link>
-        <span className="tile-meta"><Icon name={c.scope === 'global' ? 'globe' : 'map-pin'} size={12} /> {c.memberCount >= 1000 ? `${(c.memberCount / 1000).toFixed(1)}k` : c.memberCount} members</span>
+        <span className="tile-meta"><Icon name={c.scope === 'global' ? 'globe' : 'map-pin'} size={12} /> {c.memberCount >= 1000 ? `${(c.memberCount / 1000).toFixed(1)}k` : c.memberCount} {c.memberCount === 1 ? 'member' : 'members'}</span>
         <button className={`btn small ${joined ? 'ghost' : 'primary'}`} disabled={joined}
           onClick={() => (user ? joinCommunity(c.id) : navigate('/auth'))}>
           {joined ? <><Icon name="check" size={13} /> Joined</> : 'Join'}
@@ -251,7 +251,7 @@ const VISITOR_TILES = [
 // (David, Nov 10: "follow the images sent as examples".)
 function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
   const city = homeCity || 'your city'
-  const photos = user ? heroPhotos(homeCity, user.country) : worldHeroPhotos()
+  const photos = user ? heroPhotos(homeCity, user.country) : visitorHeroPhotos()
   // Members get their city's street map behind the hero; the arrow clears the
   // panel away so the map can be seen (and moved) properly.
   // A city we don't know still gets a map: the member's country (David,
@@ -268,7 +268,11 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
     if (!place || !el) return
     let last = null
     const check = () => {
-      const hidden = el.getBoundingClientRect().bottom < 90
+      // On a computer the header's map button shows as soon as "See map" has
+      // gone under the header. On phones it waits until the whole map has
+      // gone, on purpose (David, Dec 24).
+      const box = el.getBoundingClientRect()
+      const hidden = window.innerWidth < 768 ? box.bottom < 90 : box.top < 14
       if (hidden !== last) { last = hidden; window.__voidajHeroMap = hidden; window.dispatchEvent(new CustomEvent('voidaj:hero-map', { detail: { hidden } })) }
     }
     check()
@@ -296,14 +300,18 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
   return (
     <section ref={heroRef} className={`hero-x hero-x-clear${place ? ' hero-x-mapped' : ''}${place && clear ? ' hero-x-see' : ''}`}>
       {place
-        ? <Suspense fallback={<HeroSlides photos={photos} />}><HeroMap lon={place.lon} lat={place.lat} zoom={place.wide ? place.zoom : undefined} mode={mode} label={`Map of ${city}`} events={mapEvents} onOpenEvent={(e) => navigate(`/event/${e.id}`)} /></Suspense>
+        ? <Suspense fallback={<HeroSlides photos={photos} />}><HeroMap lon={place.lon} lat={place.lat} zoom={place.wide ? place.zoom : undefined} mode={mode} label={`Map of ${city}`} events={mapEvents} showMe={clear} onOpenEvent={(e) => navigate(`/event/${e.id}`)} /></Suspense>
         : <HeroSlides key={photos.map((p) => p.src).join()} photos={photos} />}
       <div className="hero-x-shade" aria-hidden="true" />
       {place && (
         <button type="button" className="hero-x-reveal" aria-pressed={clear} onClick={() => setClear((c) => !c)}
           aria-label={clear ? 'Bring the panel back' : 'See the map clearly'}>
-          <Icon name="chevron-down" size={18} /><span>{clear ? 'Back' : 'See map'}</span>
+          <Icon name={clear ? 'chevron-down' : 'map'} size={17} /><span>{clear ? 'Back' : 'See map'}</span>
         </button>
+      )}
+      {/* Nuel, Dec 20: people update their location from the map itself. */}
+      {place && clear && user && (
+        <Link to="/settings/preferences" className="hero-x-locate"><Icon name="map-pin" size={15} /> Update my location</Link>
       )}
       <div className="hero-x-body">
         <span className="hero-x-eyebrow">
@@ -311,7 +319,7 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
         </span>
         {home && <button type="button" className="hero-x-home" onClick={onHome}><span className="hero-x-home-arrow"><Icon name="arrow" size={13} /></span> Back to {home}</button>}
         {user
-          ? <h1>{greet}, <em>{first}</em>.</h1>
+          ? <h1 className={String(first || '').length > 10 ? 'long' : undefined}>{greet}, <em>{first}</em>.</h1>
           : <h1>A new space for <em>people</em>, communities &amp; opportunities.</h1>}
         <p>{user ? `Here’s what’s happening around ${city} today.` : PURPOSE}</p>
         <div className="hero-x-actions">
@@ -670,7 +678,7 @@ function Landing({ communities }) {
             {communities.slice(0, 4).map((c) => (
               <div key={c.id} className="landing-comm" style={c.cover ? { '--img': `url(${c.cover})` } : undefined}>
                 <b>{c.name}</b>
-                <span>{c.memberCount ? `${c.memberCount.toLocaleString()} members` : c.tagline || ''}</span>
+                <span>{c.memberCount ? `${c.memberCount.toLocaleString()} ${c.memberCount === 1 ? 'member' : 'members'}` : c.tagline || ''}</span>
               </div>
             ))}
           </div>

@@ -12,6 +12,7 @@ import { Icon } from './Icons.jsx'
 import { Avatar } from './bits.jsx'
 import { compressPhoto } from './Media.jsx'
 import { useUnlocks, LockedNoteFor } from '../unlocks.jsx'
+import { Overlay } from './Overlay.jsx'
 
 const BACKGROUNDS = [
   'linear-gradient(135deg, #3B82F6, #8B5CF6)',
@@ -276,7 +277,7 @@ function AddStatus({ onClose, onPosted }) {
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Overlay onClick={onClose}>
       <div className="card modal-card status-composer" onClick={(e) => e.stopPropagation()}>
         <div className="side-card-head"><Icon name="plus-circle" size={16} /> New status <span className="meta-dim">· disappears after {extras ? keepFor : 24} hours</span></div>
         <div className="status-preview" style={image ? undefined : { background: bg }}>
@@ -290,7 +291,7 @@ function AddStatus({ onClose, onPosted }) {
           {image && <button type="button" className="btn ghost small" onClick={() => setImage('')}><Icon name="x" size={14} /> Text only</button>}
           {!image && (
             <span className="status-swatches" role="radiogroup" aria-label="Background">
-              {BACKGROUNDS.map((b) => <button key={b} type="button" role="radio" aria-checked={bg === b} className={bg === b ? 'on' : ''} style={{ background: b }} onClick={() => setBg(b)} />)}
+              {BACKGROUNDS.map((b, i) => <button key={b} type="button" role="radio" aria-label={`Background ${i + 1}`} aria-checked={bg === b} className={bg === b ? 'on' : ''} style={{ background: b }} onClick={() => setBg(b)} />)}
               {EXTRA_BACKGROUNDS.map((b) => (
                 <button key={b} type="button" role="radio" aria-checked={bg === b} aria-label={extras ? 'Extra background' : 'Extra background, locked'}
                   className={`${bg === b ? 'on' : ''} ${extras ? '' : 'locked'}`} style={{ background: b, opacity: extras ? 1 : 0.45 }}
@@ -316,6 +317,6 @@ function AddStatus({ onClose, onPosted }) {
           <button className="btn primary small" onClick={share} disabled={busy || (!image && !text.trim())}>{busy ? 'Sharing…' : 'Share status'}</button>
         </div>
       </div>
-    </div>
+    </Overlay>
   )
 }

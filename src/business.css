@@ -60,11 +60,10 @@
 .biz-mine { display: flex; flex-direction: column; gap: 8px; }
 .biz-mine-list { display: flex; gap: 8px; flex-wrap: wrap; }
 .biz-mine-chip { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 6px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-weight: 600; font-size: 13.5px; text-decoration: none; }
-.biz-featured {
-  position: relative; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-  min-height: 200px; padding: 18px; border-radius: 18px; overflow: hidden; color: #fff; text-decoration: none;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, 0.78)), var(--img) center / cover, #111;
-}
+/* The picture on top and the words under it on their own dark strip: over a
+   busy banner they couldn't be read (Nuel, Dec 24). */
+.biz-featured { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 0 18px 16px; border-radius: 18px; overflow: hidden; color: #fff; text-decoration: none; background: #14161D; }
+.biz-featured::before { content: ''; flex: 0 0 calc(100% + 36px); margin: 0 -18px 4px; height: 170px; background: var(--img) center / cover, #22252F; }
 .biz-featured-text { display: flex; align-items: center; gap: 12px; }
 .biz-featured-text b { display: flex; align-items: center; gap: 6px; font-size: 20px; }
 .biz-featured-text span { font-size: 13px; opacity: 0.85; }

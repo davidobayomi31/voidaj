@@ -12,7 +12,7 @@ import { LegalPage, Section } from '../components/LegalPage.jsx'
 
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy policy" updated="3 December 2026">
+    <LegalPage title="Privacy policy" updated="23 December 2026">
       <p>
         This explains what VOIDAJ collects, who can see it, who else it reaches, and
         what you can do about it. It describes how the service actually behaves today,
@@ -43,16 +43,21 @@ export default function Privacy() {
           Those records are deleted after 90 days.
         </p>
         <p>
-          <strong>If you ask to be ID verified</strong>, you send us a photo of an official
-          ID (NIN slip, passport, driver's licence or voter's card), a selfie holding it,
-          and your name as it appears on it. A person on the VOIDAJ team compares them by
-          eye. Nothing is sent to any other company. <strong>The moment the check is
-          decided, both photos and the typed name are deleted</strong>; we keep only the
-          kind of ID, the date, a reference number, and whether it passed (or why not).
-          While it waits, the photos are stored encrypted and only VOIDAJ administrators
-          can view them. If nobody reviews it within 14 days, the photos are deleted
-          and you can send them again. We never ask for your
-          ID number. Verification is optional, and you can ask us to remove the badge.
+          <strong>If you ask for the ID checked badge</strong>, you record a short video of
+          your face, without sound, looking up, down, left and right, and type your full name.
+          A person on the VOIDAJ team watches it to see that you're a real person and, if you
+          have a profile photo, that it's you. We don't use face recognition software, we don't
+          make a face scan or template, and nothing is sent to any other company to be checked.
+          While it waits, the video and the name are stored encrypted and only VOIDAJ
+          administrators can view them. <strong>The moment the check is decided, both are
+          deleted</strong>; we keep only the kind of check, the date, a reference number, who
+          reviewed it, and whether it passed (or why not). If nobody reviews it within 14 days,
+          they are deleted and you can send it again. We don't ask for ID documents or your ID
+          number. The check is optional, and you can ask us to remove the badge.
+        </p>
+        <p>
+          Before December 2026 this check used a photo of an official ID and a selfie instead.
+          Those photos were deleted in the same way.
         </p>
         <p>
           <strong>On a Quick Job paid through VOIDAJ</strong>, we keep a record of what

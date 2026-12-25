@@ -2,6 +2,8 @@
 // glance, then every account in a sortable, searchable table that
 // downloads as a spreadsheet. Only accounts marked admin can open it (the
 // server checks; this page just explains if you aren't one).
+import { AdminPrices, money } from '../components/Plans.jsx'
+import { adWhere } from '../components/AdsRail.jsx'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { useApp } from '../state.jsx'
@@ -58,6 +60,7 @@ const SECTIONS = [
   { id: 'ads', group: 'Money', icon: 'tag', label: 'Advertisements & Promotions', short: 'Ads', blurb: 'Adverts and promoted listings, counted apart.',
     tools: [['stats', 'Numbers'], ['approvals', 'Approvals']] },
   { id: 'finance', group: 'Money', icon: 'lock', label: 'Revenue & Finance', short: 'Finance', blurb: 'Founders and the developer: revenue, expenses and cash.', stats: true },
+  { id: 'prices', group: 'Money', icon: 'wallet', label: 'Prices & Plans', short: 'Prices', blurb: 'What plans, adverts, promoted listings and tickets cost.' },
   { id: 'safety', group: 'Trust', icon: 'shield', label: 'Safety & Moderation', short: 'Safety', blurb: 'Reports, ID checks, disputes and possible fraud.',
     tools: [['stats', 'Numbers'], ['reports', 'Reports'], ['tickets', 'Tickets'], ['verify', 'Verification'], ['bans', 'Suspended & banned'], ['ids', 'ID checks'], ['disputes', 'Job disputes']] },
   { id: 'platform', group: 'System', icon: 'trending-up', label: 'Platform Performance', short: 'Platform', blurb: 'Errors, storage and alerts.' },
@@ -227,6 +230,7 @@ function AdminPage() {
         : tab === 'jobs' ? <JobsServices state={stats} />
         : tab === 'ads' ? (tool === 'approvals' ? <AdminAds /> : <AdsPromotions state={stats} />)
         : tab === 'finance' ? <Finance filters={filters} founder={!!stats.data?.founder} seesMoney={!!stats.data?.seesMoney} />
+        : tab === 'prices' ? <AdminPrices />
         : tab === 'safety' ? (tool === 'tickets' ? <AdminTickets /> : tool === 'verify' ? <AdminVerification /> : tool === 'reports' ? <SiteReports /> : tool === 'bans' ? <Bans /> : tool === 'ids' ? <AdminIdChecks /> : tool === 'disputes' ? <AdminDisputes /> : <SafetyStats state={stats} />)
         : tab === 'platform' ? <Platform />
         : tab === 'reports' ? <ReportsExports filters={filters} founder={!!stats.data?.seesMoney} label={stats.data?.period.label} />
@@ -481,6 +485,8 @@ function AdminDisputes() {
 // Compare the selfie with the ID photo and the name with the account;
 // deciding deletes both photos.
 const REJECT_REASONS = [
+  'We couldn’t see your face clearly. Record again in good light.',
+  'You didn’t look up, down, left and right. Record again and follow the arrows.',
   'The photo is blurry or cut off. Please retake it with all four corners showing.',
   'The face in the selfie doesn’t match the ID.',
   'The name on the ID doesn’t match the name you typed.',
@@ -504,18 +510,27 @@ function AdminIdChecks() {
   return (
     <div className="stack">
       {error && <p className="auth-error">{error}</p>}
-      <p className="meta-dim" style={{ marginTop: 12 }}>{pending.length ? `${pending.length} waiting.` : 'Nothing waiting.'} Check that the selfie matches the ID, the ID looks real and in date, and the name matches. Both photos are deleted when you decide.</p>
+      <p className="meta-dim" style={{ marginTop: 12 }}>{pending.length ? `${pending.length} waiting.` : 'Nothing waiting.'} Watch the video: a real face that looks up, down, left and right (and matches their profile photo if they have one). The video is deleted when you decide.</p>
       {pending.map((c) => (
         <div key={c.id} className="card admin-idcheck">
           <div className="admin-idcheck-head">
             <b>{c.user?.name || 'Unknown'}</b>
             <span className="meta-dim">{c.user?.email} · {c.docLabel} · sent {fmt(c.submittedAt)}{c.user?.birthDate ? ` · born ${c.user.birthDate}` : ''}</span>
-            <span>Name on ID (as typed): <b>{c.legalName}</b></span>
+            <span>{c.docType === 'liveness' ? 'Name (as typed)' : 'Name on ID (as typed)'}: <b>{c.legalName}</b></span>
           </div>
-          <div className="admin-idcheck-photos">
-            <a href={c.document} target="_blank" rel="noreferrer"><img src={c.document} alt="ID document" /></a>
-            <a href={c.selfie} target="_blank" rel="noreferrer"><img src={c.selfie} alt="Selfie with ID" /></a>
-          </div>
+          {c.docType === 'liveness' ? (
+            // Liveness video (Nuel, Dec 20): a real face turning up, down, left
+            // and right, and matching their profile photo.
+            <div className="admin-idcheck-photos">
+              {c.selfie ? <video className="adm-liveness" src={c.selfie} controls playsInline /> : <p className="meta-dim">Video missing.</p>}
+              {c.user?.photo && <img src={c.user.photo} alt="Their profile photo" />}
+            </div>
+          ) : (
+            <div className="admin-idcheck-photos">
+              <a href={c.document} target="_blank" rel="noreferrer"><img src={c.document} alt="ID document" /></a>
+              <a href={c.selfie} target="_blank" rel="noreferrer"><img src={c.selfie} alt="Selfie with ID" /></a>
+            </div>
+          )}
           <select className="job-select" value={reasons[c.id] || ''} onChange={(e) => setReasons((r) => ({ ...r, [c.id]: e.target.value }))}>
             <option value="">Reason if rejecting…</option>
             {REJECT_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
@@ -541,7 +556,7 @@ function AdminIdChecks() {
 }
 
 // Advert requests waiting for a person to look at them (server/ads.js).
-// Shown the way they'll appear in the Sponsored panel. Deciding emails the
+// Shown the way they'll appear in the Adverts panel. Deciding emails the
 // advertiser.
 const AD_REJECT = [
   'We can’t advertise this kind of business on VOIDAJ.',
@@ -558,9 +573,9 @@ function AdminAds() {
   const load = () => api.adminAds().then(setList).catch((e) => { setError(e.message); setList([]) })
   useEffect(() => { load() }, [])
   if (!list) return <p className="meta-dim">Loading…</p>
-  const decide = async (a, decision) => {
+  const decide = async (a, decision, free) => {
     setBusy(a.id); setError('')
-    try { await api.decideAd(a.id, decision, notes[a.id] || '', decision === 'approve' ? Number(days[a.id] || (a.status === 'paused' ? 0 : 30)) : undefined); await load() } catch (e) { setError(e.message) }
+    try { await api.decideAd(a.id, decision, notes[a.id] || '', decision === 'approve' ? Number(days[a.id] || (a.status === 'paused' ? 0 : a.days || 30)) || undefined : undefined, free); await load() } catch (e) { setError(e.message) }
     setBusy('')
   }
   const remove = async (a) => {
@@ -571,9 +586,9 @@ function AdminAds() {
   }
   const runFor = (a) => (
     <label className="meta-dim ad-run">Runs for
-      <select className="job-select" value={days[a.id] || (a.status === 'paused' ? '' : 30)} onChange={(e) => setDays((d) => ({ ...d, [a.id]: e.target.value }))}>
+      <select className="job-select" value={days[a.id] || (a.status === 'paused' ? '' : a.days || 30)} onChange={(e) => setDays((d) => ({ ...d, [a.id]: e.target.value }))}>
         {a.status === 'paused' && <option value="">the rest of its time</option>}
-        {[7, 14, 30, 60, 90].map((n) => <option key={n} value={n}>{n} days</option>)}
+        {[...new Set([7, 14, 30, 60, 90, a.days || 30])].sort((x, y) => x - y).map((n) => <option key={n} value={n}>{n} days</option>)}
       </select>
     </label>
   )
@@ -583,16 +598,17 @@ function AdminAds() {
   return (
     <div className="stack">
       {error && <p className="auth-error">{error}</p>}
-      <p className="meta-dim" style={{ marginTop: 12 }}>{pending.length ? `${pending.length} waiting.` : 'Nothing waiting.'} Approve to put it in the Sponsored panel and email the advertiser, or reject with a reason.</p>
+      <p className="meta-dim" style={{ marginTop: 12 }}>{pending.length ? `${pending.length} waiting.` : 'Nothing waiting.'} Approving emails the advertiser. If the advert has a price, it goes live once they’ve paid.</p>
       {pending.map((a) => (
         <div key={a.id} className="card admin-idcheck">
           <div className="admin-idcheck-head">
             <b>{a.businessName}</b>
             <span className="meta-dim">{a.owner?.name} · {a.contactEmail}{a.phone ? ` · ${a.phone}` : ''} · sent {fmt(a.createdAt)}</span>
+            <span className="meta-dim"><b>{a.days || 30} days</b> · {adWhere(a)} · {a.price ? money(a.price) : 'Free'}</span>
             {a.link && <span className="meta-dim">Link: <a href={a.link} target="_blank" rel="noreferrer">{a.link}</a></span>}
           </div>
           <div className="ad2" style={{ '--accent': a.accent, maxWidth: 260 }}>
-            <span className="ad2-cover" style={coverOf(a) ? { '--img': `url(${coverOf(a)})` } : undefined}><span className="ad2-tag">Sponsored</span></span>
+            <span className="ad2-cover" style={coverOf(a) ? { '--img': `url(${coverOf(a)})` } : undefined}><span className="ad2-tag">Advert</span></span>
             <span className="ad2-body"><AdMark ad={a} size={40} /><strong>{a.businessName}</strong><span className="ad2-line">{a.tagline}</span><span className="ad2-cta">{a.ctaLabel}</span></span>
           </div>
           <select className="job-select" value={notes[a.id] || ''} onChange={(e) => setNotes((n) => ({ ...n, [a.id]: e.target.value }))}>
@@ -602,17 +618,19 @@ function AdminAds() {
           {runFor(a)}
           <span className="composer-foot">
             <button className="btn ghost small" disabled={busy === a.id || !notes[a.id]} onClick={() => decide(a, 'reject')}>Reject</button>
-            <button className="btn primary small" disabled={busy === a.id} onClick={() => decide(a, 'approve')}><Icon name="check" size={14} /> Approve</button>
+            {a.price > 0 && !a.paid && <button className="btn ghost small" disabled={busy === a.id} onClick={() => decide(a, 'approve', true)}>Approve free</button>}
+            <button className="btn primary small" disabled={busy === a.id} onClick={() => decide(a, 'approve')}><Icon name="check" size={14} /> {a.price > 0 && !a.paid ? 'Approve, then they pay' : 'Approve'}</button>
           </span>
         </div>
       ))}
       {rest.length > 0 && <h3 className="admin-sub">Everything else</h3>}
       {rest.map((a) => (
         <div key={a.id} className="card admin-dispute">
-          <b>{a.businessName} <span className={a.status === 'live' && !(a.endsAt && a.endsAt < Date.now()) ? 'verified-tag' : 'meta-dim'}>{a.status === 'live' && a.endsAt && a.endsAt < Date.now() ? 'ended' : a.status}</span></b>
-          <em className="meta-dim">{a.owner?.name || 'Example'}{ends(a)}{a.reviewNote ? ` · “${a.reviewNote}”` : ''}</em>
+          <b>{a.businessName} <span className={a.status === 'live' && !(a.endsAt && a.endsAt < Date.now()) ? 'verified-tag' : 'meta-dim'}>{a.status === 'live' && a.endsAt && a.endsAt < Date.now() ? 'ended' : a.status === 'approved' ? 'waiting for payment' : a.status}</span></b>
+          <em className="meta-dim">{a.owner?.name || 'Example'} · {adWhere(a)}{a.price ? ` · ${money(a.price)}${a.paid ? ' paid' : ''}` : ''}{ends(a)}{a.reviewNote ? ` · “${a.reviewNote}”` : ''}</em>
           {(a.status === 'paused' || (a.endsAt && a.endsAt < Date.now())) && runFor(a)}
           <span className="composer-foot">
+            {a.status === 'approved' && <button className="btn ghost small" disabled={busy === a.id} onClick={() => decide(a, 'approve', true)}>Let it run free</button>}
             {a.status === 'live' && !(a.endsAt && a.endsAt < Date.now()) && <button className="btn ghost small" disabled={busy === a.id} onClick={() => decide(a, 'pause')}>Take down</button>}
             {(a.status === 'paused' || (a.status === 'live' && a.endsAt && a.endsAt < Date.now())) && <button className="btn ghost small" disabled={busy === a.id} onClick={() => decide(a, 'approve')}>Put back</button>}
             <button className="btn ghost small danger" disabled={busy === a.id} onClick={() => remove(a)}><Icon name="trash" size={13} /> Delete</button>

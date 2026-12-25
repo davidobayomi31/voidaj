@@ -1,6 +1,8 @@
 {
   "ad": "lp-1-narrated",
   "dur": 22.5,
+  "pageDur": 22.5,
+  "warp": null,
   "clips": [
     {
       "t": 0.45,
@@ -8,7 +10,7 @@
       "kind": "voice",
       "who": "narrator",
       "text": "Post a job on your laptop...",
-      "len": 1.8,
+      "len": 1.9,
       "vol": 1
     },
     {
@@ -17,7 +19,7 @@
       "kind": "voice",
       "who": "narrator",
       "text": "...and your phone already knows.",
-      "len": 1.88,
+      "len": 1.9,
       "vol": 1
     },
     {
@@ -26,7 +28,7 @@
       "kind": "voice",
       "who": "narrator",
       "text": "Chat. Hire. Track it from anywhere.",
-      "len": 2.35,
+      "len": 3.26,
       "vol": 1
     },
     {
@@ -35,7 +37,7 @@
       "kind": "voice",
       "who": "narrator",
       "text": "Same job. Every screen.",
-      "len": 1.85,
+      "len": 2.22,
       "vol": 1
     },
     {
@@ -44,7 +46,7 @@
       "kind": "voice",
       "who": "narrator",
       "text": "Pay when it's done.",
-      "len": 1.33,
+      "len": 1.35,
       "vol": 1
     },
     {
@@ -52,7 +54,7 @@
       "file": "5-hype.mp3",
       "kind": "voice",
       "who": "hype",
-      "text": "Comment Voidaj for early access.",
+      "text": "[excited] Comment Voidaj for early access.",
       "len": 2.45,
       "vol": 1
     },
@@ -135,6 +137,14 @@
       "name": "pop",
       "len": 1.17,
       "vol": 0.5
+    },
+    {
+      "t": 0,
+      "file": "music-tech.mp3",
+      "kind": "music",
+      "style": "tech",
+      "len": 23.98,
+      "vol": 0.32
     }
   ]
 }

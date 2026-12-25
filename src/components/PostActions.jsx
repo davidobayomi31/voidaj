@@ -7,35 +7,42 @@ import * as api from '../api.js'
 import { ReportButton } from './ReportButton.jsx'
 import { Icon } from './Icons.jsx'
 import { MediaButtons, MediaTray } from './Media.jsx'
+import { MentionTextarea } from './Mentions.jsx'
+import { PostOptions, photosFor } from './PostOptions.jsx'
+import { Overlay } from './Overlay.jsx'
 
 // Edit your own post: words and photos (Nuel, Dec 4). Where it was posted stays.
 function EditPostDialog({ post, onClose, onSaved }) {
+  const { user } = useApp()
+  const most = Math.max(photosFor(user), post.media?.length || 0)
   const [title, setTitle] = useState(post.title || '')
   const [body, setBody] = useState(post.body || '')
   const [media, setMedia] = useState(post.media || [])
+  const [opts, setOpts] = useState({ location: post.location || '', category: post.category || '', takesOff: !!post.takesOff })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const community = !!post.community
   const save = async (e) => {
     e.preventDefault(); setBusy(true); setError('')
-    try { onSaved(await api.editPost(post.id, { title, body, media })) } catch (err) { setError(err.message); setBusy(false) }
+    try { onSaved(await api.editPost(post.id, { title, body, media: media === post.media ? undefined : media, ...opts })) } catch (err) { setError(err.message); setBusy(false) }
   }
   return (
-    <div className="modal-backdrop" role="dialog" aria-label="Edit post" onClick={onClose}>
+    <Overlay role="dialog" aria-label="Edit post" onClick={onClose}>
       <form className="card modal-card edit-post" onClick={(e) => e.stopPropagation()} onSubmit={save}>
         <h3>Edit post</h3>
         {(community || post.title) && <input className="fc-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" maxLength={140} />}
-        <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={5} autoFocus aria-label="Post text" />
-        <MediaTray media={media} setMedia={setMedia} large />
+        <MentionTextarea value={body} onChange={(e) => setBody(e.target.value)} rows={5} autoFocus aria-label="Post text" />
+        <MediaTray media={media} setMedia={setMedia} large max={most} />
+        <PostOptions value={opts} onChange={setOpts} />
         {error && <p className="auth-error">{error}</p>}
         <div className="composer-foot">
-          <MediaButtons media={media} setMedia={setMedia} />
+          <MediaButtons media={media} setMedia={setMedia} max={most} />
           <span className="fc-spacer" />
           <button type="button" className="btn ghost small" onClick={onClose}>Cancel</button>
           <button className="btn primary small" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
         </div>
       </form>
-    </div>
+    </Overlay>
   )
 }
 

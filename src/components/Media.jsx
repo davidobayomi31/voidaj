@@ -21,6 +21,7 @@ import '../camera.css'
 import { PHOTO_FILTERS, filterById, cssFilter, applyFilter } from '../photoFilters.js'
 import { useUnlocks, LockedNoteFor } from '../unlocks.jsx'
 import { clampTrim, clipLength, clipSrc, cleanText, cleanPosition, drawText, frameAt, TEXT_MAX, TEXT_POSITIONS } from '../videoStudio.js'
+import { Overlay } from './Overlay.jsx'
 
 export const MEDIA_MAX = 5
 const PHOTO_MAX_MB = 10
@@ -390,7 +391,18 @@ const POSITION_LABEL = { top: 'Top', middle: 'Middle', bottom: 'Bottom' }
 
 // ── Simple photo editor: crop to a shape, move, zoom, rotate ───────────
 const ASPECTS = [{ id: 'orig', label: 'Original' }, { id: '1', label: 'Square', v: 1 }, { id: '45', label: '4:5', v: 4 / 5 }, { id: '169', label: '16:9', v: 16 / 9 }]
+// Light, contrast and colour sliders (Nuel's Camera & Media Studio ideas,
+// Dec 21). They're filter steps like the ones in photoFilters.js, applied
+// after the chosen filter, so the preview and the saved photo match.
+const ADJUST = [
+  { id: 'brightness', label: 'Light' },
+  { id: 'contrast', label: 'Contrast' },
+  { id: 'saturate', label: 'Colour' },
+]
+
 export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null }) {
+  const [adj, setAdj] = useState({ brightness: 1, contrast: 1, saturate: 1 })
+  const [panel, setPanel] = useState('crop') // crop | filters | adjust | text
   const frameRef = useRef(null)
   const dragRef = useRef(null)
   const [img, setImg] = useState(null)
@@ -403,7 +415,7 @@ export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null 
   const [filterId, setFilterId] = useState('none')
   const [showLock, setShowLock] = useState(false)
   const unlocks = useUnlocks()
-  const steps = filterById(filterId).steps
+  const steps = [...filterById(filterId).steps, ...ADJUST.filter((a) => Math.abs(adj[a.id] - 1) > 0.01).map((a) => [a.id, adj[a.id]])]
   // Text on the photo (Camera Studio, Dec 23): one line, drawn into the
   // picture when it's saved.
   const [text, setText] = useState('')
@@ -496,36 +508,62 @@ export function PhotoEditor({ item, onDone, onClose, aspect: fixedAspect = null 
         </div>
       </div>
       <div className="vcam-bottom">
-        <div className="vedit-filters" role="radiogroup" aria-label="Filter">
-          {PHOTO_FILTERS.map((f) => {
-            const locked = f.unlock && !unlocks.has(f.unlock)
-            return (
-              <button key={f.id} type="button" role="radio" aria-checked={filterId === f.id}
-                className={`vedit-filter ${filterId === f.id ? 'on' : ''} ${locked ? 'locked' : ''}`}
-                aria-label={locked ? `${f.name}, locked` : f.name}
-                onClick={() => (locked ? setShowLock(true) : (setFilterId(f.id), setShowLock(false)))}>
-                <span className="thumb"><img src={item.src} alt="" draggable={false} style={{ filter: cssFilter(f.steps) }} />{locked && <Icon name="lock" size={16} />}</span>
-                {f.name}
-              </button>
-            )
-          })}
+        <div className="vcam-modes vedit-tabs" role="tablist">
+          {[['crop', 'Crop'], ['filters', 'Filters'], ['adjust', 'Adjust'], ['text', 'Text']].map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={panel === id} className={panel === id ? 'on' : ''} onClick={() => setPanel(id)}>{label}</button>
+          ))}
         </div>
-        {showLock && <LockedNoteFor data={unlocks.data} id="photo-filters" compact />}
-        <div className="vstudio-textrow">
-          <input className="vstudio-input" value={text} maxLength={TEXT_MAX} placeholder="Add text"
-            onChange={(e) => setText(e.target.value)} aria-label="Text on photo" />
-          {cleanText(text) && (
-            <select value={textPos} onChange={(e) => setTextPos(e.target.value)} aria-label="Text position">
-              {TEXT_POSITIONS.map((p) => <option key={p} value={p}>{POSITION_LABEL[p]}</option>)}
-            </select>
-          )}
-        </div>
-        {!fixedAspect && (
-          <div className="vcam-modes">
-            {ASPECTS.map((a) => <button key={a.id} type="button" className={aspectId === a.id ? 'on' : ''} onClick={() => { setAspectId(a.id); setOff({ x: 0, y: 0 }) }}>{a.label}</button>)}
+        {panel === 'crop' && (
+          <>
+            {!fixedAspect && (
+              <div className="vcam-modes">
+                {ASPECTS.map((a) => <button key={a.id} type="button" className={aspectId === a.id ? 'on' : ''} onClick={() => { setAspectId(a.id); setOff({ x: 0, y: 0 }) }}>{a.label}</button>)}
+              </div>
+            )}
+            <label className="vedit-zoom"><Icon name="search" size={14} /><input type="range" min="1" max="3" step="0.01" value={z} onChange={(e) => setZ(Number(e.target.value))} aria-label="Zoom" /></label>
+          </>
+        )}
+        {panel === 'filters' && (
+          <>
+            <div className="vedit-filters" role="radiogroup" aria-label="Filter">
+              {PHOTO_FILTERS.map((f) => {
+                const locked = f.unlock && !unlocks.has(f.unlock)
+                return (
+                  <button key={f.id} type="button" role="radio" aria-checked={filterId === f.id}
+                    className={`vedit-filter ${filterId === f.id ? 'on' : ''} ${locked ? 'locked' : ''}`}
+                    aria-label={locked ? `${f.name}, locked` : f.name}
+                    onClick={() => (locked ? setShowLock(true) : (setFilterId(f.id), setShowLock(false)))}>
+                    <span className="thumb"><img src={item.src} alt="" draggable={false} style={{ filter: cssFilter(f.steps) }} />{locked && <Icon name="lock" size={16} />}</span>
+                    {f.name}
+                  </button>
+                )
+              })}
+            </div>
+            {showLock && <LockedNoteFor data={unlocks.data} id="photo-filters" compact />}
+          </>
+        )}
+        {panel === 'adjust' && (
+          <div className="vedit-adjust">
+            {ADJUST.map((a) => (
+              <label key={a.id} className="vedit-zoom">
+                <span className="vedit-adj-label">{a.label}</span>
+                <input type="range" min="0.5" max="1.5" step="0.01" value={adj[a.id]} onChange={(e) => setAdj((v) => ({ ...v, [a.id]: Number(e.target.value) }))} aria-label={a.label} />
+              </label>
+            ))}
+            <button type="button" className="vcam-pill" onClick={() => setAdj({ brightness: 1, contrast: 1, saturate: 1 })}>Reset</button>
           </div>
         )}
-        <label className="vedit-zoom"><Icon name="search" size={14} /><input type="range" min="1" max="3" step="0.01" value={z} onChange={(e) => setZ(Number(e.target.value))} aria-label="Zoom" /></label>
+        {panel === 'text' && (
+          <div className="vstudio-textrow">
+            <input className="vstudio-input" value={text} maxLength={TEXT_MAX} placeholder="Add text"
+              onChange={(e) => setText(e.target.value)} aria-label="Text on photo" />
+            {cleanText(text) && (
+              <select value={textPos} onChange={(e) => setTextPos(e.target.value)} aria-label="Text position">
+                {TEXT_POSITIONS.map((p) => <option key={p} value={p}>{POSITION_LABEL[p]}</option>)}
+              </select>
+            )}
+          </div>
+        )}
         <div className="vcam-row spread">
           <button type="button" className="vcam-pill" onClick={onClose}>Cancel</button>
           <button type="button" className="vcam-pill primary" onClick={save}>Done <Icon name="check" size={16} /></button>
@@ -688,7 +726,7 @@ function VoiceRecorder({ onAdd, onClose }) {
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Overlay onClick={onClose}>
       <div className="card modal-card voice-card" role="dialog" aria-label="Voice message" onClick={(e) => e.stopPropagation()}>
         <div className="side-card-head"><Icon name="mic" size={16} /> Voice message</div>
         {error && <p className="meta-dim">{error}</p>}
@@ -714,7 +752,7 @@ function VoiceRecorder({ onAdd, onClose }) {
           ) : <button type="button" className="btn ghost small" onClick={onClose}>Cancel</button>}
         </div>
       </div>
-    </div>
+    </Overlay>
   )
 }
 
@@ -878,7 +916,7 @@ export function MediaView({ media, compact = false }) {
         </div>
       )}
       {zoom != null && images[zoom] && (
-        <div className="modal-backdrop media-zoom" onClick={() => setZoom(null)} role="dialog" aria-label="Photo">
+        <Overlay className="media-zoom" onClick={() => setZoom(null)} role="dialog" aria-label="Photo">
           <img src={images[zoom].src} alt="" />
           {images.length > 1 && (
             <>
@@ -886,7 +924,7 @@ export function MediaView({ media, compact = false }) {
               <button type="button" className="media-arrow next" disabled={zoom >= images.length - 1} onClick={(e) => { e.stopPropagation(); setZoom(zoom + 1) }} aria-label="Next photo"><Icon name="chevron-right" size={20} /></button>
             </>
           )}
-        </div>
+        </Overlay>
       )}
       {others.map((m, i) => (m.kind === 'video'
         ? <ClipPlayer key={i} m={m} />

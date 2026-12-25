@@ -30,13 +30,13 @@ describe('security', () => {
     process.env.RATE_LIMITS = 'on'
     await q.run("DELETE FROM rate_hits WHERE key LIKE 'register:%'")
     const statuses = []
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 41; i++) {
       const res = await request(app).post('/api/auth/register')
         .send({ name: 'Many', email: `many-${unique()}@example.com`, password: 'password1', birthDate: '2000-01-01' })
       statuses.push(res.status)
     }
-    expect(statuses.slice(0, 5).every((s) => s === 200)).toBe(true)
-    expect(statuses[5]).toBe(429)
+    expect(statuses.slice(0, 40).every((s) => s === 200)).toBe(true)
+    expect(statuses[40]).toBe(429)
     await q.run("DELETE FROM rate_hits WHERE key LIKE 'register:%'")
   })
 
@@ -119,10 +119,10 @@ describe('outside Nigeria', () => {
     expect(job.body.job.country).toBe('KE')
     const usd = await agent.post('/api/jobs').send({ title: 'Design a logo', category: 'other', budget: '50', currency: 'usd' })
     expect(usd.body.job.currency).toBe('USD')
-    const ev = await agent.post('/api/events').send({ title: 'Nairobi meetup', date: '2027-03-01', time: '6:00 PM', timezone: 'Africa/Nairobi' })
+    const ev = await agent.post('/api/events').send({ title: 'Nairobi meetup', date: '2035-03-01', time: '6:00 PM', timezone: 'Africa/Nairobi' })
     expect(ev.body.event.timezone).toBe('Africa/Nairobi')
     expect(ev.body.event.country).toBe('KE')
-    const fallback = await agent.post('/api/events').send({ title: 'Another meetup', date: '2027-03-02', timezone: 'Not/AZone' })
+    const fallback = await agent.post('/api/events').send({ title: 'Another meetup', date: '2035-03-02', timezone: 'Not/AZone' })
     expect(fallback.body.event.timezone).toBe('Africa/Nairobi')
   })
 })
@@ -133,7 +133,7 @@ describe('events: the organisers’ side', () => {
     const cohost = await signUp('Cohost')
     const guest = await signUp('Guest')
     const outsider = await signUp('Outsider')
-    const { body } = await host.agent.post('/api/events').send({ title: 'Private dinner', date: '2027-01-10', time: '7pm', inviteOnly: true, capacity: 1 })
+    const { body } = await host.agent.post('/api/events').send({ title: 'Private dinner', date: '2035-01-10', time: '7pm', inviteOnly: true, capacity: 1 })
     const id = body.event.id
     expect(body.event.inviteOnly).toBe(true)
 

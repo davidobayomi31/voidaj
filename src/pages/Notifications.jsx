@@ -57,21 +57,18 @@ export default function Notifications() {
     const want = (k) => notify[k] !== false
     Promise.all([
       want('jobs') && profile.jobSkills?.length ? api.listJobs({ matchMine: 1 }).catch(() => []) : [],
-      want('jobs') ? api.myJobs().catch(() => ({})) : {},
       mod && want('community') ? api.modReports().then((d) => d.reports).catch(() => []) : [],
       api.socialNotifications().catch(() => ({})),
       want('events') ? api.listRsvps().catch(() => ({ mine: [] })) : { mine: [] },
-    ]).then(([matched, mine, reports, social, rsvps]) => {
+    ]).then(([matched, reports, social, rsvps]) => {
       // Opened: the bell's "new" number starts again from here.
       api.notificationsSeen().then(() => window.dispatchEvent(new Event('voidaj:notifs-seen'))).catch(() => {})
       const list = []
-      for (const j of (mine.posted ?? []).filter((j) => j.interested > 0)) {
+      for (const n of social.jobInterest ?? []) {
         list.push({
-          key: `posted-${j.id}`, section: 'jobs', at: j.createdAt,
-          text: j.offerCount > 0
-            ? <><strong>{j.offerCount} {j.offerCount === 1 ? 'offer' : 'offers'}</strong> on your job “{j.title}”</>
-            : <><strong>{j.interested} {j.interested === 1 ? 'person wants' : 'people want'}</strong> to do your job “{j.title}”</>,
-          to: `/jobs?job=${j.id}`,
+          key: `ji-${n.jobId}-${n.user.id}`, section: 'jobs', at: n.at, person: n.user,
+          text: <><strong>{n.user.name}</strong> {n.offer ? <>offered <strong>{n.offer}</strong> on</> : n.service ? 'is interested in' : 'wants to do'} your {n.service ? 'service' : 'job'} “{n.jobTitle}”</>,
+          to: `/jobs?job=${n.jobId}`,
         })
       }
       for (const j of matched.slice(0, 5)) {
@@ -94,14 +91,17 @@ export default function Notifications() {
         list.push({ key: `f-${f.user.id}`, section: 'social', at: f.at, person: f.user, text: <><strong>{f.user.name}</strong> started following you</>, to: `/profile/${f.user.id}` })
       }
       for (const c of social.comments ?? []) {
-        list.push({ key: `c-${c.postId}-${c.at}`, section: 'posts', at: c.at, person: c.user, text: <><strong>{c.user.name}</strong> left a take on “{c.postTitle}”: {c.text}</>, to: `/post/${c.postId}` })
+        list.push({ key: `c-${c.postId}-${c.at}`, section: 'posts', at: c.at, person: c.user, text: <><strong>{c.user.name}</strong> left a take on “{c.postTitle}”: {c.text}</>, to: `/post/${c.postId}?take=${c.commentId}` })
       }
       // Takes on posts you took on, and new posts in your communities (Dec 3).
       for (const c of social.threads ?? []) {
-        list.push({ key: `th-${c.postId}-${c.at}`, section: 'posts', at: c.at, person: c.user, text: <><strong>{c.user.name}</strong> also took on “{c.postTitle}”: {c.text}</>, to: `/post/${c.postId}` })
+        list.push({ key: `th-${c.postId}-${c.at}`, section: 'posts', at: c.at, person: c.user, text: <><strong>{c.user.name}</strong> also took on “{c.postTitle}”: {c.text}</>, to: `/post/${c.postId}?take=${c.commentId}` })
       }
       for (const r of social.joinRequests ?? []) {
         list.push({ key: `jr-${r.communityId}-${r.user.id}`, section: 'community', at: r.at, person: r.user, text: <><strong>{r.user.name}</strong> asked to join <strong>{r.communityName}</strong></>, to: `/community/${r.communityId}?tab=manage` })
+      }
+      for (const g of social.groupAdds ?? []) {
+        list.push({ key: `ga-${g.chatId}`, section: 'social', at: g.at, person: g.user, text: <><strong>{g.user.name}</strong> added you to the group <strong>{g.chatName}</strong></>, to: `/chats?tab=groups&chat=${g.chatId}` })
       }
       for (const b of social.bellPosts ?? []) {
         list.push({ key: `bell-${b.postId}`, section: 'social', at: b.at, person: b.user, text: <><strong>{b.user.name}</strong> posted: “{b.postTitle}”</>, to: `/post/${b.postId}` })
@@ -112,7 +112,7 @@ export default function Notifications() {
       const today = new Date().toISOString().slice(0, 10)
       for (const id of rsvps.mine) {
         const e = EVENTS.find((x) => x.id === id)
-        if (e && e.date >= today) list.push({ key: `ev-${id}`, section: 'events', at: Date.now() - 1, text: <>You’re going to <strong>{e.title}</strong> — {e.date} · {e.time}</>, to: '/events?tab=mine' })
+        if (e && e.date >= today) list.push({ key: `ev-${id}`, section: 'events', at: Date.now() - 1, text: <>You’re going to <strong>{e.title}</strong> — {e.date} · {e.time}</>, to: `/event/${e.id}` })
       }
       for (const r of reports.filter((r) => r.status === 'open')) {
         list.push({
@@ -174,17 +174,21 @@ export default function Notifications() {
                   {group.map((n) => {
                     const src = SECTIONS.find((s) => s.id === n.section)
                     return (
-                      <Link key={n.key} to={n.to} className="notif3-item" style={{ '--edge': EDGE[src.tone] }}>
-                        <span className="notif2-face">
-                          {n.person ? <Avatar user={n.person} size={46} /> : <IconTile name={src.icon} tone={src.tone} size={46} />}
-                          {n.person && <IconTile name={src.icon} tone={src.tone} size={20} iconSize={11} className="notif2-badge" />}
-                        </span>
-                        <span className="notif3-text">
+                      <div key={n.key} className="notif3-item" style={{ '--edge': EDGE[src.tone] }}>
+                        {/* Their face opens their profile, the words open what it's about
+                            (Nuel, Dec 24: "I tapped on him could not go to profile"). */}
+                        {n.person ? (
+                          <Link to={`/profile/${n.person.id}`} className="notif2-face" aria-label={`${n.person.name}’s profile`}>
+                            <Avatar user={n.person} size={46} />
+                            <IconTile name={src.icon} tone={src.tone} size={20} iconSize={11} className="notif2-badge" />
+                          </Link>
+                        ) : <span className="notif2-face"><IconTile name={src.icon} tone={src.tone} size={46} /></span>}
+                        <Link to={n.to} className="notif3-text">
                           <span className="notif3-meta"><span className={`notif2-from itone-${src.tone}`}>{src.from}</span><span className="notif3-time">{ago(n.at)}</span></span>
                           <span className="notif3-body">{n.text}</span>
-                        </span>
+                        </Link>
                         <Icon name="chevron-right" size={16} className="notif3-go" />
-                      </Link>
+                      </div>
                     )
                   })}
                 </div>

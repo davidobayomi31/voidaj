@@ -19,6 +19,8 @@ import { PostActions } from './PostActions.jsx'
 import { findCommunity } from '../communities.js'
 import { showVerifiedTick } from '../verification.js'
 import { NameBadges } from './Badges.jsx'
+import { MentionTextarea } from './Mentions.jsx'
+import { PostOptions, PostDetails, noOptions, photosFor, lifespanFor } from './PostOptions.jsx'
 
 export const AUDIENCES = [
   { id: 'public', icon: 'globe', label: 'Public', sub: 'Anyone on VOIDAJ' },
@@ -26,9 +28,13 @@ export const AUDIENCES = [
   { id: 'community', icon: 'community', label: 'Community', sub: 'Members of one community' },
 ]
 
-function Audience({ post }) {
+// Posts can also be for the people who follow you (Dec 24); events can't.
+export const POST_AUDIENCES = [...AUDIENCES.slice(0, 2), { id: 'followers', icon: 'user-check', label: 'Followers', sub: 'Only people who follow you' }, AUDIENCES[2]]
+
+export function Audience({ post }) {
   if (post.community) return <Link to={`/community/${post.community.id}`} className="fp-aud" style={{ color: post.community.accent }}><Icon name="community" size={12} /> {post.community.name}</Link>
   if (post.audience === 'city') return <span className="fp-aud"><Icon name="map-pin" size={12} /> {post.city || 'City'}</span>
+  if (post.audience === 'followers') return <span className="fp-aud"><Icon name="user-check" size={12} /> Followers</span>
   return <span className="fp-aud"><Icon name="globe" size={12} /> Public</span>
 }
 
@@ -77,13 +83,14 @@ export function FeedPost({ post: first, onLoomed }) {
     <article className="card feed-post tappable" onClick={open} data-post-id={post.id}>
       {loomed && <div className="fp-loom-tag"><Icon name="shuffle" size={13} /> {post.author.name.split(' ')[0]} loomed this</div>}
       <header className="fp-head">
-        <Link to={`/profile/${post.author.id}`} className="fp-who">
-          <Avatar user={post.author} size={42} />
+        {/* The community name has its own link, so the whole row can't be one. */}
+        <div className="fp-who">
+          <Link to={`/profile/${post.author.id}`} aria-hidden="true" tabIndex={-1}><Avatar user={post.author} size={42} /></Link>
           <span>
-            <b>{post.author.name}<NameBadges user={post.author} /></b>
+            <Link to={`/profile/${post.author.id}`}><b>{post.author.name}<NameBadges user={post.author} /></b></Link>
             <em>{post.ago} ago{post.editedAt ? ' · edited' : ''} · <Audience post={{ ...post, community: c }} />{post.activeUntil && post.author.id === me?.id ? <> · <span title="Public posts stay up for 90 days, then move to your archive (Settings → Data)">{Math.max(0, Math.ceil((post.activeUntil - Date.now()) / 86400000))} days left</span></> : null}</em>
           </span>
-        </Link>
+        </div>
         <ReportButton targetType="post" targetId={post.id} />
         <PostActions post={post} onEdited={setEdited} onDeleted={() => setGone('deleted')} onHidden={() => setGone('hidden')} />
       </header>
@@ -94,6 +101,7 @@ export function FeedPost({ post: first, onLoomed }) {
           {post.body && <LinkCard text={post.body} />}
         </div>
       )}
+      <PostDetails post={post} />
       <MediaView media={post.media} />
       {loomed && <LoomedPost post={post.loomOf} />}
       <EngageBar post={post} stashItem={stashItem} onLoomed={onLoomed} />
@@ -111,6 +119,7 @@ export function FeedComposer({ onPosted, onCancel, start = false, defaultAudienc
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const [media, setMedia] = useState([])
+  const [opts, setOpts] = useState(noOptions)
   const [busy, setBusy] = useState(false)
   const [preparing, setPreparing] = useState(false)
   const [error, setError] = useState('')
@@ -123,8 +132,8 @@ export function FeedComposer({ onPosted, onCancel, start = false, defaultAudienc
     if (!canPost || busy || preparing) return
     setBusy(true); setError('')
     try {
-      const post = await api.createPost({ audience, communityId: audience === 'community' ? communityId : undefined, title, body, media })
-      setTitle(''); setBody(''); setMedia([]); setOpen(false)
+      const post = await api.createPost({ audience, communityId: audience === 'community' ? communityId : undefined, title, body, media, ...opts })
+      setOpts(noOptions); setTitle(''); setBody(''); setMedia([]); setOpen(false)
       onPosted?.(post)
     } catch (err) { setError(err.message) }
     setBusy(false)
@@ -152,8 +161,8 @@ export function FeedComposer({ onPosted, onCancel, start = false, defaultAudienc
         <div className="composer-quick">
           <button type="button" onClick={() => setOpen(true)}><Icon name="image" size={15} className="q-photo" /> Photo</button>
           <button type="button" onClick={() => setOpen(true)}><Icon name="video" size={15} className="q-video" /> Video</button>
-          <Link to="/add?pick=event"><Icon name="calendar" size={15} className="q-event" /> Event</Link>
-          <Link to="/jobs?post=1"><Icon name="briefcase" size={15} className="q-job" /> Opportunity</Link>
+          <Link to="/events/new"><Icon name="calendar" size={15} className="q-event" /> Event</Link>
+          <Link to="/jobs/new"><Icon name="briefcase" size={15} className="q-job" /> Opportunity</Link>
         </div>
       </div>
     )
@@ -162,7 +171,7 @@ export function FeedComposer({ onPosted, onCancel, start = false, defaultAudienc
   return (
     <form className="card feed-composer" onSubmit={submit}>
       <div className="fc-audience" role="radiogroup" aria-label="Who is this for?">
-        {AUDIENCES.map((a) => (
+        {POST_AUDIENCES.map((a) => (
           <button key={a.id} type="button" role="radio" aria-checked={audience === a.id} className={audience === a.id ? 'on' : ''} onClick={() => setAudience(a.id)}>
             <Icon name={a.icon} size={14} /> {a.id === 'city' ? city : a.label}
           </button>
@@ -179,15 +188,17 @@ export function FeedComposer({ onPosted, onCancel, start = false, defaultAudienc
         <Avatar user={user} size={36} />
         <div className="fc-fields">
           {audience === 'community' && <input className="fc-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" maxLength={140} />}
-          <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3} autoFocus
-            placeholder={audience === 'city' ? `Tell ${city} what’s happening… use #tags and @names` : audience === 'community' ? 'Start the discussion…' : 'Share with everyone… use #tags and @names'} />
+          <MentionTextarea value={body} onChange={(e) => setBody(e.target.value)} rows={3} autoFocus aria-label="What’s happening"
+            placeholder={audience === 'city' ? `Tell ${city} what’s happening… use #tags and @names` : audience === 'community' ? 'Start the discussion…' : audience === 'followers' ? 'Share with the people who follow you…' : 'Share with everyone… use #tags and @names'} />
         </div>
       </div>
-      <MediaTray media={media} setMedia={setMedia} large />
-      {audience !== 'community' && <p className="meta-dim fc-lifespan"><Icon name="clock" size={12} /> Active for 90 days, then it moves to your archive, where you can bring it back.</p>}
+      <MediaTray media={media} setMedia={setMedia} large max={photosFor(user)} />
+      <PostOptions value={opts} onChange={setOpts} />
+      {audience === 'followers' && <p className="meta-dim fc-lifespan"><Icon name="lock" size={12} /> Only people who follow you can see this. It can’t be loomed.</p>}
+      {['public', 'city'].includes(audience) && <p className="meta-dim fc-lifespan"><Icon name="clock" size={12} /> Active for {lifespanFor(user)}, then it moves to your archive, where you can bring it back.</p>}
       {error && <p className="auth-error" role="alert">{error}</p>}
       <div className="composer-foot">
-        <MediaButtons media={media} setMedia={setMedia} onBusy={setPreparing} />
+        <MediaButtons media={media} setMedia={setMedia} onBusy={setPreparing} max={photosFor(user)} />
         <span className="fc-spacer" />
         <button type="button" className="btn ghost small" onClick={() => (onCancel ? onCancel() : setOpen(false))}>Cancel</button>
         <button className="btn primary small" disabled={!canPost || busy || preparing}>{busy ? 'Posting…' : 'Post'}</button>

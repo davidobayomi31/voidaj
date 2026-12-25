@@ -1,7 +1,7 @@
 // Thread — a full post with vote-ranked, threaded comments. The Reddit
 // structure the CEO wants to keep: communities + comment threads + voting.
 import { useEffect, useRef, useState } from 'react'
-import { useParams, Link, useNavigate } from 'react-router-dom'
+import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom'
 import { findCommunity } from '../communities.js'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
@@ -14,6 +14,9 @@ import { LinkCard } from '../components/LinkCard.jsx'
 import { ReportButton } from '../components/ReportButton.jsx'
 import { PostActions } from '../components/PostActions.jsx'
 import { MediaView } from '../components/Media.jsx'
+import { MentionTextarea } from '../components/Mentions.jsx'
+import { Audience } from '../components/Feed.jsx'
+import { PostDetails } from '../components/PostOptions.jsx'
 
 // Like and dislike on a take (Nuel, Nov 27: "People should be able to like
 // comment also"; Dec 3: "Include dislike in the replies"). A like is an
@@ -50,7 +53,7 @@ function LikeTake({ comment }) {
   )
 }
 
-function CommentNode({ comment, depth, onReplied, onRefresh }) {
+function CommentNode({ comment, depth, closed, onReplied, onRefresh }) {
   const { user } = useApp()
   const navigate = useNavigate()
   const [replying, setReplying] = useState(false)
@@ -73,7 +76,7 @@ function CommentNode({ comment, depth, onReplied, onRefresh }) {
   }
 
   return (
-    <div className={`comment ${depth > 0 ? 'nested' : ''}`}>
+    <div id={`take-${comment.id}`} className={`comment ${depth > 0 ? 'nested' : ''}`}>
       <div className="comment-row">
         <div className="comment-body">
           {comment.hidden ? (
@@ -91,9 +94,11 @@ function CommentNode({ comment, depth, onReplied, onRefresh }) {
               <p className="comment-text"><RichText text={comment.body} /></p>
               <div className="comment-actions">
                 <LikeTake comment={comment} />
-                <button className="link-btn" onClick={() => (user ? setReplying((r) => !r) : navigate('/auth'))}>
-                  <Icon name="reply" size={13} /> Reply
-                </button>
+                {!closed && (
+                  <button className="link-btn" onClick={() => (user ? setReplying((r) => !r) : navigate('/auth'))}>
+                    <Icon name="reply" size={13} /> Reply
+                  </button>
+                )}
                 <ReportButton targetType="comment" targetId={comment.id} />
                 {user && comment.author?.id === user.id && (
                   <button className="link-btn" onClick={() => { if (window.confirm('Delete this take?')) api.deleteComment(comment.id).then(() => onRefresh?.()).catch((err) => setSendError(err.message || 'Couldn’t delete that. Try again.')) }}>
@@ -112,7 +117,7 @@ function CommentNode({ comment, depth, onReplied, onRefresh }) {
           )}
           {comment.replies?.length > 0 && (
             <div className="comment-children">
-              {comment.replies.map((c) => <CommentNode key={c.id} comment={c} depth={depth + 1} onReplied={onReplied} onRefresh={onRefresh} />)}
+              {comment.replies.map((c) => <CommentNode key={c.id} comment={c} depth={depth + 1} closed={closed} onReplied={onReplied} onRefresh={onRefresh} />)}
             </div>
           )}
         </div>
@@ -129,7 +134,7 @@ function TakeBox({ value, onChange, ...rest }) {
   const ref = useRef(null)
   useEffect(() => { const el = ref.current; if (el) { el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px` } }, [value])
   return (
-    <textarea ref={ref} rows={1} value={value} onChange={onChange} autoComplete="off" autoCorrect="on" spellCheck enterKeyHint="send"
+    <MentionTextarea ref={ref} rows={1} value={value} onChange={onChange} autoComplete="off" autoCorrect="on" spellCheck enterKeyHint="send"
       data-1p-ignore data-lpignore="true" className="take-box"
       onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }}
       {...rest} />
@@ -150,6 +155,17 @@ export default function Thread() {
     setData(null); setError(null)
     api.getPost(id).then(setData).catch((e) => setError(e.message))
   }, [id])
+  // From a notification: straight to the take it's about.
+  const [params] = useSearchParams()
+  const take = params.get('take')
+  const ready = !!data
+  useEffect(() => {
+    if (!ready || !take) return
+    const el = document.getElementById(`take-${take}`)
+    el?.scrollIntoView({ block: 'center' }); el?.classList.add('found')
+    const t = setTimeout(() => el?.classList.remove('found'), 4000)
+    return () => clearTimeout(t)
+  }, [ready, take])
   const seoPost = data?.post
   useSeo(seoPost ? { title: seoPost.title || String(seoPost.body || '').slice(0, 60), description: seoPost.body, noindex: isSampleId(seoPost.id) || !!seoPost.author?.sample || !!error } : {})
 
@@ -183,13 +199,14 @@ export default function Thread() {
               <div className="meta-dim">
                 <Link to={`/profile/${post.author.id}`} className="name-link"><strong className="post-author">{post.author.name}</strong></Link> · {post.ago} ago{post.editedAt ? ' · edited' : ''}
                 {community && <> · in <Link to={`/community/${community.id}`} style={{ color: community.accent }}>{community.name}</Link></>}
-                {!community && <> · {post.audience === 'city' ? <><Icon name="map-pin" size={12} /> {post.city}</> : <><Icon name="globe" size={12} /> Public</>}</>}
+                {!community && <> · <Audience post={post} /></>}
                 {user && post.author.id !== user.id && <> · <button type="button" className="link-btn thread-follow" onClick={async () => { if (user.following?.includes(post.author.id)) { if (!(await askConfirm({ title: `Unfollow ${post.author.name}?`, body: 'Their posts will stop showing in your Following tab.', confirm: 'Unfollow', danger: true }))) return } follow(post.author.id, post.author.name) }}><Icon name={user.following?.includes(post.author.id) ? 'check' : 'user-plus'} size={12} /> {user.following?.includes(post.author.id) ? 'Following' : 'Follow'}</button></>}
               </div>
             </div>
             {post.title && <h1 className="thread-title">{post.title}</h1>}
             {post.body && <p className="thread-body"><RichText text={post.body} /></p>}
             {post.body && <LinkCard text={post.body} />}
+            <PostDetails post={post} />
             <MediaView media={post.media} />
             {post.loomOf && !post.loomOf.missing && (
               <Link to={`/post/${post.loomOf.id}`} className="fp-loomed">
@@ -214,7 +231,7 @@ export default function Thread() {
           <span className="meta-dim comments-sort">· most helpful first</span>
         </div>
 
-        {user ? (
+        {post.takesOff ? <p className="meta-dim takes-off"><Icon name="lock" size={13} /> {post.author.id === user?.id ? 'You’ve switched takes off for this post. Switch them on from Edit post.' : 'Takes are off for this post.'}</p> : user ? (
           <form className="card composer thread-composer" onSubmit={addTopComment}>
             <TakeBox value={text} onChange={(e) => setText(e.target.value)} placeholder="Share your take…" aria-label="Share your take" />
             <button className="btn primary small" disabled={!text.trim() || busy}>Post take</button>
@@ -227,8 +244,8 @@ export default function Thread() {
           </div>
         )}
 
-        {comments.length === 0 && <p className="meta-dim empty-note">No takes yet — be the first to share yours.</p>}
-        {comments.map((c) => <CommentNode key={c.id} comment={c} depth={0} onReplied={setData} onRefresh={() => api.getPost(id).then(setData).catch(() => {})} />)}
+        {comments.length === 0 && !post.takesOff && <p className="meta-dim empty-note">No takes yet — be the first to share yours.</p>}
+        {comments.map((c) => <CommentNode key={c.id} comment={c} depth={0} closed={post.takesOff} onReplied={setData} onRefresh={() => api.getPost(id).then(setData).catch(() => {})} />)}
       </section>
       </div>
 
@@ -258,7 +275,7 @@ function ThreadSide({ community, postId }) {
           <span className="community-glyph" style={{ color: community.accent }}><Icon name={community.icon} size={20} /></span>
           <div>
             <Link to={`/community/${community.id}`} className="card-title">{community.name}</Link>
-            <div className="meta-dim"><Icon name="users" size={12} /> {community.memberCount.toLocaleString()} members</div>
+            <div className="meta-dim"><Icon name="users" size={12} /> {community.memberCount.toLocaleString()} {community.memberCount === 1 ? 'member' : 'members'}</div>
           </div>
         </div>
         {community.tagline && <p className="card-desc">{community.tagline}</p>}

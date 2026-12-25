@@ -9,18 +9,25 @@
 //   3. Someone on the VOIDAJ team looks at it exactly as it will appear in
 //      Admin → Ads, and approves or rejects it. Either way the advertiser
 //      is emailed.
-//   4. Payment is agreed by email for now. When Paystack is added, approval
-//      will send a payment link and the ad will go live on payment.
+//   4. The advertiser picks how long it runs and who sees it (one city, one
+//      state, one country or everywhere: Nuel, Dec 23). Where a founder has
+//      set a price for that (server/pricing.js), the price is fixed when they
+//      ask, approval emails them, and the advert goes live once it's paid
+//      for. With no price set it goes live on approval, as before.
 //
 // Email is only a notification here. The queue in Admin is the record, so
 // nothing depends on someone finding the right message in an inbox.
 import crypto from 'crypto'
 import q, { serializeAd, publicUser, getUserById } from './db.js'
 import { requireAuth } from './auth.js'
-import { storeImage, readImage } from './storage.js'
+import { storeImage, readImage, isStoredLink } from './storage.js'
 import * as guard from './guard.js'
 import { twoStepPassed } from './dec18.js'
-import { adReceivedEmail, adDecisionEmail } from './email-templates.js'
+import { AD_DAYS, AD_REACH, priceOf, checkout, sells } from './pricing.js'
+import { cleanCountry, findCountry } from './countries.js'
+import { cleanState } from './regions.js'
+import { money, paymentsReady } from './payments.js'
+import { adReceivedEmail, adDecisionEmail, noticeEmail } from './email-templates.js'
 
 const now = () => Date.now()
 const err = (res, code, msg) => res.status(code).json({ error: msg })
@@ -45,7 +52,22 @@ async function keepImage(dataUrl, folder) {
   return storeImage(dataUrl, folder)
 }
 
-const mine = (row) => ({ ...serializeAd(row), contactEmail: row.contact_email || '', phone: row.phone || '', reviewNote: row.review_note || '', reviewedAt: row.reviewed_at || null })
+// Paid for: live from now for the days they chose. Paying again for one
+// that's still running adds the days to its end.
+sells('ad', {
+  fulfil: async (t, p, meta) => {
+    const row = await t.get('SELECT status, ends_at FROM ads WHERE id = ? FOR UPDATE', p.item_id)
+    const from = row?.status === 'live' && Number(row.ends_at) > now() ? Number(row.ends_at) : now()
+    await t.run("UPDATE ads SET active = 1, status = 'live', paid_at = ?, ends_at = ? WHERE id = ?", now(), from + meta.days * 86400000, p.item_id)
+  },
+  after: async (p) => {
+    guard.sendMail(adsNotifyEmail(), `Advert paid: ${p.label}`, `${p.label} was paid for (${money(Number(p.amount))}) and is live.`).catch(() => {})
+  },
+})
+
+const mine = (row) => ({ ...serializeAd(row), price: row.price ? Number(row.price) : null, paid: !!row.paid_at, contactEmail: row.contact_email || '', phone: row.phone || '', reviewNote: row.review_note || '', reviewedAt: row.reviewed_at || null })
+
+export const whereOf = (row) => (row.reach === 'city' ? row.city : row.reach === 'region' ? `${row.region} State` : row.reach === 'country' ? findCountry(row.country)?.name || row.country : 'everyone')
 
 export function adRoutes(app) {
   // What the advertiser sees about their own requests.
@@ -63,6 +85,14 @@ export function adRoutes(app) {
     let link = clip(b.link, 200)
     if (link && !/^https?:\/\//i.test(link)) link = `https://${link}`
     if (link && !/^https?:\/\/[^\s]+\.[^\s]+$/i.test(link)) return err(res, 400, 'That link doesn’t look right.')
+    const days = AD_DAYS.includes(Number(b.days)) ? Number(b.days) : 30
+    const reach = AD_REACH.some((r) => r.id === b.reach) ? b.reach : 'universal'
+    const city = reach === 'city' ? clip(b.city, 40) : ''
+    const region = reach === 'region' ? cleanState(b.region) : ''
+    const country = reach === 'country' ? cleanCountry(b.country) : ''
+    if (reach === 'city' && city.length < 2) return err(res, 400, 'Which city should see it?')
+    if (reach === 'region' && !region) return err(res, 400, 'Which state should see it?')
+    if (reach === 'country' && !country) return err(res, 400, 'Which country should see it?')
     const open = await q.get("SELECT COUNT(*)::int AS n FROM ads WHERE owner_id = ? AND status = 'pending'", req.userId)
     if ((open?.n || 0) >= MAX_OPEN) return err(res, 429, `You already have ${MAX_OPEN} requests waiting. We’ll review them first.`)
     if (!(await guard.writeGuard(req, res))) return
@@ -72,28 +102,39 @@ export function adRoutes(app) {
       logo = await keepImage(b.logo, 'ads')
       cover = await keepImage(b.cover, 'ads')
     } catch (e) { return err(res, 400, e.message) }
+    // The video was uploaded already (src/upload.js); only its link comes here.
+    const video = b.video && isStoredLink(b.video) && /\.(mp4|webm|mov)$/i.test(String(b.video)) ? String(b.video) : ''
     const id = uid('ad')
     const accent = ACCENT.test(String(b.accent || '')) ? b.accent : '#6B4EFF'
     await q.run(`INSERT INTO ads (id, owner_id, business_name, tagline, cta_label, accent, emoji, reach, active, status,
-      contact_email, phone, link, logo, cover, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, '✨', 'universal', 0, 'pending', ?, ?, ?, ?, ?, ?)`,
-    id, req.userId, businessName, clip(b.tagline, 90), clip(b.ctaLabel, 20) || 'Learn more', accent,
-    contactEmail, clip(b.phone, 30), link, logo, cover, now())
+      contact_email, phone, link, logo, cover, video, created_at, days, city, region, country, price)
+      VALUES (?, ?, ?, ?, ?, ?, '✨', ?, 0, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id, req.userId, businessName, clip(b.tagline, 90), clip(b.ctaLabel, 20) || 'Learn more', accent, reach,
+    contactEmail, clip(b.phone, 30), link, logo, cover, video, now(), days, city, region, country, await priceOf(`ad_${reach}_${days}`))
     const row = await q.get('SELECT * FROM ads WHERE id = ?', id)
 
     // Notifications never block the request: it is already saved.
     const who = req.userRow.name || 'A member'
     guard.sendMail(adsNotifyEmail(), `New advert request: ${businessName}`,
-      `${who} (${req.userRow.email || 'no email'}) asked to advertise “${businessName}”.\n\n“${row.tagline}”\nContact: ${contactEmail}${row.phone ? ` · ${row.phone}` : ''}${link ? `\nLink: ${link}` : ''}\n\nReview it in Admin → Ads.`).catch(() => {})
+      `${who} (${req.userRow.email || 'no email'}) asked to advertise “${businessName}”.\n\n“${row.tagline}”\nContact: ${contactEmail}${row.phone ? ` · ${row.phone}` : ''}${link ? `\nLink: ${link}` : ''}\nRuns for ${days} days, seen by: ${whereOf(row)}\n\nReview it in Admin → Ads.`).catch(() => {})
     const received = adReceivedEmail({ name: who, business: businessName })
     guard.sendMail(contactEmail, received.subject, received.text, received.html).catch(() => {})
     res.json({ ad: mine(row) })
   })
 
-  // The old "pay and go live" is gone: it activated an ad without a payment
-  // or a check. Requests are approved in Admin.
-  app.post('/api/ads/:id/pay', requireAuth, (_req, res) =>
-    err(res, 410, 'Adverts are approved by the VOIDAJ team. We’ll email you once yours is reviewed.'))
+  // Pay for an approved advert, at the price it had when it was asked for.
+  app.post('/api/ads/:id/pay', requireAuth, async (req, res) => {
+    const row = await q.get('SELECT * FROM ads WHERE id = ? AND owner_id = ?', String(req.params.id).slice(0, 40), req.userId)
+    if (!row) return err(res, 404, 'Advert not found.')
+    if (row.status !== 'approved') return err(res, 400, row.status === 'pending' ? 'We’re still reviewing this advert. We’ll email you once it’s approved.' : 'There’s nothing to pay on this advert.')
+    if (!paymentsReady()) return err(res, 503, 'Payments aren’t switched on yet.')
+    if (await guard.over(`buy:${req.userId}`, { max: 20, windowMs: 3600000 })) return err(res, 429, 'That’s a lot of attempts. Try again in a while.')
+    await guard.record(`buy:${req.userId}`)
+    try {
+      const c = await checkout(req, { kind: 'ad', itemId: row.id, amount: Number(row.price), meta: { days: row.days }, back: '/adverts', label: `Advert for ${row.business_name}, ${row.days} days` })
+      res.json(await c.start())
+    } catch (e) { err(res, e.status || 500, e.message) }
+  })
 
   // ── Admin ──────────────────────────────────────────────────────────
   const adminOnly = (req, res, next) => (!req.userRow?.is_admin ? err(res, 403, 'Admins only.') : !twoStepPassed(req) ? res.status(403).json({ error: 'Confirm the code we emailed you first.', code: 'two_step' }) : next())
@@ -113,6 +154,8 @@ export function adRoutes(app) {
     const row = await q.get('SELECT * FROM ads WHERE id = ?', String(req.params.id).slice(0, 40))
     if (!row) return err(res, 404, 'Request not found.')
     const decision = req.body?.decision
+    // 'free': approve without payment, for an advert that has a price.
+    const owed = Number(row.price) > 0 && !row.paid_at && ['pending', 'approved', 'rejected'].includes(row.status)
     if (!['approve', 'reject', 'pause'].includes(decision)) return err(res, 400, 'Choose approve, reject or pause.')
     const note = clip(req.body?.note, 300)
     if (decision === 'reject' && note.length < 3) return err(res, 400, 'Say why, so they know what to change.')
@@ -121,12 +164,18 @@ export function adRoutes(app) {
     // unless a new length is given.
     const days = Math.round(Number(req.body?.days))
     if (req.body?.days != null && !(days >= 1 && days <= 365)) return err(res, 400, 'Pick between 1 and 365 days.')
-    const endsAt = days ? now() + days * 86400000 : (row.status === 'paused' && row.ends_at ? Number(row.ends_at) : now() + 30 * 86400000)
-    if (decision === 'approve') await q.run("UPDATE ads SET active = 1, status = 'live', review_note = '', reviewed_at = ?, ends_at = ? WHERE id = ?", now(), endsAt, row.id)
+    const endsAt = days ? now() + days * 86400000 : (row.status === 'paused' && row.ends_at ? Number(row.ends_at) : now() + (row.days || 30) * 86400000)
+    const waits = decision === 'approve' && owed && req.body?.free !== true
+    if (waits) await q.run("UPDATE ads SET active = 0, status = 'approved', review_note = '', reviewed_at = ?, days = ? WHERE id = ?", now(), days || row.days || 30, row.id)
+    else if (decision === 'approve') await q.run("UPDATE ads SET active = 1, status = 'live', review_note = '', reviewed_at = ?, ends_at = ? WHERE id = ?", now(), endsAt, row.id)
     else if (decision === 'pause') await q.run("UPDATE ads SET active = 0, status = 'paused', reviewed_at = ? WHERE id = ?", now(), row.id)
     else await q.run("UPDATE ads SET active = 0, status = 'rejected', review_note = ?, reviewed_at = ? WHERE id = ?", note, now(), row.id)
 
-    if (row.status === 'pending' && row.contact_email) {
+    if (waits && row.status === 'pending' && row.contact_email) {
+      const mail = noticeEmail({ subject: `Your advert for ${row.business_name} is approved`, name: (await getUserById(row.owner_id))?.name, heading: 'Approved. Pay to go live',
+        paragraphs: [`Your advert is approved to run for ${days || row.days || 30} days. It costs ${money(Number(row.price))}. Open Your adverts on VOIDAJ to pay, and it goes live straight away.`] })
+      guard.sendMail(row.contact_email, mail.subject, mail.text, mail.html).catch(() => {})
+    } else if (row.status === 'pending' && row.contact_email) {
       const decided = adDecisionEmail({ name: (await getUserById(row.owner_id))?.name, business: row.business_name, approved: decision === 'approve', note })
       guard.sendMail(row.contact_email, decided.subject, decided.text, decided.html).catch(() => {})
     }

@@ -4,7 +4,7 @@
 // the member lives (David, Nov 19): the landmark of their own city first
 // (the CN Tower for Toronto), then well-known places around them (Times
 // Square, Niagara Falls, Vancouver for a Canadian). Visitors who haven't
-// signed up get a mix from around the world.
+// signed up see Nigeria.
 //
 // `at` is which part of each photo stays in view, since the hero is a wide
 // strip. `tags` are the cities a photo belongs to. Credits:
@@ -50,7 +50,11 @@ const PHOTO = {
   gizaAerial: P('giza-aerial', '50% 50%', 'cairo'),
 }
 
-// Visitors: the world, with Lagos among it.
+// Visitors who haven't signed up: Nigeria (Nuel, Dec 23: "more Nigerian
+// centred"; London's Tower Bridge was showing).
+const VISITORS = [PHOTO.lagosBridge, PHOTO.lekki, PHOTO.civicTowers, PHOTO.sunsetRooftops, PHOTO.enugu]
+
+// Members somewhere without its own set: the world, with Lagos among it.
 const WORLD = [PHOTO.lagosBridge, PHOTO.timesSquare, PHOTO.towerBridgeSunset, PHOTO.tableMountain, PHOTO.dubaiNight, PHOTO.cnTower]
 
 // By country: its own places first, then ones nearby.
@@ -87,3 +91,4 @@ export function heroPhotos(city, country) {
 }
 
 export const worldHeroPhotos = () => WORLD
+export const visitorHeroPhotos = () => VISITORS

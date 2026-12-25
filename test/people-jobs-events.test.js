@@ -51,11 +51,20 @@ describe('quick jobs', () => {
 })
 
 describe('events', () => {
+  it('refuses an event on a day that has passed', async () => {
+    const { agent } = await signUp('Late Host')
+    const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10)
+    const late = await agent.post('/api/events').send({ title: 'Last week', date: day(-7) })
+    expect(late.status).toBe(400)
+    expect(late.body.error).toMatch(/passed/)
+    expect((await agent.post('/api/events').send({ title: 'Tonight', date: day(0) })).status).toBe(200)
+  })
+
   // Idea #10
   it('lists you as going after you RSVP, and removes you when you RSVP again', async () => {
     const { agent: host } = await signUp('Host')
     const { agent: guest, user: guestUser } = await signUp('Guest')
-    const event = (await host.post('/api/events').send({ title: 'Lagos Tech Meetup', date: '2027-01-15' })).body.event
+    const event = (await host.post('/api/events').send({ title: 'Lagos Tech Meetup', date: '2035-01-15' })).body.event
 
     const going = async () => (await guest.get(`/api/events/${event.id}/people`)).body.going.map((u) => u.id)
 
@@ -71,7 +80,7 @@ describe('events', () => {
     const { agent: host } = await signUp('Host')
     const { agent: guest, user: guestUser } = await signUp('Quiet Guest')
     const { agent: other } = await signUp('Onlooker')
-    const event = (await host.post('/api/events').send({ title: 'Private-ish dinner', date: '2027-02-01', category: 'food', format: 'hybrid' })).body.event
+    const event = (await host.post('/api/events').send({ title: 'Private-ish dinner', date: '2035-02-01', category: 'food', format: 'hybrid' })).body.event
     expect(event).toMatchObject({ category: 'food', format: 'hybrid' })
 
     await guest.post(`/api/events/${event.id}/rsvp`)
@@ -86,7 +95,7 @@ describe('events', () => {
   it('records Interested separately from Going', async () => {
     const { agent: host } = await signUp('Host')
     const { agent: guest } = await signUp('Maybe')
-    const event = (await host.post('/api/events').send({ title: 'Maybe meetup', date: '2027-03-01' })).body.event
+    const event = (await host.post('/api/events').send({ title: 'Maybe meetup', date: '2035-03-01' })).body.event
     expect((await guest.post(`/api/events/${event.id}/rsvp`).send({ status: 'interested' })).body.status).toBe('interested')
     const rsvps = (await guest.get('/api/rsvps')).body
     expect(rsvps.status[event.id]).toBe('interested')
@@ -98,7 +107,7 @@ describe('events', () => {
     const { agent: host } = await signUp('Host')
     const { agent: first } = await signUp('First')
     const { agent: second } = await signUp('Second')
-    const event = (await host.post('/api/events').send({ title: 'Tiny workshop', date: '2027-04-01', capacity: 1 })).body.event
+    const event = (await host.post('/api/events').send({ title: 'Tiny workshop', date: '2035-04-01', capacity: 1 })).body.event
     expect((await first.post(`/api/events/${event.id}/rsvp`)).body.status).toBe('going')
     expect((await second.post(`/api/events/${event.id}/rsvp`)).body.status).toBe('waitlist')
     await first.post(`/api/events/${event.id}/rsvp`) // gives up the place

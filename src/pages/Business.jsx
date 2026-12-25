@@ -17,6 +17,9 @@ import { CoverPicker } from '../components/CoverPicker.jsx'
 import { BusinessLogo, ListingCard, LISTING_KIND, LISTING_STATUS, Verified, naira } from '../components/BusinessBits.jsx'
 import AdBusiness from './AdBusiness.jsx'
 import { countryName } from '../countries.js'
+import { usePaid, PaidNote } from '../components/Plans.jsx'
+import { Overlay } from '../components/Overlay.jsx'
+import { BusinessTools } from '../components/BusinessTools.jsx'
 
 const TABS = ['Posts', 'About', 'Reviews']
 
@@ -27,7 +30,7 @@ function Sheet({ title, onClose, children }) {
     return () => document.removeEventListener('keydown', esc)
   }, [onClose])
   return (
-    <div className="modal-backdrop sheet-backdrop" onClick={onClose}>
+    <Overlay className="sheet-backdrop" onClick={onClose}>
       <div className="sheet biz-sheet" role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head">
           <strong>{title}</strong>
@@ -35,7 +38,7 @@ function Sheet({ title, onClose, children }) {
         </div>
         {children}
       </div>
-    </div>
+    </Overlay>
   )
 }
 
@@ -44,7 +47,7 @@ function Sheet({ title, onClose, children }) {
 function ListingSheet({ business, listing, onClose, onDeleted }) {
   const { user } = useApp()
   const navigate = useNavigate()
-  useEffect(() => { if (!business.isOwner) api.viewListing(business.id, listing.id) }, [business.id, business.isOwner, listing.id])
+  useEffect(() => { if (!business.canManage) api.viewListing(business.id, listing.id) }, [business.id, business.canManage, listing.id])
   const enquire = () => navigate(user ? `/chats?dm=${business.ownerId}&business=${business.id}&listing=${listing.id}` : '/auth')
   const remove = async () => {
     if (!window.confirm(`Delete “${listing.title}”?`)) return
@@ -68,7 +71,7 @@ function ListingSheet({ business, listing, onClose, onDeleted }) {
         </div>
         {listing.area && <div className="lst-detail-where"><Icon name="map-pin" size={13} /> {listing.area}</div>}
         {listing.description && <p>{listing.description}</p>}
-        {business.isOwner ? (
+        {business.canManage ? (
           <>
             <div className="lst-detail-stats">
               <span><Icon name="eye" size={15} /><b>{listing.views}</b> views</span>
@@ -188,7 +191,9 @@ function BusinessPage({ id }) {
     setBiz(null); setMissing(false)
     api.getBusiness(id).then(setBiz).catch(() => setMissing(true))
   }, [id])
-  useEffect(() => { if (biz?.isOwner) api.businessPromotions(biz.id).then(setPromos).catch(() => {}) }, [biz?.id, biz?.isOwner])
+  useEffect(() => { if (biz?.canManage) api.businessPromotions(biz.id).then(setPromos).catch(() => {}) }, [biz?.id, biz?.canManage])
+
+  const paid = usePaid('promotion', () => { api.getBusiness(id).then(setBiz).catch(() => {}); api.businessPromotions(id).then(setPromos).catch(() => {}) })
 
   if (missing) return <div className="page"><div className="card feed-empty"><strong>We couldn’t find that business.</strong><Link to="/businesses">Explore businesses</Link></div></div>
   if (!biz) return <div className="page"><p className="meta-dim" style={{ marginTop: 40 }}>Loading…</p></div>
@@ -208,12 +213,12 @@ function BusinessPage({ id }) {
     <div className="page biz-page">
       <div className="biz-grid">
         <section className="card biz-hero">
-          <div className="biz-cover">{biz.cover ? <img src={biz.cover} alt="" /> : <Icon name="store" size={34} />}</div>
+          <div className="biz-cover" data-look={biz.look}>{biz.cover ? <img src={biz.cover} alt="" /> : <Icon name="store" size={34} />}</div>
           <div className="biz-logo"><BusinessLogo business={biz} size={88} /></div>
           <h1>{biz.name} <Verified on={biz.verified} size={18} /></h1>
           <p className="meta-dim">{biz.categoryLabel}</p>
           <span className="biz-where"><Icon name="map-pin" size={13} /> {[biz.area, biz.city, countryName(biz.country)].filter(Boolean).join(', ')}</span>
-          {biz.isOwner ? (
+          {biz.canManage ? (
             <div className="biz-actions">
               <button className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={15} /> Add listing</button>
               <Link to={`/business/${biz.id}/edit`} className="btn ghost"><Icon name="edit" size={15} /> Edit</Link>
@@ -225,7 +230,7 @@ function BusinessPage({ id }) {
                 <Icon name={biz.isFollowing ? 'check' : 'plus'} size={15} /> {biz.isFollowing ? 'Following' : 'Follow'}
               </button>
               {/* An admin can take a business down (Nuel, Dec 3). */}
-              {user?.admin && (
+              {user?.isAdmin && (
                 <button className="btn danger" onClick={async () => {
                   if (!window.confirm(`Take down ${biz.name}? Its page, listings and reviews are removed for everyone.`)) return
                   try { await api.deleteBusiness(biz.id); navigate('/businesses', { replace: true }) } catch (e) { window.alert(e.message) }
@@ -238,9 +243,9 @@ function BusinessPage({ id }) {
             <div><b>{biz.followers}</b><span>Followers</span></div>
             <div><b>{biz.rating.count ? `${biz.rating.avg}/5` : '—'}</b><span>Reviews</span></div>
           </div>
-          {biz.isOwner && biz.stats && (
+          {biz.canManage && biz.stats && (
             <div className="biz-owner-stats">
-              <span className="meta-dim">Only you see this</span>
+              <span className="meta-dim">{biz.isOwner ? 'Only you and your team see this' : 'You’re on this team'}</span>
               <div><Icon name="eye" size={15} /> <b>{biz.stats.views}</b> page views</div>
               <div><Icon name="message-circle" size={15} /> <b>{biz.stats.enquiries}</b> enquiries</div>
               {live.length > 0 && <div><Icon name="megaphone" size={15} /> <b>{live.length}</b> live {live.length === 1 ? 'promotion' : 'promotions'}</div>}
@@ -249,6 +254,8 @@ function BusinessPage({ id }) {
         </section>
 
         <div className="biz-content">
+          {biz.canManage && <BusinessTools business={biz} />}
+          <PaidNote state={paid}>Payment received. Your promotion is live.</PaidNote>
           <div className="seg float-bar">
             {TABS.map((t) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t}</button>)}
           </div>
@@ -264,9 +271,9 @@ function BusinessPage({ id }) {
               {shown.length === 0 ? (
                 <section className="card feed-empty">
                   <Icon name="image" size={28} />
-                  <strong>{biz.isOwner ? 'Showcase what you offer' : 'Nothing listed here yet'}</strong>
-                  <span className="meta-dim">{biz.isOwner ? 'Post your products, services, properties or offers. People can enquire through Chat.' : 'Follow to hear when they post.'}</span>
-                  {biz.isOwner && <button className="btn primary small" onClick={() => setAdding(true)}><Icon name="plus" size={14} /> Add listing</button>}
+                  <strong>{biz.canManage ? 'Showcase what you offer' : 'Nothing listed here yet'}</strong>
+                  <span className="meta-dim">{biz.canManage ? 'Post your products, services, properties or offers. People can enquire through Chat.' : 'Follow to hear when they post.'}</span>
+                  {biz.canManage && <button className="btn primary small" onClick={() => setAdding(true)}><Icon name="plus" size={14} /> Add listing</button>}
                 </section>
               ) : (
                 <div className="lst-grid stagger">
@@ -296,7 +303,7 @@ function BusinessPage({ id }) {
 
           {tab === 'Reviews' && <Reviews business={biz} />}
 
-          {biz.isOwner && promos.length > 0 && (
+          {biz.canManage && promos.length > 0 && (
             <section className="card biz-promos">
               <h2>Promotions</h2>
               <ul>

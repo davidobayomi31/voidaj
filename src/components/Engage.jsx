@@ -17,6 +17,8 @@ import { Avatar } from './bits.jsx'
 import { toast } from './Toast.jsx'
 import { findCommunity } from '../communities.js'
 import { useFavorites, stashOf, stash, removeFavorite, STASH_COLLECTIONS } from '../favorites.js'
+import { MentionTextarea } from './Mentions.jsx'
+import { Overlay } from './Overlay.jsx'
 
 export const SPARKS = [
   { id: 'spark', emoji: '⚡', label: 'Spark', sub: 'Appreciate' },
@@ -35,7 +37,7 @@ export function RichText({ text }) {
   return text.split(TOKEN).map((part, i) => {
     if (i % 2 === 0) return part
     if (part[0] === '#') return <Link key={i} className="rt-tag" to={`/tag/${part.slice(1).toLowerCase()}`} onClick={(e) => e.stopPropagation()}>{part}</Link>
-    return <Link key={i} className="rt-mention" to={`/u/${part.slice(1).replace(/\.$/, '').toLowerCase()}`} onClick={(e) => e.stopPropagation()}>{part}</Link>
+    return <Link key={i} className="rt-mention" to={`/u/${part.slice(1).replace(/\.+$/, '').toLowerCase()}`} onClick={(e) => e.stopPropagation()}>{part}</Link>
   })
 }
 
@@ -204,7 +206,7 @@ export function LoomSheet({ post, onClose, onLoomed }) {
   }
 
   return (
-    <div className="modal-backdrop sheet-backdrop" onClick={onClose}>
+    <Overlay className="sheet-backdrop" onClick={onClose}>
       <div className="sheet eg-sheet" role="dialog" aria-label="Loom this post" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head">
           {step !== 'menu' && !done && <button className="icon-btn subtle" onClick={() => setStep('menu')} aria-label="Back"><Icon name="back" size={18} /></button>}
@@ -225,7 +227,7 @@ export function LoomSheet({ post, onClose, onLoomed }) {
         ) : (
           <>
             <div className="eg-quote"><Avatar user={post.author} size={28} /><span><b>{post.author.name}</b><em>{excerpt}</em></span></div>
-            <textarea className="eg-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500}
+            <MentionTextarea className="eg-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500}
               placeholder={step === 'chat' ? 'Add a message (optional)…' : 'Add your thoughts (optional)…'} />
             {step === 'feed' && (
               <>
@@ -259,7 +261,7 @@ export function LoomSheet({ post, onClose, onLoomed }) {
           </>
         )}
       </div>
-    </div>
+    </Overlay>
   )
 }
 
@@ -273,7 +275,7 @@ export function StashSheet({ item, onClose }) {
     return () => document.removeEventListener('keydown', esc)
   }, [onClose])
   return (
-    <div className="modal-backdrop sheet-backdrop" onClick={onClose}>
+    <Overlay className="sheet-backdrop" onClick={onClose}>
       <div className="sheet eg-sheet" role="dialog" aria-label="Add to your Stash" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head">
           <span className="eg-sheet-mark stash"><Icon name="bookmark" size={20} /></span>
@@ -294,7 +296,7 @@ export function StashSheet({ item, onClose }) {
           <button className="btn primary" onClick={() => { stash(item, pick); onClose() }}>{saved ? 'Move' : 'Stash'}</button>
         </div>
       </div>
-    </div>
+    </Overlay>
   )
 }
 
@@ -310,7 +312,11 @@ export function EngageBar({ post, stashItem, onLoomed }) {
       <footer className="eg-bar">
         <SparkButton post={post} onChange={(p) => setSparks(p.sparks)} />
         <Link to={`/post/${post.id}`} className="eg-act" aria-label="Take"><Icon name="chat" size={18} /> <span>Take</span></Link>
-        <button type="button" className="eg-act" onClick={() => setSheet('loom')} aria-label="Loom"><Icon name="shuffle" size={18} /> <span>Loom</span></button>
+        {/* Always there; on a followers-only post it says why it can't be used
+            (Nuel, Dec 24: "No loom"). */}
+        {post.audience === 'followers'
+          ? <button type="button" className="eg-act eg-off" aria-label="Loom (not for followers-only posts)" onClick={() => toast('This post is for followers only, so it can’t be loomed', 'lock')}><Icon name="shuffle" size={18} /> <span>Loom</span></button>
+          : <button type="button" className="eg-act" onClick={() => setSheet('loom')} aria-label="Loom"><Icon name="shuffle" size={18} /> <span>Loom</span></button>}
         <button type="button" className={`eg-act ${stashed ? 'on stash' : ''}`} onClick={() => setSheet('stash')} aria-label="Stash" aria-pressed={stashed}><Icon name="bookmark" size={18} /> <span>Stash</span></button>
       </footer>
       {/* Rendered at the page's root: a post card's entry animation would

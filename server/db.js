@@ -6,6 +6,9 @@
 // function no persistent disk, so the data had to move somewhere that
 // outlives a single request. Every read below is therefore async.
 import pg from 'pg'
+import { activePlan, infoOf } from './plan-time.js'
+import { entitlementsFor } from './plans.js'
+import { attachDatabasePool } from '@vercel/functions'
 import crypto from 'crypto'
 import { featuresFor } from './countries.js'
 import { SUPABASE_ROOT_CA } from './supabase-ca.js'
@@ -48,9 +51,15 @@ export const pool = new pg.Pool({
   ssl: sslOptions(),
   // Serverless functions come and go; don't hold a large idle pool open.
   max: Number(process.env.PG_POOL_MAX || 5),
-  idleTimeoutMillis: 10_000,
+  idleTimeoutMillis: 5_000,
   connectionTimeoutMillis: 15_000,
 })
+// Vercel pauses a copy of the server between requests, and a paused copy
+// never gets to close its idle connections. Several updates in a row left
+// enough of them open to fill the pooler (200), and live requests failed
+// (Dec 24). This keeps a copy awake just long enough to let go of them. It
+// does nothing outside Vercel.
+attachDatabasePool(pool)
 
 // The queries below are written with SQLite-style "?" placeholders because
 // that is how they were first written and they read better; Postgres wants
@@ -67,14 +76,16 @@ const toPg = (sql) => {
 // "max client connections reached" made profiles fail on Explore), wait a
 // moment and try again rather than failing the request straight away.
 const FULL = (e) => /EMAXCONN|too many (clients|connections)|remaining connection slots/i.test(e?.message || '') || e?.code === '53300'
-async function query(sql, args) {
-  for (let attempt = 0; ; attempt++) {
-    try { return await pool.query(toPg(sql), args) } catch (e) {
-      if (!FULL(e) || attempt >= 3) throw e
-      await new Promise((r) => setTimeout(r, 150 * 2 ** attempt + Math.random() * 100))
+const TRIES = 6 // about 5 seconds in all
+export async function whenFree(work) {
+  for (let attempt = 1; ; attempt++) {
+    try { return await work() } catch (e) {
+      if (!FULL(e) || attempt >= TRIES) throw e
+      await new Promise((r) => setTimeout(r, 150 * 2 ** (attempt - 1) + Math.random() * 100))
     }
   }
 }
+const query = (sql, args) => whenFree(() => pool.query(toPg(sql), args))
 export const q = {
   get: async (sql, ...args) => (await query(sql, args)).rows[0],
   all: async (sql, ...args) => (await query(sql, args)).rows,
@@ -447,6 +458,8 @@ ALTER TABLE ads ADD COLUMN IF NOT EXISTS logo TEXT DEFAULT '';
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS cover TEXT DEFAULT '';
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS review_note TEXT DEFAULT '';
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS reviewed_at BIGINT;
+-- A short silent video instead of the cover photo (Nuel, Dec 20).
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS video TEXT DEFAULT '';
 -- An advert's run ends by itself (Nuel, Dec 6: "I thought they stay for given time then go down?").
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS ends_at BIGINT;
 -- Jobs that need more than one person (Nuel, Dec 11). Each hire is its own
@@ -558,6 +571,17 @@ UPDATE jobs SET remote = 1 WHERE category IN ('tech-support', 'tutoring') AND re
 -- communicating to you from… from a community, for a job, about an
 -- event"). JSON: { kind, id, title, sub, image, link }.
 ALTER TABLE dm_messages ADD COLUMN IF NOT EXISTS context TEXT DEFAULT '';
+-- Disappearing messages (Nuel, Dec 20): a timer either person sets for the
+-- conversation; messages sent while it's on vanish when it runs out.
+ALTER TABLE dm_messages ADD COLUMN IF NOT EXISTS expires_at BIGINT;
+CREATE TABLE IF NOT EXISTS dm_vanish (
+  a_id TEXT NOT NULL,
+  b_id TEXT NOT NULL,
+  seconds INTEGER NOT NULL DEFAULT 0,
+  set_by TEXT,
+  set_at BIGINT,
+  PRIMARY KEY (a_id, b_id)
+);
 
 -- The bell on a profile (Nuel, Dec 5): get a notification whenever that
 -- one account posts, without having to follow them.
@@ -760,8 +784,8 @@ CREATE INDEX IF NOT EXISTS users_referred_by ON users (referred_by);
 -- that Resident unlocks.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS unlock_tier INTEGER DEFAULT 0;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_title TEXT DEFAULT '';
--- Neighbour's disappearing messages: when a direct message is deleted.
-ALTER TABLE dm_messages ADD COLUMN IF NOT EXISTS expires_at BIGINT;
+-- "Works at" on the profile (Nuel, Dec 24).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS works_at TEXT DEFAULT '';
 -- Which referral unlocks are actually locked (David, Dec 23: "we're just
 -- new", so they start open). One row per unlock; no row means open to
 -- everyone. Admins switch them in Dashboard Settings -> Referral unlocks.
@@ -820,6 +844,8 @@ CREATE TABLE IF NOT EXISTS event_announcements (
 );
 CREATE INDEX IF NOT EXISTS event_announcements_event ON event_announcements (event_id, created_at);
 ALTER TABLE chats ADD COLUMN IF NOT EXISTS event_id TEXT;
+-- Who put someone in a private group (NULL when they joined or made it).
+ALTER TABLE chat_members ADD COLUMN IF NOT EXISTS added_by TEXT;
 
 -- Jobs & Services note: the poster shortlists and hires, an agreement is
 -- written down, the job moves Open → Worker selected → In progress →
@@ -1238,6 +1264,173 @@ CREATE TABLE IF NOT EXISTS banned_emails (
   created_by TEXT,
   created_at BIGINT
 );
+-- ── Dec 24 ──
+-- The badge or level someone shows on their photo.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_badge TEXT DEFAULT '';
+-- Posts: where it's about, a category, and takes (replies) switched off.
+-- audience can also be 'followers' (server/post-access.js).
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS location TEXT DEFAULT '';
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS category TEXT;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS takes_off INTEGER DEFAULT 0;
+-- Communities: no chat rooms, only staff can post, and whether people who
+-- haven't joined an open community see its latest chat. Rooms used to say
+-- they were only for their members, so nothing said before this column
+-- existed is ever shown.
+ALTER TABLE communities ADD COLUMN IF NOT EXISTS chat_off INTEGER DEFAULT 0;
+ALTER TABLE communities ADD COLUMN IF NOT EXISTS staff_posts INTEGER DEFAULT 0;
+ALTER TABLE communities ADD COLUMN IF NOT EXISTS preview_off INTEGER DEFAULT 0;
+ALTER TABLE communities ADD COLUMN IF NOT EXISTS preview_from BIGINT;
+UPDATE communities SET preview_from = (EXTRACT(EPOCH FROM now()) * 1000)::bigint WHERE preview_from IS NULL;
+-- Events: when it ends, and tickets (server/tickets.js).
+ALTER TABLE events ADD COLUMN IF NOT EXISTS end_time TEXT DEFAULT '';
+ALTER TABLE events ADD COLUMN IF NOT EXISTS paid INTEGER DEFAULT 0;
+CREATE TABLE IF NOT EXISTS event_ticket_types (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  price BIGINT NOT NULL DEFAULT 0,
+  quantity INTEGER,
+  position INTEGER DEFAULT 0,
+  active INTEGER DEFAULT 1,
+  created_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS event_ticket_types_event ON event_ticket_types (event_id);
+CREATE TABLE IF NOT EXISTS event_tickets (
+  id TEXT PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  event_id TEXT NOT NULL,
+  type_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  purchase_id TEXT,
+  created_at BIGINT,
+  used_at BIGINT,
+  used_by TEXT
+);
+CREATE INDEX IF NOT EXISTS event_tickets_event ON event_tickets (event_id, user_id);
+CREATE INDEX IF NOT EXISTS event_tickets_user ON event_tickets (user_id);
+-- Chats (server/chat-extras.js).
+ALTER TABLE dm_messages ADD COLUMN IF NOT EXISTS reply_to TEXT;
+ALTER TABLE dm_messages ADD COLUMN IF NOT EXISTS edited_at BIGINT;
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS reply_to TEXT;
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS edited_at BIGINT;
+CREATE TABLE IF NOT EXISTS message_reactions (
+  kind TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  emoji TEXT NOT NULL,
+  created_at BIGINT,
+  PRIMARY KEY (kind, message_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS chat_prefs (
+  user_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  chat_id TEXT NOT NULL,
+  muted INTEGER DEFAULT 0,
+  archived_at BIGINT,
+  PRIMARY KEY (user_id, kind, chat_id)
+);
+-- Prices, plans and purchases (server/pricing.js). Amounts are in kobo;
+-- ticket_percent is in hundredths of a percent.
+CREATE TABLE IF NOT EXISTS prices (
+  id TEXT PRIMARY KEY,
+  amount BIGINT NOT NULL,
+  updated_by TEXT,
+  updated_at BIGINT
+);
+CREATE TABLE IF NOT EXISTS purchases (
+  id TEXT PRIMARY KEY,
+  reference TEXT NOT NULL UNIQUE,
+  user_id TEXT NOT NULL,
+  payee_id TEXT,
+  kind TEXT NOT NULL,
+  item_id TEXT DEFAULT '',
+  amount BIGINT NOT NULL,
+  fee BIGINT NOT NULL DEFAULT 0,
+  share BIGINT NOT NULL DEFAULT 0,
+  currency TEXT DEFAULT 'NGN',
+  status TEXT NOT NULL,
+  label TEXT DEFAULT '',
+  meta TEXT DEFAULT '{}',
+  created_at BIGINT,
+  paid_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS purchases_user ON purchases (user_id, created_at);
+CREATE INDEX IF NOT EXISTS purchases_item ON purchases (kind, item_id, status);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan TEXT DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_until BIGINT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_noticed INTEGER DEFAULT 0;
+-- Subscriptions (server/plans.js): time waiting after the current plan, and
+-- whether they've said they won't renew.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_queue TEXT DEFAULT '[]';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_cancelled INTEGER DEFAULT 0;
+-- The look a paid plan lets them pick for their digital card and profile,
+-- and for a business page, with one listing pinned to the top.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS card_style TEXT DEFAULT '';
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS style TEXT DEFAULT '';
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS pinned_listing TEXT DEFAULT '';
+-- Ticket commission that isn't the standard one, for an organiser or a single
+-- event. kind: 'managed' (VOIDAJ helps run it, priced in prices) or 'agreed'
+-- (percent, in hundredths).
+CREATE TABLE IF NOT EXISTS ticket_rates (
+  scope TEXT NOT NULL,
+  ref_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  percent INTEGER,
+  note TEXT DEFAULT '',
+  created_by TEXT,
+  created_at BIGINT,
+  PRIMARY KEY (scope, ref_id)
+);
+-- What a founder changed about a plan, or a plan they added. The row
+-- '_limits' is the switch for enforcing limits (on_sale = 1 means on), and
+-- '_ticket_share' for taking ticket commission from the organiser.
+CREATE TABLE IF NOT EXISTS plan_settings (
+  id TEXT PRIMARY KEY,
+  name TEXT DEFAULT '',
+  blurb TEXT DEFAULT '',
+  rank INTEGER DEFAULT 5,
+  on_sale INTEGER DEFAULT 0,
+  gives TEXT DEFAULT '{}',
+  updated_by TEXT,
+  updated_at BIGINT
+);
+-- Extra room bought on its own, for a month or a year.
+CREATE TABLE IF NOT EXISTS extra_slots (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  entitlement TEXT NOT NULL,
+  amount INTEGER NOT NULL DEFAULT 1,
+  until BIGINT NOT NULL,
+  created_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS extra_slots_user ON extra_slots (user_id, until);
+-- People who help run a business page.
+CREATE TABLE IF NOT EXISTS business_team (
+  business_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  created_at BIGINT,
+  PRIMARY KEY (business_id, user_id)
+);
+-- Adverts: how long and where, chosen by the advertiser, and what it cost
+-- when they asked. reach: 'universal', 'country', 'region' or 'city'
+-- ('local' is the older name for a city advert).
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS days INTEGER;
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS country TEXT DEFAULT '';
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS region TEXT DEFAULT '';
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS price BIGINT;
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS paid_at BIGINT;
+ALTER TABLE business_promotions ADD COLUMN IF NOT EXISTS via TEXT DEFAULT '';
+-- A job or service its owner paid to bump up (server/pricing.js): when, and
+-- until when it stays above the others.
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS bumped_at BIGINT;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS bumped_until BIGINT;
+-- Extras bought by the month, { id: until } (server/plan-time.js), and what
+-- they let someone pick. profile_style is NULL until they choose one apart
+-- from their card's.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS addons TEXT DEFAULT '{}';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_style TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS decor TEXT DEFAULT '';
 `
 
 // ── Roles ────────────────────────────────────────────────────────────
@@ -1273,7 +1466,7 @@ export function init() {
 }
 
 async function applySchema() {
-  const client = await pool.connect()
+  const client = await whenFree(() => pool.connect())
   const current = async () =>
     (await client.query('SELECT version FROM schema_meta WHERE id = 1')).rows[0]?.version
   try {
@@ -1303,7 +1496,7 @@ async function applySchema() {
 // Run several writes as one unit on a single connection, so a failure
 // half-way leaves nothing behind (used by the seeder).
 export async function transaction(fn) {
-  const client = await pool.connect()
+  const client = await whenFree(() => pool.connect())
   const runner = {
     get: async (sql, ...a) => (await client.query(toPg(sql), a)).rows[0],
     all: async (sql, ...a) => (await client.query(toPg(sql), a)).rows,
@@ -1490,6 +1683,7 @@ export async function journey(row) {
     progress: Math.min(100, Math.round(((points - level.at) / (next.at - level.at)) * 100)),
     levels: LEVELS, stats,
     badges: earned,
+    canMakeBadge: custom.length < (await entitlementsFor(row)).badges,
     custom: custom.map((c) => ({ id: c.id, name: c.name, style: c.style, image: c.image || '', hidden: !!c.hidden, custom: true, how: 'Made by you' })),
     catalog: BADGES.map(({ test, ...b }) => ({ ...b, earned: earned.some((e) => e.id === b.id) })),
   }
@@ -1498,6 +1692,7 @@ export async function journey(row) {
 // Pure — no database access — so it stays synchronous.
 export function publicUser(row) {
   if (!row) return null
+  const { gives } = infoOf(row)
   return {
     active: isActive(row), lastSeenAt: row.last_seen_at ?? null,
     id: row.id, name: row.name, handle: row.handle,
@@ -1508,7 +1703,7 @@ export function publicUser(row) {
     // Referral unlocks (server/unlocks.js): the custom title Resident
     // unlocks (only settable once unlocked), and a gold ring round the
     // photo for Community Pillars.
-    customTitle: row.custom_title || '',
+    customTitle: row.custom_title || '', worksAt: row.works_at || '',
     ...((row.unlock_tier ?? 0) >= 4 ? { ring: 'gold' } : {}),
     ...visibleLocation(row), color: row.color, bio: row.bio,
     interests: json(row.interests), goals: json(row.goals), skills: json(row.skills),
@@ -1521,6 +1716,13 @@ export function publicUser(row) {
     // Badges given when a verification request is approved (dec18.js):
     // 'account', 'business', 'pro:<trade>'. Join date gives the years badge.
     verifiedKinds: json(row.verified_kinds), joinedAt: row.created_at ? Number(row.created_at) : null,
+    // The badge or level they chose to show on their photo (PUT /api/me/photo-badge).
+    photoBadge: json(row.photo_badge || 'null', null),
+    // A paid plan's Plus badge (server/pricing.js). Not a verification.
+    ...(activePlan(row).plan ? { plus: activePlan(row).plan, plusName: infoOf(row).name } : {}),
+    ...(row.card_style && gives.cardStyles ? { look: row.card_style } : {}),
+    ...((row.profile_style ?? row.card_style) && gives.profileStyles ? { profileLook: row.profile_style ?? row.card_style } : {}),
+    ...(row.decor && gives.decor ? { decor: row.decor } : {}),
     // Country follows the same "hidden" location setting as city.
     country: row.privacy === 'hidden' ? null : (row.country || 'NG'),
   }
@@ -1540,6 +1742,7 @@ export const DEFAULT_SETTINGS = {
   largeText: false,
   language: 'en',
   theme: 'dark', // 'system' | 'light' | 'dark' — dark by default, like the mockups
+  accent: 'mono', // colour theme: 'mono' | 'blue' | 'violet' | 'green' | 'orange' | 'rose'
 }
 export function readSettings(row) {
   const s = json(row?.settings, {})
@@ -1554,9 +1757,9 @@ export async function selfUser(row) {
   if (!row) return null
   const [communities, connections, following, followers] = await Promise.all([
     q.all('SELECT community_id AS id, role FROM memberships WHERE user_id = ?', row.id),
-    q.all('SELECT other_id FROM connections WHERE user_id = ?', row.id),
+    q.all('SELECT c.other_id FROM connections c JOIN users u ON u.id = c.other_id WHERE c.user_id = ? AND u.deleted_at IS NULL', row.id),
     q.all('SELECT followee_id FROM follows WHERE follower_id = ?', row.id),
-    q.get('SELECT COUNT(*)::int AS n FROM follows WHERE followee_id = ?', row.id),
+    q.get('SELECT COUNT(*)::int AS n FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ? AND u.deleted_at IS NULL', row.id),
   ])
   return {
     ...publicUser(row),
@@ -1587,11 +1790,22 @@ export async function selfUser(row) {
     country: row.country || 'NG',
     features: featuresFor(row.country || 'NG'),
     emailConfirmed: !!row.email_confirmed_at || !!row.is_seed,
+    plan: activePlan(row).plan, planUntil: activePlan(row).until,
+    // What the composer and the digital card need to know about the plan.
+    planGives: infoOf(row).gives,
   }
 }
 
 export const getUserById = (id) => q.get('SELECT * FROM users WHERE id = ?', id)
 export const getUserByEmail = (email) => q.get('SELECT * FROM users WHERE email = ?', String(email).toLowerCase())
+// Sign in with an email or a username (Nuel, Dec 20). Handles are stored
+// with their @, and "nuel" or "@nuel" both work.
+export const getUserByLogin = (login) => {
+  const v = String(login || '').trim()
+  if (v.includes('@') && !v.startsWith('@')) return getUserByEmail(v)
+  const handle = '@' + v.replace(/^@+/, '')
+  return handle.length > 1 ? q.get('SELECT * FROM users WHERE LOWER(handle) = LOWER(?) AND deleted_at IS NULL', handle) : Promise.resolve(null)
+}
 
 // ── Post / comment serialization with live scores ────────────────────
 async function myVote(viewerId, type, id) {
@@ -1636,13 +1850,14 @@ export async function serializePost(row, viewerId, { nested = false } = {}) {
     id: row.id, communityId: row.community_id, title: row.title, body: row.body,
     audience: row.audience || 'community', city: row.city || '',
     editedAt: row.edited_at ? Number(row.edited_at) : null,
+    location: row.location || '', category: row.category || null, takesOff: !!row.takes_off,
     community: community ? { id: community.id, name: community.name, accent: community.accent, cover: community.cover || '' } : null,
     media: json(row.media), pinned: !!row.pinned, hidden: !!row.hidden, author,
     score: row.base_score + score,
     myVote: mine,
     commentCount: countRow.n, createdAt: row.created_at, ago: timeAgo(row.created_at),
     sparks, loomCount: loomRow.n, views: Number(seenRow?.n || 0),
-    loomOf: original && !original.hidden ? await serializePost(original, viewerId, { nested: true }) : row.loom_of ? { missing: true } : null,
+    loomOf: original && !original.hidden && original.audience !== 'followers' ? await serializePost(original, viewerId, { nested: true }) : row.loom_of ? { missing: true } : null,
   }
 }
 
@@ -1720,6 +1935,7 @@ export async function serializeCommunity(row, viewerId) {
     createdBy: row.created_by ?? null,
     trending: !!row.trending,
     joined: !!membership, role: membership?.role ?? null,
+    chatOff: !!row.chat_off, staffPosts: !!row.staff_posts, chatPreview: !row.needs_approval && !row.preview_off && !row.chat_off,
     needsApproval: !!row.needs_approval, requested: !membership && !!requested,
     rating: { avg: Math.round(agg.avg * 10) / 10, count: agg.n, mine: mine?.stars ?? 0 },
     live: liveRow.n > 0,
@@ -1727,6 +1943,10 @@ export async function serializeCommunity(row, viewerId) {
 }
 
 // ── Jobs ─────────────────────────────────────────────────────────────
+// Bumped up listings first, the latest bump at the top, then the newest.
+export const bumpedFirst = () => `CASE WHEN bumped_until > ${Date.now()} THEN bumped_at ELSE 0 END DESC, created_at DESC`
+export const bumpedUntil = (row) => (Number(row.bumped_until) > Date.now() ? Number(row.bumped_until) : null)
+
 export async function serializeJob(row, viewerId) {
   const isPoster = viewerId && viewerId === row.poster_id
   const [posterRow, countRow, offerRow, mineRow, offers] = await Promise.all([
@@ -1745,7 +1965,7 @@ export async function serializeJob(row, viewerId) {
   const poster = publicUser(posterRow) || { id: row.poster_id, name: 'Unknown', color: '#888' }
   return {
     id: row.id, title: row.title, category: row.category, description: row.description,
-    area: row.area, city: row.city, budget: row.budget, verifiedOnly: !!row.verified_only,
+    area: row.area, city: row.city, budget: row.budget, verifiedOnly: !!row.verified_only, membersToo: Number(row.verified_only) === 2,
     verified: !!row.verified || !!posterRow?.id_verified,
     timing: row.timing || 'Flexible', remote: !!row.remote, openToOffers: row.open_to_offers !== 0,
     kind: row.kind === 'service' ? 'service' : 'job', opportunity: row.opportunity || 'paid',
@@ -1755,7 +1975,7 @@ export async function serializeJob(row, viewerId) {
     status: row.status, poster, interested: countRow.n, offerCount: offerRow.n,
     iInterested: !!mineRow, myOffer: mineRow?.offer || '', myOfferNote: mineRow?.offer_note || '',
     offers: offers ? offers.map((o) => ({ user: publicUser(o), offer: o.offer || '', note: o.offer_note || '', ago: timeAgo(o.offered_at) })) : undefined,
-    createdAt: row.created_at, ago: timeAgo(row.created_at),
+    createdAt: row.created_at, ago: timeAgo(row.created_at), bumpedUntil: bumpedUntil(row),
   }
 }
 
@@ -1771,7 +1991,8 @@ export async function serializeChat(row, viewerId) {
   return {
     id: row.id, name: row.name, description: row.description, communityId: row.community_id, eventId: row.event_id || null,
     accent: row.accent, memberCount: countRow.n, joined: !!memberRow, createdAt: row.created_at,
-    lastMessage: last ? (last.body || mediaLabel(last.media)) : null, lastAt: last?.created_at ?? row.created_at,
+    // What's said in a room is only for the people in it.
+    lastMessage: last && memberRow ? (last.body || mediaLabel(last.media)) : null, lastAt: last?.created_at ?? row.created_at,
   }
 }
 
@@ -1786,7 +2007,7 @@ export function serializeDm(row) {
     id: row.id, fromId: row.from_id, toId: row.to_id, body: row.body, media: json(row.media),
     context: row.context ? json(row.context, null) : null,
     createdAt: row.created_at, ago: timeAgo(row.created_at), read: !!row.read,
-    // Disappearing messages (a referral unlock): when it goes for good.
+    // Disappearing messages: when it goes for good.
     expiresAt: row.expires_at ? Number(row.expires_at) : null,
   }
 }
@@ -1811,6 +2032,7 @@ export function serializeEvent(row) {
     audience: row.audience || 'community', city: row.city || '',
     category: row.category || null, format: row.format || 'in-person', capacity: row.capacity ?? null,
     country: row.country || 'NG', timezone: row.timezone || 'Africa/Lagos', inviteOnly: !!row.invite_only,
+    endTime: row.end_time || '', paid: !!row.paid,
     updatedAt: row.updated_at || null, createdAt: row.created_at == null ? null : Number(row.created_at),
     lat: row.lat ?? null, lon: row.lon ?? null,
     expiresAt: row.expires_at == null ? null : Number(row.expires_at), ended: row.expires_at != null && Number(row.expires_at) <= Date.now(),
@@ -1821,8 +2043,8 @@ export function serializeAd(row) {
   return {
     id: row.id, businessName: row.business_name, tagline: row.tagline,
     ctaLabel: row.cta_label, accent: row.accent, emoji: row.emoji,
-    city: row.city || 'Lagos', reach: row.reach || 'local',
-    logo: row.logo || '', cover: row.cover || '', link: row.link || '', status: row.status || 'live',
+    city: row.city || 'Lagos', reach: row.reach || 'local', country: row.country || '', region: row.region || '', days: row.days || null,
+    logo: row.logo || '', cover: row.cover || '', video: row.video || '', link: row.link || '', status: row.status || 'live',
     active: !!row.active, ownerId: row.owner_id, createdAt: row.created_at, endsAt: row.ends_at ? Number(row.ends_at) : null,
   }
 }

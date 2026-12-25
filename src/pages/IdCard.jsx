@@ -9,6 +9,8 @@ import { useApp } from '../state.jsx'
 import { Avatar } from '../components/bits.jsx'
 import { Icon } from '../components/Icons.jsx'
 import { VoidajMark } from '../components/VoidajMark.jsx'
+import { ProfileLooks } from '../components/ProfileLooks.jsx'
+import * as api from '../api.js'
 import { showVerifiedTick } from '../verification.js'
 
 // A stable 12-digit number from the account id, printed like a card number.
@@ -21,7 +23,9 @@ const memberNo = (id) => {
 const profileUrl = (u) => `${window.location.origin}${u.handle ? `/u/${u.handle.replace(/^@/, '')}` : `/profile/${u.id}`}`
 
 export default function IdCard() {
-  const { user, profile, loading } = useApp()
+  const { user, setUser, profile, loading } = useApp()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
   const [qr, setQr] = useState('')
   const [png, setPng] = useState('')
   const [copied, setCopied] = useState(false)
@@ -56,7 +60,7 @@ export default function IdCard() {
       {/* Shaped and finished like a real card (Nuel, Nov 13: "more card
           looking"): card proportions, a chip, a member number, a sheen. */}
       <div className="id-card-stage">
-      <article className="id-card id-card-physical" aria-label="Your VOIDAJ ID card">
+      <article className="id-card id-card-physical" data-look={user.look} aria-label="Your VOIDAJ ID card">
         <span className="id-sheen" aria-hidden="true" />
         <header className="id-card-top">
           <VoidajMark size={18} light />
@@ -90,6 +94,8 @@ export default function IdCard() {
         {png && <a className="btn ghost" href={png} download={`voidaj-${(profile.handle || 'id').replace(/^@/, '')}-qr.png`}><Icon name="arrow-down" size={15} /> Save QR code</a>}
         <Link to="/profile/me" className="btn ghost"><Icon name="user" size={15} /> View my profile</Link>
       </div>
+
+      <ProfileLooks />
 
       {showVerifiedTick() && !profile.idVerified && (
         <p className="meta-dim id-note">

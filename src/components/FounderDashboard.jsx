@@ -81,7 +81,7 @@ export function Card({ label, value, sub, compare: c, money, lead, icon, onClick
   return (
     <Tag type={onClick ? 'button' : undefined} className={`adm-kpi fd-card${lead ? ' adm-lead' : ''}${onClick ? ' fd-click' : ''}`} onClick={onClick}>
       <span>{icon && <Icon name={icon} size={13} />} {label}</span>
-      <b>{v == null ? '—' : money ? naira(v) : n0(v)}</b>
+      <b>{v == null ? '—' : money ? naira(v) : typeof v === 'string' ? v : n0(v)}</b>
       <em>{c && <Change c={c} />}{c && c.previous != null && <span className="fd-prev"> vs {money ? naira(c.previous) : n0(c.previous)} before</span>}{sub && <span className="fd-sub">{sub}</span>}</em>
     </Tag>
   )
@@ -185,7 +185,7 @@ export function UsersGrowth({ state }) {
         <Card label="Finished sign-up" value={u.completionRate == null ? null : `${u.completionRate}%`} />
         <Card label="Retention" value={u.retention.rate == null ? null : `${u.retention.rate}%`} sub={`${n0(u.retention.stillActive)} of ${n0(u.retention.joinedBefore)} who joined the period before are active`} />
         <Card label="Deleted accounts" value={u.deleted} sub="in this period" />
-        <Card label="Suspended accounts" value={null} sub="Suspending isn’t built yet" />
+        <Card label="Suspended accounts" value={u.suspended} sub="can’t sign in until it’s lifted" />
       </Cards>
       <div className="fd-grid">
         <Panel title="New members" icon="user-plus"><Bars series={u.signups} label="New members" /></Panel>
@@ -331,13 +331,13 @@ export function AdsPromotions({ state }) {
       <Cards>
         <Card lead label="Promotions" value={p.total} sub={`${n0(p.active)} running · ${n0(p.completed)} finished`} />
         <Card label="Started in this period" compare={p.started} />
-        <Card label="Budget booked" value={p.budgetBooked} money />
+        <Card label="Paid for promotions" value={p.budgetBooked} money />
       </Cards>
       <div className="fd-grid">
-        <Panel title="Adverts by reach" icon="tag"><TallyList rows={a.byReach} format={(r) => (r === 'universal' ? 'Everywhere' : 'One city')} /></Panel>
+        <Panel title="Adverts by reach" icon="tag"><TallyList rows={a.byReach} format={(r) => ({ universal: 'Everywhere', city: 'One city', region: 'One state', country: 'One country' }[r] || r)} /></Panel>
         <Panel title="Promotions by goal" icon="zap"><TallyList rows={p.byGoal} /></Panel>
       </div>
-      <Pending text="Advert revenue and promotion revenue come from Revenue & Finance until payments for them are taken in the app." />
+      <Pending text="What adverts and promotions earn is added to Revenue & Finance by itself when someone pays." />
     </>
   )
 }
@@ -377,7 +377,7 @@ export function SafetyStats({ state }) {
         <Card label="ID checks waiting" value={x.idChecksPending} sub={`${n0(x.idChecks.value)} sent in this period`} />
         <Card label="Job disputes open" value={x.disputesOpen} />
         <Card label="Possible fraud flags" value={x.riskFlagsOpen} />
-        <Card label="Suspended accounts" value={null} sub="Suspending isn’t built yet" />
+        <Card label="Suspended accounts" value={x.suspended} sub="can’t sign in until it’s lifted" />
       </Cards>
       <div className="fd-grid">
         <Panel title="Report reasons" icon="flag"><TallyList rows={x.byReason} /></Panel>

@@ -3,6 +3,7 @@ import { Canonical } from './seo.js'
 import { Tour, startTour } from './components/Tour.jsx'
 import { ConfirmHost, askConfirm } from './components/ConfirmHost.jsx'
 import { createPortal } from 'react-dom'
+import { Snow } from './components/Snow.jsx'
 import { BrowserRouter, Routes, Route, NavLink, Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { AppProvider, useApp } from './state.jsx'
 import { Icon } from './components/Icons.jsx'
@@ -55,6 +56,11 @@ const About = lazy(() => import('./pages/About.jsx'))
 const Activity = lazy(() => import('./pages/Activity.jsx'))
 const Year = lazy(() => import('./pages/Year.jsx'))
 const Guide = lazy(() => import('./pages/Guide.jsx'))
+const NewEventPage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.NewEventPage })))
+const NewJobPage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.NewJobPage })))
+const ServicePage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.ServicePage })))
+const MyTickets = lazy(() => import('./components/Tickets.jsx'))
+const Adverts = lazy(() => import('./pages/Adverts.jsx'))
 import { Toaster } from './components/Toast.jsx'
 import UploadProgress from './components/UploadProgress.jsx'
 import { COMPANY, COMPANY_COUNTRY } from './company.js'
@@ -112,6 +118,9 @@ const MOBILE = [
 const PARENTS = [
   [/^\/event\/[^/]+\/manage/, (p) => p.replace(/\/manage$/, ''), 'Event'],
   [/^\/event\//, '/events', 'Events'],
+  [/^\/(events\/new|tickets)/, '/events', 'Events'],
+  [/^\/jobs\/new/, '/jobs', 'Quick Jobs'],
+  [/^\/services\/.+/, '/services', 'Services'],
   [/^\/community\//, '/communities', 'Communities'],
   [/^\/communities\/new/, '/communities', 'Communities'],
   [/^\/business\/[^/]+\/(edit|promote)/, null, 'Business'],
@@ -169,7 +178,7 @@ function useInbox() {
 
 function useUnreadMessages() {
   const list = useInbox()
-  return list.reduce((n, c) => n + (c.unread || 0), 0)
+  return list.reduce((n, c) => n + (c.muted ? 0 : c.unread || 0), 0)
 }
 
 // A small pop-up when a new message arrives while you're elsewhere on the
@@ -187,7 +196,7 @@ function MessageAlert() {
     const before = seen.current
     seen.current = now
     if (!before || !user) return
-    const fresh = list.find((c) => (c.unread || 0) > (before[c.other.id] || 0))
+    const fresh = list.find((c) => !c.muted && (c.unread || 0) > (before[c.other.id] || 0))
     if (!fresh) return
     const open = location.pathname === '/chats' && new URLSearchParams(location.search).get('dm') === fresh.other.id
     if (open) return
@@ -258,7 +267,6 @@ function useAttentionCount() {
 // name and the menu opens upward from the foot of the nav.
 function ProfileMenu({ inSide = false, inBar = false }) {
   const { user, logout } = useApp()
-  const attention = useAttentionCount()
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   const sheet = useRef(null)
@@ -285,21 +293,33 @@ function ProfileMenu({ inSide = false, inBar = false }) {
     { to: '/jobs?view=mine', icon: 'briefcase', label: 'My Jobs', short: 'Jobs' },
     { to: '/businesses?view=mine', icon: 'store', label: 'My Businesses', short: 'Businesses' },
     { to: '/services?view=mine', icon: 'hand-coins', label: 'My Services', short: 'Services' },
-    { to: '/notifications', icon: 'bell', label: 'Notifications', short: 'Alerts', badge: attention },
   ]
+  // Phone sheet (Nuel, Dec 20): no Alerts tile (the bell is in the top bar);
+  // Moderation, Admin, the tour and "Where do I find" move up into the tiles,
+  // and only Settings and Sign out stay in the list below.
+  const tiles = [
+    ...mine.slice(1, 5).map((m) => ({ ...m, key: m.to })),
+    user.moderatorOf?.length > 0 && { key: 'mod', to: '/mod', icon: 'shield', short: 'Moderation' },
+    user.isAdmin && { key: 'admin', to: '/admin', icon: 'lock', short: 'Admin' },
+    { key: 'guide', to: '/guide', icon: 'search', short: 'Find…' },
+    { key: 'tour', icon: 'compass', short: 'Tour', onClick: () => { setOpen(false); startTour() } },
+  ].filter(Boolean)
   // Sign out closes the menu before asking: on a phone the account sheet
   // stayed open on top of the "Sign out of VOIDAJ?" box, so its Sign out
   // button couldn't be tapped (found by e2e/account.spec.js, Dec 23).
+  const signOut = <button key="out" type="button" role="menuitem" className="danger" onClick={async () => { setOpen(false); if (await askConfirm({ title: 'Sign out of VOIDAJ?', body: 'You’ll need your password or a sign-in code to come back.', confirm: 'Sign out', danger: true })) logout() }}><Icon name="log-out" size={16} /> Sign out</button>
+  const settings = <Link key="settings" role="menuitem" to="/settings"><Icon name="settings" size={16} /> Settings</Link>
+  // Computer menu (Nuel, Dec 20: "Take those out"): no My Communities / Jobs /
+  // Businesses / Services / Notifications, which the side nav already has.
   const extra = [
     user.moderatorOf?.length > 0 && <Link key="mod" role="menuitem" to="/mod"><Icon name="shield" size={16} /> Moderation</Link>,
     user.isAdmin && <Link key="admin" role="menuitem" to="/admin"><Icon name="lock" size={16} /> Admin</Link>,
     <Link key="year" role="menuitem" to="/year" onClick={() => setOpen(false)}><Icon name="globe" size={16} /> Your year on VOIDAJ</Link>,
     <Link key="guide" role="menuitem" to="/guide" onClick={() => setOpen(false)}><Icon name="search" size={16} /> Where do I find…?</Link>,
     <button key="tour" type="button" role="menuitem" onClick={() => { setOpen(false); startTour() }}><Icon name="compass" size={16} /> Take the tour</button>,
-    <Link key="settings" role="menuitem" to="/settings"><Icon name="settings" size={16} /> Settings</Link>,
-    <button key="out" type="button" role="menuitem" className="danger" onClick={async () => { setOpen(false); if (await askConfirm({ title: 'Sign out of VOIDAJ?', body: 'You’ll need your password or a sign-in code to come back.', confirm: 'Sign out', danger: true })) logout() }}><Icon name="log-out" size={16} /> Sign out</button>,
+    settings,
+    signOut,
   ].filter(Boolean)
-  const count = (n) => n > 0 && <b className="bar-badge menu-badge">{n > 9 ? '9+' : n}</b>
 
   return (
     <div className={`profile-menu ${inSide ? 'in-side' : ''} ${inBar ? 'in-bar' : ''}`} ref={ref}>
@@ -314,27 +334,26 @@ function ProfileMenu({ inSide = false, inBar = false }) {
             <strong>{user.name}</strong>
             <span className="meta-dim">{user.handle}</span>
           </div>
-          {mine.map((m) => <Link key={m.to} role="menuitem" to={m.to}><Icon name={m.icon} size={15} /> {m.label}{count(m.badge)}</Link>)}
+          <Link role="menuitem" to="/profile/me"><Icon name="user" size={15} /> My Profile</Link>
           {extra}
         </div>
       )}
-      {/* On a phone, a sheet from the bottom instead of a menu over the whole
-          page (David, Dec 3: "clicking my profile on mobile covers the whole page"). */}
+      {/* On a phone, a panel from the side (Nuel, Dec 23: "Can this come from
+          the side instead?"), not a menu over the whole page (David, Dec 3: "clicking my profile on mobile covers the whole page"). */}
       {open && inBar && createPortal(
         <div className="me-sheet-backdrop" onClick={() => setOpen(false)}>
-          <div className="me-sheet" ref={sheet} role="dialog" aria-label="Your account" onClick={(e) => e.stopPropagation()}>
-            <span className="me-sheet-grab" aria-hidden="true" />
+          <div className="me-sheet" ref={sheet} role="dialog" aria-modal="true" aria-label="Your account" onClick={(e) => e.stopPropagation()}>
             <Link to="/profile/me" className="me-sheet-head">
               <Avatar user={user} size={44} />
               <span><strong>{user.name}</strong><em>{user.handle}</em></span>
               <Icon name="chevron-right" size={18} />
             </Link>
             <nav className="me-sheet-grid" aria-label="Your things">
-              {mine.slice(1).map((m) => (
-                <Link key={m.to} to={m.to} className="me-tile"><span className="me-tile-icon"><Icon name={m.icon} size={19} />{count(m.badge)}</span>{m.short}</Link>
-              ))}
+              {tiles.map((m) => m.to
+                ? <Link key={m.key} to={m.to} className="me-tile"><span className="me-tile-icon"><Icon name={m.icon} size={19} /></span>{m.short}</Link>
+                : <button key={m.key} type="button" className="me-tile" onClick={m.onClick}><span className="me-tile-icon"><Icon name={m.icon} size={19} /></span>{m.short}</button>)}
             </nav>
-            <div className="me-sheet-list" role="menu">{extra}</div>
+            <div className="me-sheet-list" role="menu">{settings}{signOut}</div>
           </div>
         </div>,
         document.body,
@@ -413,9 +432,15 @@ function Header() {
         )}
         {/* Home's own search bar is gone (Nuel, Dec 6), so the search icon
             shows on every page again. */}
-        <NavLink to="/explore" className="icon-btn subtle bar-icon topbar-search-icon" aria-label="Search">
-          <Icon name="search" size={19} />
-        </NavLink>
+        {/* Explore has its own search box, so no second one up here
+            (Nuel, Dec 21: "Double"). */}
+        {/* Nuel, Dec 22: "Remove search icon" on the signed-out landing
+            page; visitors get the tiles and "Step into VOIDAJ" instead. */}
+        {user && location.pathname !== '/explore' && (
+          <NavLink to="/explore" className="icon-btn subtle bar-icon topbar-search-icon" aria-label="Search">
+            <Icon name="search" size={19} />
+          </NavLink>
+        )}
         {user ? (
           <>
             <NavLink to="/notifications" className="icon-btn subtle bar-icon" aria-label={attention ? `Notifications, ${attention} new` : 'Notifications'}>
@@ -575,6 +600,7 @@ function StartScreen() {
 export default function App() {
   return (
     <AppProvider>
+      <Snow />
       <StartScreen />
       <ConfirmHost />
       <BrowserRouter>
@@ -598,6 +624,9 @@ export default function App() {
               <Route path="/suggestions" element={<Suggestions />} />
               <Route path="/communities" element={<Communities />} />
               <Route path="/events" element={<Events />} />
+              <Route path="/events/new" element={<NewEventPage />} />
+              <Route path="/tickets" element={<MyTickets />} />
+              <Route path="/adverts" element={<Adverts />} />
               <Route path="/event/:id" element={<EventDetail />} />
               <Route path="/event/:id/manage" element={<EventManage />} />
               <Route path="/tag/:tag" element={<Tag />} />
@@ -628,7 +657,10 @@ export default function App() {
               <Route path="/u/:handle" element={<Profile />} />
               <Route path="/id" element={<IdCard />} />
               <Route path="/jobs" element={<Jobs />} />
+              <Route path="/jobs/new" element={<NewJobPage />} />
               <Route path="/services" element={<Services />} />
+              <Route path="/services/new" element={<ServicePage />} />
+              <Route path="/services/:id/edit" element={<ServicePage key="edit" />} />
               <Route path="/chats" element={<Chats />} />
               <Route path="/vision" element={<ProfileVision />} />
               {/* Public, and they must stay public: Google and Apple fetch

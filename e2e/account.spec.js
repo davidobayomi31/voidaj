@@ -38,14 +38,14 @@ test('sign out, then back in with the right password', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Profile menu' })).toHaveCount(0)
 
   await signInInPage(page, email, 'wrong-password')
-  await expect(page.locator('.auth-error')).toHaveText(/Wrong email or password/)
+  await expect(page.locator('.auth-error')).toHaveText(/Wrong email, username or password/)
   await page.getByPlaceholder('At least 6 characters').fill(PASSWORD)
   await page.locator('form.auth-form').getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page).toHaveURL(/\/home/)
   await expect(page.getByRole('button', { name: /What.s happening in/ })).toBeVisible()
 })
 
-test('someone who left at the code step is told to finish, not "wrong password"', async ({ page }) => {
+test('someone who left at the code step can finish by signing in', async ({ page }) => {
   const email = `e2e-left-${unique()}@example.com`
   await page.goto('/auth')
   await page.getByRole('checkbox', { name: /or older/ }).check()
@@ -55,9 +55,20 @@ test('someone who left at the code step is told to finish, not "wrong password"'
   await page.getByPlaceholder('At least 6 characters').fill(PASSWORD)
   await page.getByRole('button', { name: 'I Agree and Create Account' }).click()
   await expect(page.getByPlaceholder('123456')).toBeVisible()
+  // The sentence with their email reads across the card, not in columns
+  // (David, Dec 23: "the words are not arranged properly").
+  const sent = page.locator('.auth-note', { hasText: 'We sent a 6-digit code' })
+  const [words, card] = [await sent.locator('span').boundingBox(), await page.locator('.auth-form').boundingBox()]
+  expect(words.width).toBeGreaterThan(card.width * 0.8)
+  expect(words.height).toBeLessThan(90)
   // They close the page and come back later to sign in.
   await signInInPage(page, email)
-  await expect(page.locator('.auth-error')).toContainText(/haven’t finished creating/)
+  // They get a new code on the spot, and it lets them in.
+  const note = page.getByText(/so your code is \d{6}/)
+  await expect(note).toBeVisible()
+  await page.getByPlaceholder('123456').fill((await note.textContent()).match(/(\d{6})/)[1])
+  await page.getByRole('button', { name: 'Confirm and create account' }).click()
+  await expect(page).toHaveURL(/\/welcome/)
 })
 
 test('a wrong sign-up code is refused, and a new code works', async ({ page }) => {
@@ -69,12 +80,15 @@ test('a wrong sign-up code is refused, and a new code works', async ({ page }) =
   await page.getByPlaceholder('you@example.com').fill(email)
   await page.getByPlaceholder('At least 6 characters').fill(PASSWORD)
   await page.getByRole('button', { name: 'I Agree and Create Account' }).click()
+  const note = page.getByText(/so your code is \d{6}/)
+  await expect(note).toBeVisible()
+  const first = (await note.textContent()).match(/(\d{6})/)[1]
   await page.getByPlaceholder('123456').fill('000000')
   await page.getByRole('button', { name: 'Confirm and create account' }).click()
   await expect(page.locator('.auth-error')).toBeVisible()
   await page.getByRole('button', { name: 'Send a new code' }).click()
-  const note = page.getByText(/so your code is \d{6}/)
-  await expect(note).toBeVisible()
+  // Wait for the new code to replace the first one on the page.
+  await expect(note).not.toContainText(first)
   const code = (await note.textContent()).match(/(\d{6})/)[1]
   await page.getByPlaceholder('123456').fill(code)
   await page.getByRole('button', { name: 'Confirm and create account' }).click()
@@ -117,8 +131,10 @@ test('a session ended elsewhere shows the signed-out screens instead of failing 
   expect((await other.request.post(`${origin}/api/auth/logout-others`)).ok()).toBeTruthy()
   await other.close()
 
-  // Back on this phone, still showing the composer, they press Post.
-  await composer.getByRole('button', { name: 'Post' }).click()
+  // Back on this phone, still showing the composer, they press Post. (The
+  // app's own inbox check every 20 seconds may notice first and switch to
+  // the signed-out screens before the tap lands; either way is right.)
+  await composer.getByRole('button', { name: 'Post' }).click({ timeout: 5_000 }).catch(() => {})
   await expect(page.getByText(/You were signed out/)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Profile menu' })).toHaveCount(0)
 
@@ -141,4 +157,19 @@ test('a slow server on first load does not show a signed-in person the sign-in p
     : route.continue()))
   await page.goto('/home')
   await expect(page.getByRole('button', { name: /What.s happening in/ })).toBeVisible()
+})
+
+// The sign-up card is dark in both themes, so its links, button and Country
+// box must be too (David, Dec 23: the links were black on black in light).
+test('the sign-up form can be read with VOIDAJ set to light', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.addInitScript(() => localStorage.setItem('voidaj-theme-choice', 'light'))
+  await page.goto('/auth')
+  await page.getByRole('checkbox', { name: /or older/ }).check()
+  await page.getByRole('button', { name: 'Continue with email' }).click()
+  const light = (el, prop) => el.evaluate((n, p) => { const [r, g, b] = getComputedStyle(n)[p].match(/[\d.]+/g).map(Number); return (r + g + b) / 3 }, prop)
+  expect(await page.evaluate(() => document.documentElement.dataset.mode)).toBe('light')
+  expect(await light(page.locator('.auth-accept a').first(), 'color')).toBeGreaterThan(200)
+  expect(await light(page.getByRole('button', { name: /I Agree and Create Account/ }), 'backgroundColor')).toBeGreaterThan(200)
+  expect(await light(page.locator('.auth-form select'), 'backgroundColor')).toBeLessThan(60)
 })

@@ -10,11 +10,13 @@ import * as api from '../api.js'
 import { useApp } from '../state.jsx'
 import { Icon, IconTile } from '../components/Icons.jsx'
 import { CommunityCard, PersonCard, EventCard, SectionHead } from '../components/bits.jsx'
+import { tagLabel } from '../ai.js'
 import { FeedPost } from '../components/Feed.jsx'
 import { CITIES } from '../components/NigeriaMap.jsx'
 import { JobCard } from './Jobs.jsx'
 import { BusinessCard } from '../components/BusinessBits.jsx'
 import PageTip from '../components/PageTip.jsx'
+import { Slider } from '../components/Slider.jsx'
 
 const KINDS = [
   { id: 'all', label: 'All' },
@@ -118,7 +120,20 @@ function CityNews({ posts, city }) {
   )
 }
 
-function Discover({ posts, events, jobs, communities }) {
+// One row of cards with a heading; nothing at all when there's nothing in it.
+function Row({ icon, tone, title, to, items, children }) {
+  if (!items.length) return null
+  return (
+    <section className="section">
+      <div className="row-head"><h2><span className={`xp-head-tile ${tone}`}><Icon name={icon} size={15} /></span> {title}</h2>{to && <Link to={to}>See all <Icon name="arrow" size={13} /></Link>}</div>
+      <Slider label={title}>{items.map(children)}</Slider>
+    </section>
+  )
+}
+const MONTH = 30 * 24 * 60 * 60 * 1000
+const isWorkshop = (e) => /workshop|class|course|training|webinar|masterclass|bootcamp|lesson/i.test([e.title, ...(e.tags || [])].join(' '))
+
+function Discover({ posts, events, jobs, communities, people, businesses }) {
   const { setPlace, profile } = useApp()
   const navigate = useNavigate()
   const photoPosts = posts.filter(firstPhoto).sort((a, b) => heat(b) - heat(a))
@@ -133,7 +148,7 @@ function Discover({ posts, events, jobs, communities }) {
     ...events.filter((e) => e.cover).slice(0, 3).map((e) => ({ key: e.id, to: `/event/${e.id}`, img: e.cover, title: e.title, sub: e.venue })),
     ...photoPosts.filter((p) => !popular.includes(p)).map((p) => ({ key: p.id, to: `/post/${p.id}`, img: firstPhoto(p), title: (p.title || p.body).slice(0, 40), sub: p.author.name })),
     ...[...communities].filter((c) => c.cover).sort((a, b) => (b.memberCount ?? 0) - (a.memberCount ?? 0)).slice(0, 3)
-      .map((c) => ({ key: c.id, to: `/community/${c.id}`, img: c.cover, title: c.name, sub: `${c.memberCount >= 1000 ? `${(c.memberCount / 1000).toFixed(1)}k` : c.memberCount} members` })),
+      .map((c) => ({ key: c.id, to: `/community/${c.id}`, img: c.cover, title: c.name, sub: `${c.memberCount >= 1000 ? `${(c.memberCount / 1000).toFixed(1)}k` : c.memberCount} ${c.memberCount === 1 ? 'member' : 'members'}` })),
   ]).slice(0, 8)
   const suggested = unique([
     { key: 'photo', to: '/explore?type=people&q=photo', img: '/images/communities/lagos-lens-collective.jpg', title: 'Photographers', sub: 'Near you' },
@@ -146,18 +161,39 @@ function Discover({ posts, events, jobs, communities }) {
       .map((c) => ({ key: c.id, to: `/community/${c.id}`, img: c.cover, title: c.name, sub: 'Matches your interests' })),
     ...communities.filter((c) => c.cover).map((c) => ({ key: `c-${c.id}`, to: `/community/${c.id}`, img: c.cover, title: c.name, sub: 'Community' })),
   ]).slice(0, 6)
+  // People like you first (shared interests, then your city), then who's new.
+  const others = people.filter((u) => u.id !== profile.id && !(profile.connections || []).includes(u.id))
+  const shared = (u) => (u.interests || []).filter((t) => interests.includes(t)).length
+  const near = (x) => !!profile.city && (x.city || '').toLowerCase() === profile.city.toLowerCase()
+  const likeYou = others.map((u) => [u, shared(u) * 2 + Number(near(u))]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([u]) => u)
+  const newest = [...others].filter((u) => u.joinedAt && Date.now() - u.joinedAt < MONTH && !likeYou.includes(u)).sort((a, b) => b.joinedAt - a.joinedAt).slice(0, 10)
+  // Each business shows once: promoted ones, then yours nearby, then new ones.
+  const took = new Set()
+  const take = (list, n) => list.filter((b) => !took.has(b.id)).slice(0, n).map((b) => { took.add(b.id); return b })
+  const featured = take(businesses.filter((b) => b.promoted), 8)
+  const nearby = take(businesses.filter(near), 8)
+  const justIn = take([...businesses].sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0)), 8)
+  const online = events.filter((e) => ['online', 'hybrid'].includes(e.format) || isWorkshop(e)).slice(0, 10)
+  const remote = jobs.filter((j) => ['remote', 'hybrid'].includes(j.arrangement)).slice(0, 10)
   return (
     <>
       <HotThisWeek posts={posts} />
       <section className="section">
         <div className="row-head"><h2><span className="xp-head-tile trend"><Icon name="zap" size={15} /></span> Trending Now</h2><Link to="/events">See all <Icon name="arrow" size={13} /></Link></div>
-        <div className="rail xp-rail">{trending.map((t) => <PhotoCard key={t.key} {...t} />)}</div>
+        <div className="rail xp-rail">{trending.map(({ key, ...t }) => <PhotoCard key={key} {...t} />)}</div>
       </section>
       <CityNews posts={posts} city={profile.city} />
       <section className="section">
         <div className="row-head"><h2><span className="xp-head-tile pick"><Icon name="sparkle" size={15} /></span> Suggested for You</h2></div>
-        <div className="rail xp-rail">{suggested.map((t) => <PhotoCard key={t.key} {...t} />)}</div>
+        <div className="rail xp-rail">{suggested.map(({ key, ...t }) => <PhotoCard key={key} {...t} />)}</div>
       </section>
+      <Row icon="users" tone="pick" title="People you might like" to="/explore?type=people" items={likeYou}>{(u) => <PersonCard key={u.id} user={u} />}</Row>
+      <Row icon="user-plus" tone="place" title="New members" to="/explore?type=people" items={newest}>{(u) => <PersonCard key={u.id} user={u} />}</Row>
+      <Row icon="star" tone="trend" title="Featured businesses" to="/businesses" items={featured}>{(b) => <BusinessCard key={b.id} business={b} />}</Row>
+      <Row icon="store" tone="place" title={`Businesses in ${profile.city}`} to="/businesses" items={nearby}>{(b) => <BusinessCard key={b.id} business={b} />}</Row>
+      <Row icon="sparkle" tone="pick" title="New businesses" to="/businesses" items={justIn}>{(b) => <BusinessCard key={b.id} business={b} />}</Row>
+      <Row icon="monitor" tone="news" title="Online events and workshops" to="/events" items={online}>{(e) => <EventCard key={e.id} event={e} />}</Row>
+      <Row icon="briefcase" tone="trend" title="Remote and freelance work" to="/jobs" items={remote}>{(j) => <JobCard key={j.id} job={j} />}</Row>
       <section className="section">
         <div className="row-head"><h2><span className="xp-head-tile place"><Icon name="map-pin" size={15} /></span> Places</h2></div>
         <div className="rail xp-rail">
@@ -290,7 +326,7 @@ export default function Explore() {
         ))}
       </div>
 
-      {discovering && <Discover posts={posts} events={results.events} jobs={jobs} communities={communities} />}
+      {discovering && <Discover posts={posts} events={results.events} jobs={jobs} communities={communities} people={results.people} businesses={businesses} />}
 
       {!discovering && total === 0 && (
         <p className="meta-dim empty-note" style={{ marginTop: 28 }}>
@@ -302,6 +338,24 @@ export default function Explore() {
         const list = results[k.id]
         if (!list.length) return null
         const capped = kind === 'all' ? list.slice(0, PREVIEW) : list
+        // People, by what they're into, then everyone else (Nuel, Dec 21).
+        if (k.id === 'people' && kind === 'people' && !q) {
+          const groups = new Map()
+          for (const u of list) {
+            const t = (u.interests || [])[0]
+            const key = t || 'others'
+            if (!groups.has(key)) groups.set(key, [])
+            groups.get(key).push(u)
+          }
+          const keys = [...groups.keys()].filter((t) => t !== 'others').sort((a, b) => groups.get(b).length - groups.get(a).length)
+          if (groups.has('others')) keys.push('others')
+          return keys.map((t) => (
+            <section className="section" key={`people-${t}`}>
+              <SectionHead icon="users" title={t === 'others' ? 'Others' : tagLabel(t)} sub={`${groups.get(t).length} ${groups.get(t).length === 1 ? 'person' : 'people'}`} />
+              <Slider label={t === 'others' ? 'Others' : tagLabel(t)}>{groups.get(t).map(render.people)}</Slider>
+            </section>
+          ))
+        }
         return (
           <section className="section" key={k.id}>
             <SectionHead

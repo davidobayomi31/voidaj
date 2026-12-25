@@ -1,8 +1,7 @@
 // Promote Post — screens 5 and 6 of Nuel's "Business on VOIDAJ" mockup:
-// the listing, a goal, an audience, how long, a budget, and an estimate
-// of how many people it reaches; then "Promotion Live!" with its numbers.
-// Payments aren't live yet, so during the beta a promotion is free and
-// the page says so before you confirm.
+// the listing, a goal, an audience and how long; then "Promotion Live!" with
+// its numbers. The price is what a founder set for that many days, or free.
+// We never estimate how many people it will reach (Nuel, Dec 23).
 import { useEffect, useState } from 'react'
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { useApp } from '../state.jsx'
@@ -10,13 +9,6 @@ import * as api from '../api.js'
 import { Icon } from '../components/Icons.jsx'
 import { naira, useBusinessMeta } from '../components/BusinessBits.jsx'
 
-// Same estimate as the server's (server/business.js estimateReach).
-function estimateReach({ budget, days, audience }) {
-  const spread = { city: 0.8, nearby: 1, nigeria: 1.6 }[audience] ?? 1
-  const round = (n) => Math.max(500, Math.round(n / 500) * 500)
-  const low = round((budget * 0.5 + days * 100) * spread)
-  return { low, high: round(low * 3.1) }
-}
 const num = (n) => Number(n).toLocaleString('en-NG')
 
 export default function Promote() {
@@ -26,7 +18,8 @@ export default function Promote() {
   const meta = useBusinessMeta()
   const [biz, setBiz] = useState(null)
   const [error, setError] = useState('')
-  const [form, setForm] = useState({ listingId: params.get('listing') || '', goal: 'enquiries', audience: 'nearby', days: 7, budget: 15000 })
+  const [form, setForm] = useState({ listingId: params.get('listing') || '', goal: 'enquiries', audience: 'nearby', days: 7 })
+  const [offer, setOffer] = useState(null)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(null)
 
@@ -37,14 +30,17 @@ export default function Promote() {
     }).catch((e) => setError(e.message))
   }, [id])
 
+  useEffect(() => { if (user) api.promotionOffer().then(setOffer).catch(() => setOffer({ prices: {}, freeLeft: 0 })) }, [user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
   if (loading) return <div className="page"><p className="meta-dim" style={{ marginTop: 40 }}>Loading…</p></div>
   if (!user) return <Navigate to="/auth" replace />
   if (error && !biz) return <div className="page"><div className="card feed-empty"><strong>{error}</strong><Link to="/businesses">Explore businesses</Link></div></div>
   if (!biz || !meta) return <div className="page"><p className="meta-dim" style={{ marginTop: 40 }}>Loading…</p></div>
-  if (!biz.isOwner) return <Navigate to={`/business/${id}`} replace />
+  if (!biz.canManage) return <Navigate to={`/business/${id}`} replace />
 
   const listing = biz.listings.find((l) => l.id === form.listingId)
-  const reach = estimateReach(form)
+  const price = offer?.prices[form.days] || 0
+  const free = !price || (offer.freeLeft > 0 && form.days <= (offer.freeDays || 0))
   const audienceLabel = (a) => (a.id === 'nearby' ? `${biz.city} and nearby areas` : a.id === 'city' ? biz.city : a.label)
 
   if (done) {
@@ -65,7 +61,7 @@ export default function Promote() {
             <div><Icon name="message-circle" size={20} /><b>{num(done.enquiries)}</b><span>Enquiries</span></div>
             <div><Icon name="clock" size={20} /><b>{done.days}</b><span>Days</span></div>
           </div>
-          <p className="meta-dim">Estimated reach {num(done.reach.low)}–{num(done.reach.high)} people. Numbers fill in as people see and enquire.</p>
+          <p className="meta-dim">The numbers fill in as people see it and enquire.</p>
           <Link to={`/business/${biz.id}`} className="btn primary large full"><Icon name="trending-up" size={16} /> View performance</Link>
         </section>
       </div>
@@ -74,7 +70,11 @@ export default function Promote() {
 
   const submit = async () => {
     setBusy(true); setError('')
-    try { setDone(await api.promoteListing(biz.id, form)) } catch (e) { setError(e.message); setBusy(false) }
+    try {
+      const r = await api.promoteListing(biz.id, form)
+      if (r.url) window.location.assign(r.url)
+      else setDone(r.promotion)
+    } catch (e) { setError(e.message); setBusy(false) }
   }
   const Chips = ({ k, options, label }) => (
     <div className="promo-chips">
@@ -117,15 +117,9 @@ export default function Promote() {
               </select>
             </label>
             <div className="field"><span><Icon name="calendar" size={14} /> Duration</span><Chips k="days" options={meta.promotion.days} label={(d) => `${d} Days`} /></div>
-            <div className="field"><span><Icon name="wallet" size={14} /> Budget (NGN)</span><Chips k="budget" options={meta.promotion.budgets} label={(b) => naira(b)} /></div>
-
-            <div className="promo-reach">
-              <Icon name="trending-up" size={22} />
-              <div><span>Estimated reach</span><b>{num(reach.low)} – {num(reach.high)} people</b></div>
-            </div>
-            <p className="promo-beta"><Icon name="info" size={14} /> Payments aren’t live yet, so promotions are free while VOIDAJ is in beta. You won’t be charged {naira(form.budget)}.</p>
+            {offer && <p className="promo-beta"><Icon name="wallet" size={14} /> {!price ? <span><b>Free</b> for now.</span> : free ? <span><b>Free</b> with your plan this month.</span> : <span><b>{naira(price / 100)}</b> for {form.days} days, paid once through Paystack.</span>}</p>}
             {error && <div className="auth-error"><Icon name="info" size={14} /> {error}</div>}
-            <button className="btn primary large full" onClick={submit} disabled={busy || !listing || listing.promoted}>{busy ? 'Starting…' : <>Continue <Icon name="arrow" size={16} /></>}</button>
+            <button className="btn primary large full" onClick={submit} disabled={busy || !offer || !listing || listing.promoted}>{busy ? 'One moment…' : <>{free ? 'Start promotion' : `Pay ${naira(price / 100)}`} <Icon name="arrow" size={16} /></>}</button>
           </>
         )}
       </section>

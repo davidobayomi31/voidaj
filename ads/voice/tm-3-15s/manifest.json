@@ -1,18 +1,65 @@
 {
   "ad": "tm-3-15s",
-  "dur": 15,
+  "dur": 16.72,
+  "pageDur": 15,
+  "warp": [
+    [
+      0,
+      0
+    ],
+    [
+      0.1,
+      0.1
+    ],
+    [
+      1.95,
+      1.55
+    ],
+    [
+      2.99,
+      2.45
+    ],
+    [
+      4.18,
+      3.35
+    ],
+    [
+      5.33,
+      4.5
+    ],
+    [
+      7.57,
+      6.5
+    ],
+    [
+      9.07,
+      8
+    ],
+    [
+      11.620000000000001,
+      10.4
+    ],
+    [
+      13.620000000000001,
+      11.9
+    ],
+    [
+      16.72,
+      15
+    ]
+  ],
   "clips": [
     {
       "t": 0.1,
       "file": "0-femi.mp3",
       "kind": "voice",
       "who": "femi",
-      "text": "He's coming tomorrow!",
-      "len": 1.51,
+      "text": "[cheerfully] He's coming tomorrow!",
+      "len": 1.67,
       "vol": 1
     },
     {
-      "t": 1.55,
+      "t": 1.95,
       "file": "1-femi.mp3",
       "kind": "voice",
       "who": "femi",
@@ -21,16 +68,16 @@
       "vol": 1
     },
     {
-      "t": 2.45,
+      "t": 2.99,
       "file": "2-femi.mp3",
       "kind": "voice",
       "who": "femi",
       "text": "Tomorrow!",
-      "len": 0.86,
+      "len": 1.01,
       "vol": 1
     },
     {
-      "t": 3.35,
+      "t": 4.18,
       "file": "3-tunde.mp3",
       "kind": "voice",
       "who": "tunde",
@@ -39,48 +86,48 @@
       "vol": 1
     },
     {
-      "t": 4.5,
+      "t": 5.33,
       "file": "4-hype.mp3",
       "kind": "voice",
       "who": "hype",
-      "text": "Or, post it on Voidaj.",
+      "text": "[excited] Or, post it on Voidaj.",
       "len": 2.06,
       "vol": 1
     },
     {
-      "t": 6.5,
+      "t": 7.57,
       "file": "5-chidi.mp3",
       "kind": "voice",
       "who": "chidi",
       "text": "Ten minutes away.",
-      "len": 1.43,
+      "len": 1.17,
       "vol": 1
     },
     {
-      "t": 8,
+      "t": 9.07,
       "file": "6-hype.mp3",
       "kind": "voice",
       "who": "hype",
       "text": "Verified plumber. Same day.",
-      "len": 2.27,
+      "len": 2.37,
       "vol": 1
     },
     {
-      "t": 10.4,
+      "t": 11.62,
       "file": "7-hype.mp3",
       "kind": "voice",
       "who": "hype",
       "text": "Tomorrow never comes.",
-      "len": 1.56,
+      "len": 1.82,
       "vol": 1
     },
     {
-      "t": 11.9,
+      "t": 13.62,
       "file": "8-hype.mp3",
       "kind": "voice",
       "who": "hype",
       "text": "Quick Jobs does.",
-      "len": 1.33,
+      "len": 1.35,
       "vol": 1
     },
     {
@@ -92,7 +139,7 @@
       "vol": 0.5
     },
     {
-      "t": 4.4,
+      "t": 5.23,
       "file": "sfx-whoosh.mp3",
       "kind": "sfx",
       "name": "whoosh",
@@ -100,7 +147,7 @@
       "vol": 0.4
     },
     {
-      "t": 6,
+      "t": 7.01,
       "file": "sfx-pop.mp3",
       "kind": "sfx",
       "name": "pop",
@@ -108,7 +155,7 @@
       "vol": 0.5
     },
     {
-      "t": 6.4,
+      "t": 7.458,
       "file": "sfx-ping.mp3",
       "kind": "sfx",
       "name": "ping",
@@ -116,7 +163,7 @@
       "vol": 0.5
     },
     {
-      "t": 7.7,
+      "t": 8.77,
       "file": "sfx-knock.mp3",
       "kind": "sfx",
       "name": "knock",
@@ -124,7 +171,7 @@
       "vol": 0.6
     },
     {
-      "t": 9,
+      "t": 10.133,
       "file": "sfx-chime.mp3",
       "kind": "sfx",
       "name": "chime",
@@ -132,12 +179,20 @@
       "vol": 0.5
     },
     {
-      "t": 10.2,
+      "t": 11.407,
       "file": "sfx-whoosh.mp3",
       "kind": "sfx",
       "name": "whoosh",
       "len": 1.17,
       "vol": 0.4
+    },
+    {
+      "t": 0,
+      "file": "music-tomorrow.mp3",
+      "kind": "music",
+      "style": "tomorrow",
+      "len": 18.25,
+      "vol": 0.34
     }
   ]
 }

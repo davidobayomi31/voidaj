@@ -5,8 +5,9 @@
 // price and when it's needed. Anyone can name their own price with Make
 // an offer (Nuel, Oct 27).
 // ID verification is a simulated demo badge (no real KYC provider wired up).
+import { BumpUp, BumpedTag } from '../components/BumpUp.jsx'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { ShareLinkButton } from '../components/ShareLinkButton.jsx'
 import { useApp } from '../state.jsx'
 import { JOB_CATEGORIES } from '../data/seed.js'
@@ -23,6 +24,8 @@ import { VERIFICATION_IS_REAL, verifiedLabel, showVerifiedTick } from '../verifi
 import { IdVerify } from '../components/IdVerify.jsx'
 import { JobHistory } from '../components/JobHistory.jsx'
 import PageTip from '../components/PageTip.jsx'
+import { ForwardButton } from '../components/ForwardButton.jsx'
+import { Overlay } from '../components/Overlay.jsx'
 
 const catInfo = (id) => JOB_CATEGORIES.find((c) => c.id === id) || { label: id, icon: 'briefcase' }
 
@@ -104,14 +107,14 @@ const seenKey = (uid) => `is_jobs_seen_${uid}`
 // Quick Jobs' "Get verified" window: the same ID check as Settings.
 function VerifyModal({ onClose }) {
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Overlay onClick={onClose}>
       <div className="card modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="side-card-head"><Icon name="badge-check" size={16} /> Get ID Verified</div>
         <p className="meta-dim">Verified pros can take jobs marked “verified only” and get a trust badge on their profile.</p>
         <IdVerify />
         <div className="composer-foot"><button type="button" className="btn ghost small" onClick={onClose}>Close</button></div>
       </div>
-    </div>
+    </Overlay>
   )
 }
 
@@ -149,16 +152,15 @@ function VisitorSide() {
 }
 
 // Opened by the "Post a quick job" button beside Find work / Find people.
-function PostJobForm({ onCreated, onClose, startCategory, startKind }) {
+export function PostJobForm({ onCreated, onClose, startCategory }) {
   const { profile } = useApp()
   const payCfg = usePaymentsConfig()
   // Prices are in the poster's own currency unless they pick another.
   const blank = { kind: 'job', opportunity: 'paid', arrangement: 'local', exchange: '', title: '', category: JOB_CATEGORIES[0].id, area: '', budget: '', currency: currencyOf(profile.country), description: '', verifiedOnly: false, timing: 'Flexible', openToOffers: true, workersNeeded: 1 }
-  const [form, setForm] = useState({ ...blank, kind: startKind === 'service' ? 'service' : 'job', category: JOB_CATEGORIES.some((c) => c.id === startCategory) ? startCategory : JOB_CATEGORIES[0].id })
+  const [form, setForm] = useState({ ...blank, category: JOB_CATEGORIES.some((c) => c.id === startCategory) ? startCategory : JOB_CATEGORIES[0].id })
   const [busy, setBusy] = useState(false)
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }))
   const pick = (k, v) => setForm((f) => ({ ...f, [k]: v }))
-  const service = form.kind === 'service'
   const paid = form.opportunity === 'paid'
   const ready = form.title.trim() && (form.opportunity !== 'exchange' || form.exchange.trim())
 
@@ -169,19 +171,14 @@ function PostJobForm({ onCreated, onClose, startCategory, startKind }) {
     try {
       const job = await api.createJob(form)
       onCreated(job)
-      setForm(blank)
-      onClose()
+      return
     } catch (err) { alert(err.message) }
     setBusy(false)
   }
 
   return (
     <form className="card composer-full job-form" onSubmit={submit}>
-      <div className="fc-audience" role="radiogroup" aria-label="Job or service">
-        <button type="button" role="radio" aria-checked={!service} className={!service ? 'on' : ''} onClick={() => pick('kind', 'job')}><Icon name="briefcase" size={14} /> Post a job <em>I need help</em></button>
-        <button type="button" role="radio" aria-checked={service} className={service ? 'on' : ''} onClick={() => pick('kind', 'service')}><Icon name="hand-coins" size={14} /> Offer a service <em>I can help</em></button>
-      </div>
-      <input className="composer-title" value={form.title} onChange={set('title')} placeholder={service ? 'What do you offer? e.g. Home tutoring in maths' : 'What do you need done? e.g. Fix a leaking kitchen pipe'} autoFocus />
+      <input className="composer-title" value={form.title} onChange={set('title')} placeholder="What do you need done? e.g. Fix a leaking kitchen pipe" autoFocus />
       <div className="job-timing" role="radiogroup" aria-label="Kind of opportunity">
         {OPPORTUNITIES.map((o) => <button key={o.id} type="button" role="radio" aria-checked={form.opportunity === o.id} className={form.opportunity === o.id ? 'on' : ''} onClick={() => pick('opportunity', o.id)}><Icon name={o.icon} size={13} /> {o.label}</button>)}
       </div>
@@ -195,29 +192,25 @@ function PostJobForm({ onCreated, onClose, startCategory, startKind }) {
             <select value={form.currency} onChange={set('currency')} aria-label="Currency">
               {CURRENCIES.map((c) => <option key={c} value={c}>{currencySymbol(c) === c ? c : `${currencySymbol(c)} ${c}`}</option>)}
             </select>
-            <input className="job-input" value={form.budget} onChange={set('budget')} placeholder={service ? 'Price (e.g. from 10,000)' : 'Budget (e.g. 15,000) — or leave blank'} />
+            <input className="job-input" value={form.budget} onChange={set('budget')} placeholder="Budget (e.g. 15,000) — or leave blank" />
           </span>
         )}
       </div>
       {form.opportunity === 'exchange' && (
-        <input className="job-input" value={form.exchange} onChange={set('exchange')} maxLength={200} placeholder={service ? 'What would you like in return? e.g. Help with my website' : 'What can you offer in return? e.g. Photography for your event'} aria-label="In return" required />
+        <input className="job-input" value={form.exchange} onChange={set('exchange')} maxLength={200} placeholder="What can you offer in return? e.g. Photography for your event" aria-label="In return" required />
       )}
       <div className="job-timing" role="radiogroup" aria-label="Where is the work done?">
         {ARRANGEMENTS.map((a) => <button key={a.id} type="button" role="radio" aria-checked={form.arrangement === a.id} className={form.arrangement === a.id ? 'on' : ''} onClick={() => pick('arrangement', a.id)}><Icon name={a.icon} size={13} /> {a.label}</button>)}
       </div>
-      {!service && (
-        <div className="job-timing" role="radiogroup" aria-label="When do you need it?">
-          {TIMINGS.map((t) => <button key={t} type="button" role="radio" aria-checked={form.timing === t} className={form.timing === t ? 'on' : ''} onClick={() => pick('timing', t)}>{t}</button>)}
-        </div>
-      )}
-      {!service && (
-        <label className="job-checkbox job-workers">
-          <Icon name="users" size={13} /> People needed
-          <input type="number" min={1} max={20} value={form.workersNeeded} onChange={(e) => pick('workersNeeded', Math.min(20, Math.max(1, Number(e.target.value) || 1)))} aria-label="How many people the job needs" />
-          <span className="meta-dim">{form.workersNeeded > 1 ? `You can hire ${form.workersNeeded} people; each is agreed and paid separately.` : 'One person'}</span>
-        </label>
-      )}
-      <textarea className="composer-body" value={form.description} onChange={set('description')} placeholder={service ? 'Your experience, availability and anything people should know…' : 'Add details…'} rows={3} />
+      <div className="job-timing" role="radiogroup" aria-label="When do you need it?">
+        {TIMINGS.map((t) => <button key={t} type="button" role="radio" aria-checked={form.timing === t} className={form.timing === t ? 'on' : ''} onClick={() => pick('timing', t)}>{t}</button>)}
+      </div>
+      <label className="job-checkbox job-workers">
+        <Icon name="users" size={13} /> People needed
+        <input type="number" min={1} max={20} value={form.workersNeeded} onChange={(e) => pick('workersNeeded', Math.min(20, Math.max(1, Number(e.target.value) || 1)))} aria-label="How many people the job needs" />
+        <span className="meta-dim">{form.workersNeeded > 1 ? `You can hire ${form.workersNeeded} people; each is agreed and paid separately.` : 'One person'}</span>
+      </label>
+      <textarea className="composer-body" value={form.description} onChange={set('description')} placeholder="Add details…" rows={3} />
       {paid && (
         <label className="job-checkbox">
           <input type="checkbox" checked={form.openToOffers} onChange={set('openToOffers')} />
@@ -226,17 +219,17 @@ function PostJobForm({ onCreated, onClose, startCategory, startKind }) {
       )}
       {/* Hidden until verification is real — the server ignores it anyway,
           so offering it would promise a filter that doesn't filter. */}
-      {!service && VERIFICATION_IS_REAL && (
+      {VERIFICATION_IS_REAL && (
         <label className="job-checkbox">
           <input type="checkbox" checked={form.verifiedOnly} onChange={set('verifiedOnly')} />
-          <span><Icon name="badge-check" size={13} /> Only show to ID-verified pros</span>
+          <span><Icon name="badge-check" size={13} /> Only ID-checked people and paying members can apply. You’ll see who is ID checked.</span>
         </label>
       )}
       {paid && <p className="job-pay-note"><Icon name="shield" size={13} /> {payNote(payCfg, form.currency)}</p>}
       {!paid && <p className="job-pay-note"><Icon name="info" size={13} /> This listing will clearly say it’s {oppInfo(form.opportunity).label.toLowerCase()}{form.opportunity === 'volunteer' || form.opportunity === 'free' ? ' — unpaid' : ''}.</p>}
       <div className="composer-foot">
         <button type="button" className="btn ghost small" onClick={onClose}>Cancel</button>
-        <button className="btn primary small" disabled={!ready || busy}>{busy ? 'Posting…' : service ? 'Post service' : 'Post job'}</button>
+        <button className="btn primary small" disabled={!ready || busy}>{busy ? 'Posting…' : 'Post job'}</button>
       </div>
     </form>
   )
@@ -287,6 +280,7 @@ export function JobCard({ job }) {
         <Link to={`/jobs?job=${job.id}`} className="job-row-title stretched">{job.title}</Link>
         <span className="job-row-where"><Icon name={job.arrangement === 'remote' ? 'monitor' : job.arrangement === 'hybrid' ? 'globe' : 'map-pin'} size={12} /> {whereLabel(job)}</span>
         <span className="job-row-tags">
+          <BumpedTag on={job.bumpedUntil} />
           {job.kind === 'service' && <span className="cat-tag">Service</span>}
           {job.kind !== 'service' && <span className={`job-when ${job.timing === 'Today' ? 'today' : ''}`}>{job.timing || 'Flexible'}</span>}
           {job.workersNeeded > 1 && <span className="job-offers"><Icon name="users" size={11} /> {job.workersNeeded} people needed</span>}
@@ -331,7 +325,7 @@ function JobSheet({ job, onInterest, onOffer, onClose, onChange }) {
     return () => document.removeEventListener('keydown', esc)
   }, [onClose])
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Overlay onClick={onClose}>
       <div className="card modal-card job-sheet" role="dialog" aria-label={job.title} onClick={(e) => e.stopPropagation()}>
         <div className="job-card-head">
           <JobPhoto category={job.category} size={56} />
@@ -342,9 +336,10 @@ function JobSheet({ job, onInterest, onOffer, onClose, onChange }) {
               <span className="cat-tag plain"><Icon name={oppInfo(job.opportunity).icon} size={11} /> {oppInfo(job.opportunity).label}</span>
               <span className="pill">{info.label}</span>
               {job.verified && <span className="verified-tag"><Icon name="badge-check" size={12} /> Verified job</span>}
-              {VERIFICATION_IS_REAL && job.verifiedOnly && <span className="scope-badge local"><Icon name="badge-check" size={11} /> Verified pros only</span>}
+              {VERIFICATION_IS_REAL && job.verifiedOnly && <span className="scope-badge local"><Icon name="badge-check" size={11} /> {job.membersToo ? 'Pros and members' : 'ID-checked pros only'}</span>}
             </div>
           </div>
+          <ForwardButton path={`/jobs?job=${job.id}`} title={job.title} label="" className="icon-btn subtle" />
           <ShareLinkButton path={`/jobs?job=${job.id}`} title={job.title} text={`${job.title} on VOIDAJ`} label="" className="icon-btn subtle" />
           <button className="icon-btn subtle" onClick={onClose} aria-label="Close"><Icon name="x" size={16} /></button>
         </div>
@@ -368,6 +363,7 @@ function JobSheet({ job, onInterest, onOffer, onClose, onChange }) {
             {showVerifiedTick() && job.poster.idVerified && <span className="verified-tag"><Icon name="badge-check" size={12} /> {verifiedLabel()}</span>}
           </div>
         </div>
+        {mine && <BumpUp id={job.id} kind={job.kind === 'service' ? 'service' : 'job'} until={job.bumpedUntil} open={(job.status || 'open') === 'open'} onDone={() => api.jobFlow(job.id).then((d) => onChange(d.job)).catch(() => {})} />}
         {/* Hiring, the agreement, progress and reviews (components/JobFlow.jsx). */}
         <JobFlow job={job} onChange={onChange} />
 
@@ -393,7 +389,7 @@ function JobSheet({ job, onInterest, onOffer, onClose, onChange }) {
             <span className="job-sheet-buttons">
               {job.openToOffers && (
                 <button className="btn ghost small" onClick={() => (user ? setOffering(true) : navigate('/auth'))}>
-                  <Icon name="hand-coins" size={14} /> {job.myOffer ? `Your offer: ${job.myOffer}` : 'Make an offer'}
+                  <Icon name="hand-coins" size={14} /> {job.myOffer ? `Your offer: ${withCurrency(job.myOffer, job.currency)}` : 'Make an offer'}
                 </button>
               )}
               {job.iInterested ? (
@@ -409,7 +405,7 @@ function JobSheet({ job, onInterest, onOffer, onClose, onChange }) {
           </div>
         )}
       </div>
-    </div>
+    </Overlay>
   )
 }
 
@@ -478,7 +474,6 @@ export default function Jobs() {
   const [showVerify, setShowVerify] = useState(false)
   const [toast, setToast] = useState(null)
   const [stray, setStray] = useState(null)
-  // Add Hub sends people here with ?post=1 to open the form straight away
   // (with &category= when offering a job from someone's card); ?job=<id>
   // opens that job; ?view=people shows Find people.
   const [params, setParams] = useSearchParams()
@@ -487,13 +482,15 @@ export default function Jobs() {
   const setSearch = (v) => setParams((p) => { v ? p.set('q', v) : p.delete('q'); return p }, { replace: true })
   const view = ['people', 'mine'].includes(params.get('view')) ? params.get('view') : 'work'
   const setView = (v) => setParams((p) => { v !== 'work' ? p.set('view', v) : p.delete('view'); return p }, { replace: true })
-  const [posting, setPosting] = useState(params.get('post') === '1')
   const openId = params.get('job')
   const openJob = [...matched, ...jobs].find((j) => j.id === openId) || (stray?.id === openId ? stray : null)
   const closeJob = () => setParams((p) => { p.delete('job'); return p }, { replace: true })
   // A job linked from elsewhere may sit outside the current filter.
   useEffect(() => {
-    if (openId && !openJob) api.jobFlow(openId).then((d) => setStray(d.job)).catch(() => {})
+    if (openId && !openJob) api.jobFlow(openId).then((d) => setStray(d.job)).catch((e) => {
+      // An old link used to open the list with no word about the job.
+      if (e.status === 404) { setToast('That job isn’t on VOIDAJ any more.'); closeJob() }
+    })
   }, [openId]) // eslint-disable-line
 
   const load = () => {
@@ -555,12 +552,18 @@ export default function Jobs() {
     verified: j.verified,
     saved: savedIds.has(j.id),
   }[filter])
-  // Jobs near you come first; verified ones lead within a category.
+  // Jobs near you come first, bumped up ones ahead of the rest; verified ones lead within a category.
   const rest = jobs.filter((j) => (filter !== 'all' || term || !matchedIds.has(j.id)) && keep(j))
-    .sort((a, b) => (((b.city || '').toLowerCase() === city) - ((a.city || '').toLowerCase() === city)) || (category ? Number(b.verified) - Number(a.verified) : 0))
+    .sort((a, b) => (((b.city || '').toLowerCase() === city) - ((a.city || '').toLowerCase() === city)) || (Number(!!b.bumpedUntil) - Number(!!a.bumpedUntil)) || (category ? Number(b.verified) - Number(a.verified) : 0))
   const MATCH_PREVIEW = 2
   const matchShown = allMatches ? matched : matched.slice(0, MATCH_PREVIEW)
   const listTitle = term ? `Results for “${search.trim()}”` : `${FILTERS.find((f) => f.id === filter).id === 'all' ? '' : FILTERS.find((f) => f.id === filter).label + ' · '}${category ? catInfo(category).label : kind === 'service' ? 'All services' : kind === 'job' ? 'All open jobs' : 'All jobs & services'}`
+
+  // The old link to the form (it's a page of its own now).
+  if (params.get('post') === '1') {
+    if (params.get('kind') === 'service') return <Navigate to="/services/new" replace />
+    return <Navigate to={`/jobs/new${params.get('category') ? `?category=${encodeURIComponent(params.get('category'))}` : ''}`} replace />
+  }
 
   return (
     <div className="page jobs-page">
@@ -590,9 +593,7 @@ export default function Jobs() {
         )}
       </div>
       {user && (
-        <button className="btn primary jobs-post-btn" onClick={() => { setView('work'); setPosting(true) }} aria-expanded={posting}>
-          <Icon name="plus" size={15} /> Post a job or service
-        </button>
+        <Link className="btn primary jobs-post-btn" to="/jobs/new"><Icon name="plus" size={15} /> Post a job</Link>
       )}
       </div>
 
@@ -622,10 +623,6 @@ export default function Jobs() {
       ) : view === 'people' ? <JobPeople /> : (
       <div className="space-grid">
         <div className="space-main jobs-main">
-          {user && posting && (
-            <PostJobForm startCategory={params.get('category')} startKind={params.get('kind')} onClose={() => setPosting(false)} onCreated={(j) => setJobs((js) => [j, ...js])} />
-          )}
-
           <label className="search-pill jobs-search page-search">
             <Icon name="search" size={17} />
             <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search jobs — e.g. plumber, Yaba, tutoring" aria-label="Search jobs" />
@@ -710,8 +707,8 @@ export default function Jobs() {
                   <IconTile name="briefcase" tone="orange" size={48} />
                   <span className="meta-dim">{filter === 'saved' ? 'Tap the bookmark on a job to save it here.' : term ? 'Nothing matches that search.' : kind === 'service' ? 'No services here yet. Be the first to offer yours.' : 'No open jobs here yet. Be the first to post one.'}</span>
                   {filter !== 'saved' && !term && (kind === 'service'
-                    ? <Link to="/services?new=1" className="btn primary small">Offer a service</Link>
-                    : <button type="button" className="btn primary small" onClick={() => setPosting(true)}>Post a job</button>)}
+                    ? <Link to="/services/new" className="btn primary small">Offer a service</Link>
+                    : <Link className="btn primary small" to="/jobs/new">Post a job</Link>)}
                 </div>
               )}
               {rest.map((j) => <JobCard key={j.id} job={j} />)}
@@ -731,7 +728,7 @@ export default function Jobs() {
                 <>
                   <p className="meta-dim">
                     {VERIFICATION_IS_REAL
-                      ? 'Verify your ID to unlock verified-only jobs and build trust with posters.'
+                      ? 'Verify your ID to apply to jobs for verified pros and build trust with posters.'
                       : 'Identity checks aren’t switched on yet, so every job is open to everyone. You can still switch on the prototype badge.'}
                   </p>
                   <button className="btn brand-outline small" onClick={() => setShowVerify(true)}>{VERIFICATION_IS_REAL ? 'Get verified' : 'Try the flow'}</button>
