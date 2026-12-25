@@ -16,6 +16,7 @@ import { ADS_CLICKABLE } from '../features.js'
 import { SHOW_SAMPLES } from '../data/seed.js'
 import { COUNTRIES, findCountry } from '../countries.js'
 import { STATE_NAMES } from '../../server/regions.js'
+import { Overlay } from './Overlay.jsx'
 
 const ACCENTS = ['#C0342A', '#1F5FA8', '#1B7F3B', '#6B3FA0', '#B45309', '#0F6E6E']
 
@@ -221,7 +222,7 @@ export function AdvertiseForm({ onClose }) {
   const preview = { ...form, businessName: form.businessName || 'Your business', tagline: form.tagline || 'One line about what you offer', id: 'preview' }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Overlay onClick={onClose}>
       <div className="card modal-card adform" onClick={(e) => e.stopPropagation()}>
         <div className="side-card-head"><Icon name="tag" size={16} /> Advertise on VOIDAJ</div>
         {sent ? (
@@ -290,7 +291,7 @@ export function AdvertiseForm({ onClose }) {
           </form>
         )}
       </div>
-    </div>
+    </Overlay>
   )
 }
 
@@ -424,12 +425,12 @@ export function HomeAds({ max = 4 }) {
         ))}
       </div>
       {open && (
-        <div className="modal-backdrop" onClick={() => setOpen(null)}>
+        <Overlay onClick={() => setOpen(null)}>
           <div className="ad-full" onClick={(e) => e.stopPropagation()}>
             <button type="button" className="ads-close ad-full-x" onClick={() => setOpen(null)} aria-label="Close advert"><Icon name="x" size={16} /></button>
             <AdCard ad={open} active onExample={advertise} />
           </div>
-        </div>
+        </Overlay>
       )}
       {showForm && <AdvertiseForm onClose={() => setShowForm(false)} />}
     </div>

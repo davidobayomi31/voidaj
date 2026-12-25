@@ -8,6 +8,7 @@ import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon } from '../components/Icons.jsx'
 import { CoverPicker } from '../components/CoverPicker.jsx'
+import { LookPicker } from '../components/LookPicker.jsx'
 import { compressPhoto } from '../components/Media.jsx'
 import { cities as citiesIn } from '../places.js'
 import { useBusinessMeta } from '../components/BusinessBits.jsx'
@@ -50,6 +51,7 @@ export default function BusinessNew() {
   const meta = useBusinessMeta()
   const navigate = useNavigate()
   const [form, setForm] = useState(null)
+  const [style, setStyle] = useState(null) // { can, listings }: the Business Pro extras
   const [isBusiness, setIsBusiness] = useState(true)
   const [uploading, setUploading] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -59,8 +61,9 @@ export default function BusinessNew() {
     if (!user) return
     if (!editing) { setForm({ ...blank, city: user.city || '' }); return }
     api.getBusiness(id).then((b) => {
-      if (!b.isOwner) { setError('Only the owner can edit this business.'); return }
-      setForm(Object.fromEntries(Object.keys(blank).map((k) => [k, b[k] ?? ''])))
+      if (!b.canManage) { setError('Only the owner and their team can edit this business.'); return }
+      setForm({ ...Object.fromEntries(Object.keys(blank).map((k) => [k, b[k] ?? ''])), ...(b.canStyle ? { style: b.look || '', pinned: b.listings.find((l) => l.pinned)?.id || '' } : {}) })
+      setStyle({ can: b.canStyle, listings: b.listings })
     }).catch((e) => setError(e.message))
   }, [user, id, editing])
 
@@ -143,6 +146,20 @@ export default function BusinessNew() {
             <section className="card biz-sec" role="group" aria-labelledby="biz-sec-3">
           <h2 className="biz-sec-title" id="biz-sec-3"><Icon name="image" size={15} /> Cover photo</h2>
               <CoverPicker kind="business-cover" label="Shown across the top of your business page" value={form.cover} onChange={(cover) => setForm((f) => ({ ...f, cover }))} onBusy={setUploading} />
+            </section>
+            <section className="card biz-sec" role="group" aria-labelledby="biz-sec-6">
+              <h2 className="biz-sec-title" id="biz-sec-6"><Icon name="star" size={15} /> Page style</h2>
+              {!style?.can ? <p className="meta-dim">Pick your page’s colour and pin a listing to the top with the Business Pro plan. <Link to="/settings/plan">See plans</Link></p> : (
+                <>
+                  <LookPicker label="Page colour" value={form.style} onChange={(v) => setForm((f) => ({ ...f, style: v }))} />
+                  <label className="field"><span>Pinned listing</span>
+                    <select className="job-select" value={form.pinned} onChange={set('pinned')}>
+                      <option value="">None</option>
+                      {style.listings.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}
+                    </select>
+                  </label>
+                </>
+              )}
             </section>
             <section className="card biz-sec" role="group" aria-labelledby="biz-sec-4">
           <h2 className="biz-sec-title" id="biz-sec-4"><Icon name="phone" size={15} /> Contact</h2>

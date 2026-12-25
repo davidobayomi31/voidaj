@@ -7,6 +7,8 @@ import { Link } from 'react-router-dom'
 import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
 import { Avatar } from './bits.jsx'
+import { askConfirm } from './ConfirmHost.jsx'
+import { Overlay } from './Overlay.jsx'
 
 export function GroupPeople({ group, meId, onChange, onLeft, onClose }) {
   const [data, setData] = useState(null)
@@ -40,13 +42,18 @@ export function GroupPeople({ group, meId, onChange, onLeft, onClose }) {
   const leave = () => window.confirm(group.communityId ? `Leave ${group.name}?` : `Leave ${group.name}? Someone in it has to add you to get back in.`)
     && act('leave', async () => { await api.removeFromChat(group.id, meId); onLeft?.() })
 
+  const removeGroup = async () => {
+    if (!(await askConfirm({ title: `Delete ${group.name}?`, body: 'The group and every message in it are deleted for everyone. This can’t be undone.', confirm: 'Delete group', danger: true }))) return
+    act('delete', async () => { await api.deleteChat(group.id); onLeft?.() })
+  }
+
   const members = data?.members ?? []
   const inIt = new Set(members.map((m) => m.id))
   const searching = !!(data?.canAdd && q.trim())
   const hits = found.filter((u) => u.id !== meId)
   const rows = searching ? hits : members
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Overlay onClick={onClose}>
       <div className="dm-modal gp-modal" role="dialog" aria-modal="true" aria-label={`People in ${group.name}`} onClick={(e) => e.stopPropagation()}>
         <div className="dm-modal-head">
           <span />
@@ -86,7 +93,8 @@ export function GroupPeople({ group, meId, onChange, onLeft, onClose }) {
           ))}
         </div>
         {data?.canLeave && <button type="button" className="gp-leave" disabled={!!busy} onClick={leave}>Leave group</button>}
+        {data?.canDelete && <button type="button" className="gp-leave" disabled={!!busy} onClick={removeGroup}>{busy === 'delete' ? 'Deleting…' : 'Delete group for everyone'}</button>}
       </div>
-    </div>
+    </Overlay>
   )
 }

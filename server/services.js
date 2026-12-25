@@ -19,6 +19,7 @@ import { requireAuth } from './auth.js'
 import { storeImage, readImage } from './storage.js'
 import { cleanCurrency, currencyOf, DEFAULT_COUNTRY } from './countries.js'
 import * as guard from './guard.js'
+import { needsRoom, roomFor } from './plans.js'
 
 const now = () => Date.now()
 const err = (res, code, msg) => res.status(code).json({ error: msg })
@@ -133,7 +134,7 @@ export function serviceRoutes(app) {
     res.json({ service: await serializeService(row, req.userId, { full: true }) })
   })
 
-  app.post('/api/services', requireAuth, guard.requireConfirmed, async (req, res) => {
+  app.post('/api/services', requireAuth, guard.requireConfirmed, needsRoom('services'), async (req, res) => {
     let f
     try { f = readFields({ pricing: 'paid', ...req.body }, { partial: false }) } catch (e) { return err(res, 400, e.message) }
     if (!(await guard.writeGuard(req, res))) return
@@ -158,6 +159,7 @@ export function serviceRoutes(app) {
     if (!row || row.poster_id !== req.userId) return err(res, 404, 'Service not found.')
     let f
     try { f = readFields(req.body || {}, { partial: true }) } catch (e) { return err(res, 400, e.message) }
+    if (req.body?.paused === false && row.status === 'paused' && !(await roomFor(req, res, 'services'))) return
     if (req.body?.paused != null && ['open', 'paused'].includes(row.status)) f.status = req.body.paused ? 'paused' : 'open'
     if (f.arrangement) f.remote = f.arrangement !== 'local' ? 1 : 0
     const cols = Object.keys(f)

@@ -134,7 +134,7 @@ export async function buildFounderStats(q, query = {}, now = Date.now()) {
   const inPlace = (c, ci) => (!country || String(c || 'NG').toUpperCase() === country) && (!city || String(ci || '').toLowerCase() === city)
   const safe = (sql, ...a) => q.all(sql, ...a).catch(() => [])
 
-  const allUsers = await safe(`SELECT id, created_at, last_seen_at, onboarded, deleted_at, is_seed, country, city, profile_type, skills, job_skills, id_verified FROM users`)
+  const allUsers = await safe(`SELECT id, created_at, last_seen_at, onboarded, deleted_at, is_seed, country, city, profile_type, skills, job_skills, id_verified, suspended_at FROM users`)
   const nonSample = allUsers.filter((u) => !num(u.is_seed))
   const users = nonSample.filter((u) => !u.deleted_at && inPlace(u.country, u.city))
   const ids = new Set(users.map((u) => u.id))
@@ -259,7 +259,7 @@ export async function buildFounderStats(q, query = {}, now = Date.now()) {
       newMonth: users.filter((u) => inWin(u.created_at, end - 30 * DAY, end)).length,
       dailyActive: dau, weeklyActive: wau, monthlyActive: mau,
       activeInPeriod: compare(activeNow.size, activeBefore.size),
-      returning, inactive, deleted: deletedNow, suspended: null,
+      returning, inactive, deleted: deletedNow, suspended: users.filter((u) => u.suspended_at).length,
       completionRate: pct(users.filter((u) => num(u.onboarded)).length, users.length),
       retention: { joinedBefore: joinedBefore.length, stillActive: retained, rate: pct(retained, joinedBefore.length) },
       signups: buckets(joinedNow.map((u) => u.created_at), p),
@@ -339,7 +339,7 @@ export async function buildFounderStats(q, query = {}, now = Date.now()) {
     safety: {
       reports: cmp(reports), open: reports.filter((r) => r.status === 'open').length, resolved: resolved.length,
       byReason: tally(reports, (r) => r.reason || 'other'), byTarget: tally(reports, 'target_type'),
-      avgResolutionHours: avgHours, suspended: null,
+      avgResolutionHours: avgHours, suspended: users.filter((u) => u.suspended_at).length,
       idChecksPending: idChecks.filter((c) => c.status === 'pending').length, idChecks: cmp(idChecks),
       disputesOpen: disputes.filter((d) => d.status === 'open').length,
       riskFlagsOpen: flags.filter((f) => !f.cleared_at).length, riskByKind: tally(flags.filter((f) => !f.cleared_at), 'kind'),

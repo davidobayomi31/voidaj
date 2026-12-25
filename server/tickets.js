@@ -13,7 +13,7 @@ import q, { getUserById, publicUser, serializeEvent, transaction } from './db.js
 import { requireAuth } from './auth.js'
 import * as guard from './guard.js'
 import { paymentsReady, parseAmount, feeFor, payoutOf } from './payments.js'
-import { checkout, sells, ticketShare } from './pricing.js'
+import { checkout, sells, ticketShare, ticketRate } from './pricing.js'
 import { eventRole, joinEventCircle } from './events-extra.js'
 
 const now = () => Date.now()
@@ -108,7 +108,7 @@ export function ticketRoutes(app) {
     const canCharge = paymentsReady() && !!payout
     return {
       paid: !!ev.paid, ended: over(ev), isHost: ev.creator_id === userId, isStaff: !!role,
-      ...(ev.creator_id === userId ? { paymentsOn: paymentsReady(), hasPayout: !!payout } : {}),
+      ...(ev.creator_id === userId ? { paymentsOn: paymentsReady(), hasPayout: !!payout, rate: await ticketRate(ev) } : {}),
       types: types.map((t) => {
         const own = t.quantity == null ? null : Math.max(0, t.quantity - (taken.by[t.id] || 0))
         const left = own === null ? room : room === null ? own : Math.min(own, room)
@@ -138,18 +138,24 @@ export function ticketRoutes(app) {
   })
 
   // What an order comes to, fees included, before paying.
-  const costOf = async (price, quantity) => {
-    const amount = price * quantity
-    if (!amount) return { amount: 0, share: 0, fee: 0, total: 0 }
-    const share = await ticketShare(amount)
-    const fee = feeFor(amount + share)
-    return { amount, share, fee, total: amount + share + fee }
+  // `amount` is what reaches the organiser's bank. VOIDAJ's share comes out of
+  // the ticket price (Nuel, Dec 24: "Organizer"), unless a founder has it
+  // added on top for the buyer in Admin → Prices & Plans.
+  const costOf = async (ev, price, quantity) => {
+    const full = price * quantity
+    if (!full) return { amount: 0, share: 0, fee: 0, total: 0, added: 0 }
+    const { share, from } = await ticketShare(full, ev)
+    const onTop = from === 'buyer' ? share : 0
+    const fee = feeFor(full + onTop)
+    return { amount: full + onTop - share, share, fee, total: full + onTop + fee, added: onTop + fee }
   }
   app.get('/api/events/:id/tickets/quote', requireAuth, async (req, res) => {
-    const type = await q.get('SELECT * FROM event_ticket_types WHERE id = ? AND event_id = ? AND active = 1', String(req.query.type || ''), req.params.id)
+    const ev = await load(req, res)
+    if (!ev) return
+    const type = await q.get('SELECT * FROM event_ticket_types WHERE id = ? AND event_id = ? AND active = 1', String(req.query.type || ''), ev.id)
     const n = Number(req.query.quantity)
     if (!type || !(Number.isInteger(n) && n > 0 && n <= MAX_PER_ORDER)) return err(res, 400, 'Pick a ticket and how many.')
-    res.json(await costOf(Number(type.price), n))
+    res.json(await costOf(ev, Number(type.price), n))
   })
 
   app.post('/api/events/:id/tickets/checkout', requireAuth, async (req, res) => {
@@ -174,7 +180,7 @@ export function ticketRoutes(app) {
     const payout = price ? await payoutOf(ev.creator_id) : null
     if (price && !(paymentsReady() && payout)) return err(res, 400, 'Tickets aren’t on sale yet. The host hasn’t finished setting up where the money goes.')
     if (price && !req.userRow.email) return err(res, 400, 'Add an email address to your account first.')
-    const cost = await costOf(price, quantity)
+    const cost = await costOf(ev, price, quantity)
     try {
       // Checking what's left and holding the places happen under one lock.
       const order = await transaction(async (t) => {

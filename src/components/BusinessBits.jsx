@@ -69,7 +69,7 @@ export function ListingCard({ listing, business, onOpen, to }) {
     <>
       <span className="lst-photo">
         {listing.image ? <img src={listing.image} alt="" loading="lazy" /> : <Icon name={LISTING_KIND[listing.kind]?.icon || 'tag'} size={28} />}
-        {listing.promoted && <span className="biz-promoted">Promoted</span>}
+        {listing.promoted ? <span className="biz-promoted">Promoted</span> : listing.pinned && <span className="biz-promoted biz-pinned">Pinned</span>}
       </span>
       <span className="lst-text">
         {business && <span className="lst-biz">{business.name} <Verified on={business.verified} size={12} /></span>}

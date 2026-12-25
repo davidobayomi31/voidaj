@@ -2,6 +2,7 @@
 // from anywhere; it resolves true (confirmed) or false (cancelled / Esc / tap outside).
 // Mount <ConfirmHost /> once, near the top of the app.
 import { useEffect, useRef, useState } from 'react'
+import { Overlay } from './Overlay.jsx'
 
 let open = null
 export function askConfirm({ title, body, confirm = 'Confirm', cancel = 'Cancel', danger = false } = {}) {
@@ -28,7 +29,7 @@ export function ConfirmHost() {
   const done = (v) => { ask?.resolve(v); setAsk(null) }
   if (!ask) return null
   return (
-    <div className="modal-backdrop confirm-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) done(false) }}>
+    <Overlay className="confirm-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) done(false) }}>
       <div className="card modal-card confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
         <h3 id="confirm-title">{ask.title}</h3>
         {ask.body && <p className="muted">{ask.body}</p>}
@@ -37,6 +38,6 @@ export function ConfirmHost() {
           <button type="button" ref={btn} className={`btn ${ask.danger ? 'danger' : 'primary'}`} onClick={() => done(true)}>{ask.confirm}</button>
         </div>
       </div>
-    </div>
+    </Overlay>
   )
 }

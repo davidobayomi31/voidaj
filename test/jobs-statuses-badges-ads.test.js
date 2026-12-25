@@ -2,6 +2,7 @@
 // statuses, badges and ads. Each block checks the happy path and the
 // ownership rule: you can only change your own things.
 import { describe, expect, it } from 'vitest'
+import q from '../server/db.js'
 import { app, request, signUp, createCommunity } from './helpers.js'
 
 const postJob = async (agent, extra = {}) =>
@@ -98,8 +99,17 @@ describe('statuses', () => {
 })
 
 describe('badges', () => {
-  it('makes, hides and deletes your own badges, up to 12', async () => {
+  // Part of the paid plans, one each (Nuel, Dec 24).
+  const onPro = async () => { const p = await signUp(); await q.run("UPDATE users SET plan = 'pro', plan_until = ? WHERE id = ?", Date.now() + 86400000, p.user.id); return p }
+  it('making one needs a paid plan', async () => {
     const me = await signUp()
+    const r = await me.agent.post('/api/badges').send({ name: 'Night Owl' })
+    expect(r.status).toBe(403)
+    expect(r.body).toMatchObject({ code: 'plan_limit', entitlement: 'badges' })
+    expect((await me.agent.get('/api/users/me/journey')).body.canMakeBadge).toBe(false)
+  })
+  it('makes, hides and deletes your own badge, one at a time', async () => {
+    const me = await onPro()
     const made = (await me.agent.post('/api/badges').send({ name: 'Night Owl', style: 'not-a-style' })).body
     const badge = made.custom.find((b) => b.name === 'Night Owl')
     expect(badge.style).toBe('violet')
@@ -111,12 +121,12 @@ describe('badges', () => {
     expect(gone.custom.find((b) => b.id === badge.id)).toBeUndefined()
 
     expect((await me.agent.post('/api/badges').send({ name: 'x' })).status).toBe(400)
-    for (let i = 0; i < 12; i++) await me.agent.post('/api/badges').send({ name: `Badge ${i}` })
-    expect((await me.agent.post('/api/badges').send({ name: 'One too many' })).status).toBe(400)
+    expect((await me.agent.post('/api/badges').send({ name: 'My one' })).status).toBe(200)
+    expect((await me.agent.post('/api/badges').send({ name: 'One too many' })).status).toBe(403)
   })
 
   it('you cannot delete someone else’s badge', async () => {
-    const owner = await signUp()
+    const owner = await onPro()
     const other = await signUp()
     const badge = (await owner.agent.post('/api/badges').send({ name: 'Keep Me' })).body.custom[0]
     await other.agent.delete(`/api/badges/${badge.id}`)
