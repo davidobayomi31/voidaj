@@ -250,9 +250,14 @@ export const deleteAd = (id) => req(`/admin/ads/${id}`, { method: 'DELETE' })
 
 // Live streaming
 export const listLive = () => req('/live').then((d) => d.streams)
-export const getCommunityLive = (id) => req(`/communities/${id}/live`).then((d) => d.stream)
-export const startLive = (communityId, title) => req(`/communities/${communityId}/live/start`, { method: 'POST', body: { title } }).then((d) => d.stream)
+export const getCommunityLive = (id) => req(`/communities/${id}/live`) // { stream, ready }
+export const startLive = (communityId, body) => req(`/communities/${communityId}/live/start`, { method: 'POST', body }).then((d) => d.stream)
 export const stopLive = (id) => req(`/live/${id}/stop`, { method: 'POST' })
+export const joinLive = (id) => req(`/live/${id}/join`, { method: 'POST' })
+export const liveRoom = (id) => req(`/live/${id}`)
+export const liveBeat = (id) => req(`/live/${id}/beat`, { method: 'POST' })
+export const liveHand = (id, up) => req(`/live/${id}/hand`, { method: 'POST', body: { up } })
+export const livePerson = (id, userId, action) => req(`/live/${id}/people/${userId}`, { method: 'POST', body: { action } })
 
 // Companion
 export const companion = (message) => req('/companion', { method: 'POST', body: { message } })

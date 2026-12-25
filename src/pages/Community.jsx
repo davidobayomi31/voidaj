@@ -59,7 +59,7 @@ export default function Community() {
   useSeo(community ? { title: community.name, description: community.tagline || community.description, noindex: isSampleId(community.id) || !!creator?.sample } : {})
 
   useEffect(() => { if (known) api.listPosts({ community: id }).then(setPosts).catch(() => setPosts([])) }, [id, known])
-  useEffect(() => { if (known) api.getCommunityLive(id).then(setLive).catch(() => {}) }, [id, known])
+  useEffect(() => { if (known) api.getCommunityLive(id).then((d) => setLive(d.stream)).catch(() => {}) }, [id, known])
   useEffect(() => { if (known) api.getCommunity(id).then(setMeta).catch(() => {}) }, [id, known])
   useEffect(() => { api.listEvents({ community: id }).then(setMadeEvents).catch(() => setMadeEvents([])) }, [id])
   useEffect(() => {
