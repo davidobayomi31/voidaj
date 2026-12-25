@@ -24,7 +24,7 @@ const TOPICS = [
   { title: 'See my tickets', to: '/tickets', how: 'Every ticket you hold, with the code to show at the door.', words: 'ticket tickets code entry event bought' },
   { title: 'Mute or archive a chat', to: '/chats', how: 'Open the chat, tap the info button at the top, then Mute or Archive.', words: 'mute archive silence chat hide message' },
   { title: 'Advertise on VOIDAJ', to: '/adverts', how: 'Pick how long your advert runs and who sees it. Someone on the team checks it first.', words: 'advert advertise ad promote business marketing' },
-  { title: 'See paid plans', to: '/settings/plan', how: 'Settings → Plan shows Pro and Business Pro and when yours ends.', words: 'plan pro business subscription pay upgrade' },
+  { title: 'See paid plans', to: '/settings/plan', how: 'Settings → Subscription & Plans shows your plan, what you’re using, and Pro and Business.', words: 'plan pro business subscription pay upgrade' },
   { title: 'Find or list a business', to: '/businesses', how: 'Open Businesses to browse. Start your own from You → Businesses.', words: 'business shop store sell listing company sponsor' },
   { title: 'Offer a service', to: '/services/new', how: 'Say what you do, set a price and pick when you’re free.', words: 'service offer skill freelance price list' },
   { title: 'See what I saved', to: '/saved', how: 'Everything you stashed is in You → Stash.', words: 'stash saved bookmark collection favourite favorite' },

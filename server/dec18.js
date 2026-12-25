@@ -5,7 +5,8 @@
 import crypto from 'crypto'
 import q, { getUserById, publicUser } from './db.js'
 import { requireAuth } from './auth.js'
-import { limitsFor } from './plans.js'
+import { featureOn } from './countries.js'
+import { entitlementsFor } from './plans.js'
 import * as guard from './guard.js'
 import { isStoredLink } from './storage.js'
 import { noticeEmail, adminCodeEmail } from './email-templates.js'
@@ -184,6 +185,8 @@ export function dec18Routes(app, { err, requireAdmin, cleanMediaLinks }) {
     res.json({ requests: rows.map((r) => vreqOut(r, false)), verified: json(me?.verified_kinds) })
   })
   app.post('/api/verification/requests', requireAuth, async (req, res) => {
+    // The ID check comes first (Nuel, Dec 24), where it's available.
+    if (!req.userRow.id_verified && featureOn('idVerification', req.userRow.country)) return err(res, 403, 'Do your ID check first, then ask for verification.', { code: 'id_first' })
     const b = req.body || {}
     const type = TYPES.includes(b.type) ? b.type : null
     if (!type) return err(res, 400, 'Pick what you want verified.')
@@ -278,7 +281,7 @@ export function dec18Routes(app, { err, requireAdmin, cleanMediaLinks }) {
     const p = await q.get('SELECT id, author_id, hidden FROM posts WHERE id = ?', String(req.params.id).slice(0, 80))
     if (!p || p.author_id !== req.userId) return err(res, 404, 'Post not found.')
     if (Number(p.hidden) !== ARCHIVED) return err(res, 400, 'That post isn’t in your archive.')
-    await q.run('UPDATE posts SET hidden = 0, expiry_noticed = 0, active_until = ? WHERE id = ?', now() + limitsFor(req.userRow).postDays * DAY, p.id)
+    await q.run('UPDATE posts SET hidden = 0, expiry_noticed = 0, active_until = ? WHERE id = ?', now() + (await entitlementsFor(req.userRow)).postDays * DAY, p.id)
     res.json({ ok: true, activeUntil: now() + POST_LIFESPAN_DAYS * DAY })
   })
 }

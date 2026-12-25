@@ -37,6 +37,9 @@ describe('tickets: Report a problem (Dec 18)', () => {
 describe('verification requests (Dec 18)', () => {
   it('approve gives the badge, decline needs a reason, licensed trades need a document', async () => {
     const me = await signUp('Wants Verified')
+    // The blue check comes after the ID check (Nuel, Dec 24).
+    expect((await me.agent.post('/api/verification/requests').send({ type: 'pro', profession: 'Tailor', why: 'I run a tailoring shop in Yaba and have done for years.' })).body.code).toBe('id_first')
+    await q.run('UPDATE users SET id_verified = 1 WHERE id = ?', me.user.id)
     const boss = await admin('Verify Boss')
     const why = 'I run a tailoring shop in Yaba and have done for six years.'
     expect((await me.agent.post('/api/verification/requests').send({ type: 'pro', profession: 'Electrician', why })).body.code).toBe('document_required')

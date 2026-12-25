@@ -1,7 +1,7 @@
 // Thread — a full post with vote-ranked, threaded comments. The Reddit
 // structure the CEO wants to keep: communities + comment threads + voting.
 import { useEffect, useRef, useState } from 'react'
-import { useParams, Link, useNavigate } from 'react-router-dom'
+import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom'
 import { findCommunity } from '../communities.js'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
@@ -76,7 +76,7 @@ function CommentNode({ comment, depth, closed, onReplied, onRefresh }) {
   }
 
   return (
-    <div className={`comment ${depth > 0 ? 'nested' : ''}`}>
+    <div id={`take-${comment.id}`} className={`comment ${depth > 0 ? 'nested' : ''}`}>
       <div className="comment-row">
         <div className="comment-body">
           {comment.hidden ? (
@@ -155,6 +155,17 @@ export default function Thread() {
     setData(null); setError(null)
     api.getPost(id).then(setData).catch((e) => setError(e.message))
   }, [id])
+  // From a notification: straight to the take it's about.
+  const [params] = useSearchParams()
+  const take = params.get('take')
+  const ready = !!data
+  useEffect(() => {
+    if (!ready || !take) return
+    const el = document.getElementById(`take-${take}`)
+    el?.scrollIntoView({ block: 'center' }); el?.classList.add('found')
+    const t = setTimeout(() => el?.classList.remove('found'), 4000)
+    return () => clearTimeout(t)
+  }, [ready, take])
   const seoPost = data?.post
   useSeo(seoPost ? { title: seoPost.title || String(seoPost.body || '').slice(0, 60), description: seoPost.body, noindex: isSampleId(seoPost.id) || !!seoPost.author?.sample || !!error } : {})
 

@@ -3,6 +3,7 @@ import { Canonical } from './seo.js'
 import { Tour, startTour } from './components/Tour.jsx'
 import { ConfirmHost, askConfirm } from './components/ConfirmHost.jsx'
 import { createPortal } from 'react-dom'
+import { Snow } from './components/Snow.jsx'
 import { BrowserRouter, Routes, Route, NavLink, Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { AppProvider, useApp } from './state.jsx'
 import { Icon } from './components/Icons.jsx'
@@ -599,6 +600,7 @@ function StartScreen() {
 export default function App() {
   return (
     <AppProvider>
+      <Snow />
       <StartScreen />
       <ConfirmHost />
       <BrowserRouter>

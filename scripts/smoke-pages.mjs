@@ -7,6 +7,7 @@
 // joined. The repo and its logs are public, so page text and addresses of
 // people's things are never printed. Exits 1 if any page is broken.
 import { chromium } from '@playwright/test'
+import { overlapProblems } from './layout-check.mjs'
 
 const BASE = (process.argv[2] || 'https://voidaj.com').replace(/\/$/, '')
 const { SMOKE_EMAIL: email, SMOKE_PASSWORD: password, SMOKE_CHANNEL: channel } = process.env
@@ -27,6 +28,13 @@ const FIRST = [
   ['A business', '/api/businesses', 'businesses', (x) => `/business/${x.id}`],
   ['A post', '/api/feed', 'posts', (x) => `/post/${x.id}`],
 ]
+// Pop-ups, opened but never sent (Nuel, Dec 24: the feed's tabs were drawn
+// over "Edit post", and every release check was green).
+const POPUPS = [
+  ['Followers', '/profile/me', (page) => page.locator('.pf2-stats button', { hasText: 'Followers' }).click()],
+  ['Edit profile', '/profile/me', (page) => page.getByRole('button', { name: 'Edit profile' }).click()],
+  ['Loom a post', '/home', async (page) => { const b = page.locator('.feed-post').getByRole('button', { name: /^Loom/ }).first(); if (!(await b.count())) return false; await b.click() }],
+]
 const SIZES = [['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }], ['desktop', { viewport: { width: 1280, height: 800 } }]]
 
 const browser = await chromium.launch({ channel: channel || undefined })
@@ -40,7 +48,7 @@ const me = login.ok() ? (await (await door.request.get(`${BASE}/api/auth/me`)).j
 say(!!me, 'test account signs in', me ? '' : `got ${login.status()}`)
 if (me && !me.onboarded) say(false, 'test account is set up', 'it has not finished the welcome steps, so every page sends it there')
 
-async function look(context, name, path) {
+async function look(context, name, path, open) {
   const page = await context.newPage()
   const wrong = new Set()
   page.on('pageerror', (e) => wrong.add(`the page crashed (${String(e.message).slice(0, 120)})`))
@@ -55,6 +63,12 @@ async function look(context, name, path) {
     if (at.pathname !== path.split('?')[0] && !(path === '/profile/me' && /^\/(profile|u)\//.test(at.pathname))) wrong.add(`it opened /${at.pathname.split('/')[1]} instead`)
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     if (over > 2) wrong.add(`it slides sideways by ${over}px`)
+    if (open && await open(page) !== false) {
+      await page.locator('.modal-backdrop').waitFor({ timeout: 8_000 }).catch(() => wrong.add('the pop-up did not open'))
+      await page.waitForTimeout(500)
+    }
+    // Things drawn on top of each other. No page text: these logs are public.
+    for (const p of await page.evaluate(overlapProblems, { words: false })) wrong.add(p)
   } catch (e) { wrong.add(String(e.message).split('\n')[0].slice(0, 160)) }
   await page.close()
   return [...wrong].join('; ')
@@ -74,9 +88,9 @@ if (me?.onboarded) {
     await context.route('**/api/**', (route) => (['GET', 'HEAD'].includes(route.request().method()) ? route.continue() : route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })))
     // Vercel's analytics script only exists on Vercel.
     if (BASE.includes('localhost')) await context.route('**/_vercel/**', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: '' }))
-    for (const [name, path] of [...PAGES, ...extra]) {
-      let why = await look(context, name, path)
-      if (why) why = await look(context, name, path) // once more: a slow moment isn't a broken page
+    for (const [name, path, open] of [...PAGES, ...extra, ...POPUPS]) {
+      let why = await look(context, name, path, open)
+      if (why) why = await look(context, name, path, open) // once more: a slow moment isn't a broken page
       say(!why, `${name} (${size})`, why)
     }
     await context.close()

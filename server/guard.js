@@ -17,12 +17,18 @@ const err = (res, code, msg) => res.status(code).json({ error: msg })
 export const limitsOn = () => process.env.RATE_LIMITS !== 'off'
 
 export const LIMITS = {
+  // One account, from one network address. Someone else's wrong guesses from
+  // another address don't lock the owner out of their own account…
   login: { max: 10, windowMs: 15 * 60 * 1000 },
+  // …unless there are a great many, which is somebody guessing.
+  loginAccount: { max: 60, windowMs: 15 * 60 * 1000 },
   // Per network address. Many people share one address on mobile networks
   // and campus Wi-Fi, so 10 wrong tries from anyone there used to lock out
   // everyone there, right password or not. One account still gets 10.
-  loginIp: { max: 40, windowMs: 15 * 60 * 1000 },
-  register: { max: 5, windowMs: 60 * 60 * 1000 },
+  loginIp: { max: 100, windowMs: 15 * 60 * 1000 },
+  // 5 stopped the sixth person joining at an event or on one campus Wi-Fi.
+  // The emailed code is what keeps fake accounts out.
+  register: { max: 40, windowMs: 60 * 60 * 1000 },
   emailCode: { max: 5, windowMs: 60 * 60 * 1000 },
   write: { max: 20, windowMs: 60 * 1000 },
 }
@@ -35,7 +41,7 @@ export async function hits(key, windowMs) {
 export async function record(key) {
   await q.run('INSERT INTO rate_hits (key, at) VALUES (?, ?)', key, now())
   // Old rows are no use to anyone; clear them now and then.
-  if (Math.random() < 0.02) await q.run('DELETE FROM rate_hits WHERE at < ?', now() - 24 * 60 * 60 * 1000).catch(() => {})
+  if (Math.random() < 0.02) await q.run('DELETE FROM rate_hits WHERE at < ?', now() - 180 * 24 * 60 * 60 * 1000).catch(() => {})
 }
 export async function over(key, { max, windowMs }) {
   if (!limitsOn()) return false
@@ -51,21 +57,31 @@ export function ipOf(req) {
 
 const WAIT = 'Too many tries. Please wait a few minutes and try again.'
 
-// Sign-in: failed tries count against both the email and the address they
-// come from, so neither guessing one account's password nor trying many
-// accounts from one place gets far. A successful sign-in clears its email.
-export async function loginBlocked(req, email) {
+// Sign-in: wrong tries count against the account and the address they come
+// from. `who` is the account's id, or what was typed when there is no such
+// account, so an email and a username share one count. Signing in, or
+// setting a new password with an emailed code, clears it: "Forgot password?"
+// always gets the owner back in.
+const whoKey = (who) => String(who || '').trim().toLowerCase().slice(0, 200)
+export async function loginBlocked(req, who) {
   const ip = ipOf(req)
-  return (await over(`login:ip:${ip}`, LIMITS.loginIp)) || (await over(`login:email:${String(email).toLowerCase()}`, LIMITS.login))
+  return (await over(`login:ip:${ip}`, LIMITS.loginIp))
+    || (await over(`login:acct:${whoKey(who)}`, LIMITS.loginAccount))
+    || (await over(`login:acct-ip:${whoKey(who)}:${ip}`, LIMITS.login))
 }
-export async function loginFailed(req, email) {
+export async function loginFailed(req, who) {
   if (!limitsOn()) return
-  await record(`login:ip:${ipOf(req)}`)
-  await record(`login:email:${String(email).toLowerCase()}`)
+  const ip = ipOf(req)
+  await record(`login:ip:${ip}`)
+  await record(`login:acct:${whoKey(who)}`)
+  await record(`login:acct-ip:${whoKey(who)}:${ip}`)
 }
-export const loginSucceeded = (email) => clear(`login:email:${String(email).toLowerCase()}`)
+export async function loginSucceeded(req, who) {
+  await clear(`login:acct:${whoKey(who)}`)
+  await clear(`login:acct-ip:${whoKey(who)}:${ipOf(req)}`)
+}
 
-// Sign-up: a few new accounts an hour from one address. The hidden
+// Sign-up: a limit on new accounts an hour from one address. The hidden
 // "website" field is never shown to people, so only bots fill it in.
 export async function registerGuard(req, res) {
   if (String(req.body?.website || '').trim()) { err(res, 400, 'Something went wrong. Please try again.'); return false }
@@ -260,5 +276,5 @@ export async function checkSignupCode(email, code) {
 }
 // A sign-up still waiting for its code, so sign-in can say "finish creating
 // your account" instead of "wrong email or password".
-export const pendingSignup = (email) => q.get('SELECT email FROM pending_signups WHERE email = ? AND code_expires > ?', String(email || '').trim().toLowerCase(), now() - 24 * 60 * 60 * 1000)
+export const pendingSignup = (email) => q.get('SELECT email FROM pending_signups WHERE email = ? AND code_expires > ?', String(email || '').trim().toLowerCase(), now() - 180 * 24 * 60 * 60 * 1000)
 export const clearSignup = (email) => q.run('DELETE FROM pending_signups WHERE email = ?', email)

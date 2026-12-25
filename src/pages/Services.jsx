@@ -14,6 +14,7 @@ import { compressPhoto } from '../components/Media.jsx'
 import { HoursPicker } from '../components/ContactPickers.jsx'
 import { withCurrency, currencyOf } from '../countries.js'
 import { ForwardButton } from '../components/ForwardButton.jsx'
+import { Overlay } from '../components/Overlay.jsx'
 
 const catInfo = (id) => JOB_CATEGORIES.find((c) => c.id === id) || { id, label: id, icon: 'briefcase' }
 const WHERE = { local: 'In person', remote: 'Online', hybrid: 'In person or online' }
@@ -62,7 +63,7 @@ function ServiceSheet({ id, onClose, onEdit }) {
   const [big, setBig] = useState(0)
   useEffect(() => { api.getService(id).then(setS).catch((e) => setError(e.message)) }, [id])
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Overlay onClick={onClose}>
       <div className="card modal-card svc-sheet" onClick={(e) => e.stopPropagation()}>
         <button className="icon-btn subtle svc-close" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
         {!s ? <p className="meta-dim">{error || 'Loading…'}</p> : <>
@@ -118,7 +119,7 @@ function ServiceSheet({ id, onClose, onEdit }) {
           )}
         </>}
       </div>
-    </div>
+    </Overlay>
   )
 }
 

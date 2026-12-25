@@ -23,7 +23,8 @@ import { jobFlowRoutes } from './jobs-flow.js'
 import { noticeEmail } from './email-templates.js'
 import { paymentRoutes } from './payments.js'
 import { deleteCustomer } from './stripe.js'
-import { pricingRoutes, limitsFor } from './pricing.js'
+import { pricingRoutes } from './pricing.js'
+import { entitlementsFor, needsRoom, can, catalogue, LOOKS } from './plans.js'
 import { ticketRoutes, cleanTicketTypes, saveTicketTypes, hasTicket } from './tickets.js'
 import { chatExtraRoutes, withExtras, replyTarget, prefsFor, prefView } from './chat-extras.js'
 import { canSeePost, visibleSql, viewerArgs, NOT_FOLLOWERS_ONLY } from './post-access.js'
@@ -94,6 +95,10 @@ app.get('/api/health', healthHandler(pool))
 app.use(async (_req, _res, next) => {
   try { await ready(); next() } catch (e) { next(e) }
 })
+// What founders set each plan to give, ready for everyone sent to the app
+// (publicUser and selfUser can't wait for it). If it can't be read the
+// starting values are used: this must never stop anyone signing in.
+app.use('/api', async (_req, _res, next) => { await catalogue().catch(() => {}); next() })
 app.use(attachUser)
 // Counts meaningful actions for the Founder Dashboard (server/founder.js).
 app.use(trackingMiddleware(q))
@@ -208,29 +213,44 @@ async function logAction(communityId, actorId, action, { targetType = null, targ
 
 // ── Auth ─────────────────────────────────────────────────────────────
 app.post('/api/auth/register', async (req, res) => {
-  const { email, password, name } = req.body || {}
-  if (!name?.trim()) return err(res, 400, 'Please enter your name.')
+  const email = String(req.body?.email || '').trim().toLowerCase()
   if (!email || !/^\S+@\S+\.\S+$/.test(email)) return err(res, 400, 'Enter a valid email address.')
+  // The second call, with the emailed code, makes the account from what was
+  // kept when the code was sent. So someone who closed the page can finish
+  // later from the sign-in screen, where only their email and password are
+  // known. The password is always the one sent with the code, never the kept
+  // one: somebody else could have started a sign-up with this email.
+  const finishing = guard.signupCodeFirst() && !!req.body?.code
+  const { password } = req.body || {}
+  let { name } = req.body || {}
+  let birthDate = null
+  let country = cleanCountry(req.body?.country) || DEFAULT_COUNTRY
+  let ref = req.body?.ref
+  if (!finishing) {
+    if (!name?.trim()) return err(res, 400, 'Please enter your name.')
+    const ageError = checkAge(req.body)
+    if (ageError) return err(res, 400, ageError)
+    birthDate = req.body.over16 === true ? null : String(req.body.birthDate)
+  }
   if (!password || password.length < 6) return err(res, 400, 'Password must be at least 6 characters.')
-  const ageError = checkAge(req.body)
-  if (ageError) return err(res, 400, ageError)
   if (!(await guard.registerGuard(req, res))) return
   if (await isBannedEmail(q, email)) return err(res, 403, 'This email can’t be used on VOIDAJ.')
-  if (await getUserByEmail(email)) return err(res, 409, 'An account with that email already exists.')
-  const country = cleanCountry(req.body?.country) || DEFAULT_COUNTRY
+  if (await getUserByEmail(email)) return err(res, 409, 'You already have an account with that email. Tap Sign in, or “Forgot password?” if you can’t remember your password.', { code: 'have_account' })
 
   // With email set up, nothing is made until the emailed code comes back:
   // the first call keeps the sign-up and sends the code, the second (with
   // the code) makes the account.
   let confirmedNow = false
   if (guard.signupCodeFirst()) {
-    const emailKey = String(email).toLowerCase()
-    if (!req.body?.code) {
-      const { sent, code } = await guard.stageSignup({ email: emailKey, name: name.trim(), passwordHash: hashPassword(password), birthDate: req.body.over16 === true ? null : String(req.body.birthDate), country, ref: req.body?.ref })
-      return res.json({ needsCode: true, email: emailKey, sent, ...(sent || process.env.NODE_ENV === 'production' ? {} : { devCode: code }) })
+    if (!finishing) {
+      const { sent, code } = await guard.stageSignup({ email, name: name.trim(), passwordHash: hashPassword(password), birthDate, country, ref })
+      return res.json({ needsCode: true, email, sent, ...(sent || process.env.NODE_ENV === 'production' ? {} : { devCode: code }) })
     }
-    const checked = await guard.checkSignupCode(emailKey, req.body.code)
+    const checked = await guard.checkSignupCode(email, req.body.code)
     if (checked.error) return err(res, 400, checked.error)
+    const p = checked.pending
+    name = name?.trim() ? name : p.name; birthDate = p.birth_date || null
+    country = cleanCountry(p.country) || country; ref = p.ref || ref
     confirmedNow = true
   }
 
@@ -239,16 +259,16 @@ app.post('/api/auth/register', async (req, res) => {
   for (let attempt = 0; ; attempt++) {
     try {
       await q.run(`INSERT INTO users (id, email, password_hash, name, handle, title, color, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, email.toLowerCase(), hashPassword(password), name.trim(), await uniqueHandle(name), 'New citizen of VOIDAJ', color, now())
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, email, hashPassword(password), name.trim(), await uniqueHandle(name), 'New citizen of VOIDAJ', color, now())
       break
     } catch (e) { if (!isHandleClash(e) || attempt >= 4) throw e }
   }
   // The city starts empty: it's asked in onboarding rather than assumed.
   await q.run("UPDATE users SET birth_date = ?, age_confirmed_at = ?, referred_by = ?, country = ?, city = '' WHERE id = ?",
-    req.body.over16 === true ? null : String(req.body.birthDate), req.body.over16 === true ? now() : null, await referrerId(req.body?.ref, id), country, id)
+    birthDate, birthDate ? null : now(), await referrerId(ref, id), country, id)
   if (confirmedNow) {
     await q.run('UPDATE users SET email_confirmed_at = ? WHERE id = ?', now(), id)
-    await guard.clearSignup(String(email).toLowerCase())
+    await guard.clearSignup(email)
   } else {
     // A code to confirm the email address (server/guard.js).
     await guard.sendEmailCode(await getUserById(id))
@@ -259,7 +279,7 @@ app.post('/api/auth/register', async (req, res) => {
 })
 
 app.post('/api/auth/register/resend', async (req, res) => {
-  const email = String(req.body?.email || '').toLowerCase()
+  const email = String(req.body?.email || '').trim().toLowerCase()
   if (!guard.signupCodeFirst()) return err(res, 400, 'Nothing to resend.')
   if (await guard.over(`signupcode:${email}`, guard.LIMITS.emailCode)) return err(res, 429, 'We’ve sent a few codes already. Please wait a while before asking for another.')
   // This was checked but never counted, so "Send a new code" had no limit.
@@ -327,17 +347,25 @@ app.get('/api/me/referrals', requireAuth, async (req, res) => {
 
 app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body || {}
-  if (await guard.loginBlocked(req, email || '')) return err(res, 429, 'Too many tries. Please wait a few minutes and try again.')
   const row = await getUserByLogin(email || '')
+  const who = row?.id || email || ''
+  if (await guard.loginBlocked(req, who)) return err(res, 429, 'Too many wrong passwords. Tap “Forgot password?” to get in now with a code by email, or wait 15 minutes.')
   if (!row || row.is_seed || row.deleted_at || !checkPassword(password || '', row.password_hash)) {
-    await guard.loginFailed(req, email || '')
+    await guard.loginFailed(req, who)
     // Someone who closed the page before typing their sign-up code has no
-    // account yet. "Wrong email or password" sent them in circles.
-    if (!row && await guard.pendingSignup(email)) return err(res, 401, 'You haven’t finished creating this account. Tap Create account, sign up again with this email, and type the code we send you.', { code: 'unfinished_signup' })
+    // account yet. "Wrong email or password" sent them in circles; the page
+    // sends a new code and opens the code step (src/pages/Auth.jsx).
+    if (!row && await guard.pendingSignup(email)) return err(res, 401, 'You haven’t finished creating this account. Type the code we emailed you.', { code: 'unfinished_signup' })
+    // Made with Google or Apple, so there is no password to get right (most
+    // members, Dec 24). Say which button to use.
+    if (row && !row.is_seed && !row.deleted_at && !row.password_hash && (row.google_sub || row.apple_sub)) {
+      const label = row.google_sub ? 'Google' : 'Apple'
+      return err(res, 401, `This account signs in with ${label}. Go back and tap “Continue with ${label}”, or tap “Forgot password?” to set a password.`, { code: 'use_social' })
+    }
     return err(res, 401, 'Wrong email, username or password.')
   }
   if (row.suspended_at) return err(res, 403, 'This account is suspended. If you think this is a mistake, email hello@voidaj.com.')
-  await guard.loginSucceeded(email)
+  await guard.loginSucceeded(req, who)
   issueSession(res, row.id, row.token_version)
   await recordLogin(req, row.id)
   res.json({ user: await selfUser(row) })
@@ -346,13 +374,20 @@ app.post('/api/auth/login', async (req, res) => {
 // Forgot password (Nuel, Dec 3: "If someone forgot password?"). Step one
 // emails a code; it always answers the same, so nobody can use it to find
 // out whether an email has an account. Step two checks the code, sets the
-// new password, signs out every other session and signs this one in.
+// new password, signs out every other session and signs this one in. Works
+// with an email or a username, like signing in; the code only ever goes to
+// the account's own email.
+const FORGOT = { perPerson: { max: 6, windowMs: 15 * 60 * 1000 }, perAddress: { max: 60, windowMs: 15 * 60 * 1000 } }
 app.post('/api/auth/forgot', async (req, res) => {
-  const email = String(req.body?.email || '').trim().toLowerCase()
-  if (!/^\S+@\S+\.\S+$/.test(email)) return err(res, 400, 'Enter a valid email address.')
-  if (await guard.over(`forgot:${guard.ipOf(req)}`, { max: 8, windowMs: 15 * 60 * 1000 })) return err(res, 429, 'Too many tries. Please wait a few minutes and try again.')
-  await guard.record(`forgot:${guard.ipOf(req)}`)
-  const row = await getUserByEmail(email)
+  const typed = String(req.body?.email || '').trim().toLowerCase().slice(0, 200)
+  if (!/^(\S+@\S+\.\S+|@?[a-z0-9_.]{2,30})$/.test(typed)) return err(res, 400, 'Enter your email address or username.')
+  const row = await getUserByLogin(typed)
+  // Counted per person first: one shared Wi-Fi used to get 8 between everyone.
+  const mine = `forgot:who:${row?.id || typed}`
+  const address = `forgot:${guard.ipOf(req)}`
+  if (await guard.over(mine, FORGOT.perPerson) || await guard.over(address, FORGOT.perAddress)) return err(res, 429, 'We’ve sent a few codes already. Use the newest one, or wait 15 minutes and try again.')
+  await guard.record(mine)
+  await guard.record(address)
   let dev = null
   if (row && !row.is_seed && !row.deleted_at && !row.suspended_at) {
     const r = await guard.sendResetCode(row)
@@ -364,14 +399,14 @@ app.post('/api/auth/forgot', async (req, res) => {
 app.post('/api/auth/reset', async (req, res) => {
   const { email, code, password } = req.body || {}
   if (!password || password.length < 6) return err(res, 400, 'Password must be at least 6 characters.')
-  const row = await getUserByEmail(String(email || '').trim().toLowerCase())
+  const row = await getUserByLogin(email)
   if (!row || row.is_seed || row.deleted_at || row.suspended_at) return err(res, 400, 'That code isn’t right. Check the email and try again.')
   const check = await guard.checkResetCode(row, code)
   if (check.error) return err(res, 400, check.error)
   await q.run(`UPDATE users SET password_hash = ?, reset_code = NULL, reset_code_expires = NULL, reset_code_tries = 0,
     email_confirmed_at = COALESCE(email_confirmed_at, ?), token_version = COALESCE(token_version, 0) + 1 WHERE id = ?`, hashPassword(password), now(), row.id)
   const fresh = await getUserById(row.id)
-  await guard.loginSucceeded(row.email)
+  await guard.loginSucceeded(req, row.id)
   issueSession(res, fresh.id, fresh.token_version)
   await recordLogin(req, fresh.id)
   res.json({ user: await selfUser(fresh) })
@@ -449,7 +484,11 @@ for (const provider of ['google', 'apple']) {
   app.post(`/api/auth/${provider}/callback`, express.urlencoded({ extended: false }), callback)
 }
 
-app.get('/api/auth/me', async (req, res) => res.json({ user: req.userId ? await selfUser(req.userRow) : null }))
+app.get('/api/auth/me', async (req, res) => {
+  // Here often means staying signed in (server/auth.js).
+  if (req.sessionIsOld) issueSession(res, req.userId, req.userRow.token_version)
+  res.json({ user: req.userId ? await selfUser(req.userRow) : null })
+})
 
 // Confirm your email with the 6-digit code (server/guard.js).
 app.post('/api/auth/confirm-email', requireAuth, async (req, res) => {
@@ -596,6 +635,7 @@ app.patch('/api/auth/me', requireAuth, async (req, res) => {
       arr(b.jobSkills, cur.job_skills),
       b.onboarded != null ? (b.onboarded ? 1 : 0) : cur.onboarded,
       cur.id,)
+  if (b.worksAt != null) await q.run('UPDATE users SET works_at = ? WHERE id = ?', String(b.worksAt).trim().slice(0, 80), cur.id)
   if (PROFILE_TYPES.includes(b.profileType)) await q.run('UPDATE users SET profile_type = ? WHERE id = ?', b.profileType, cur.id)
   if (b.gender != null) {
     const g = cleanGender(b.gender)
@@ -763,7 +803,7 @@ async function eraseAccount(id) {
     // Nothing personal survives on the row. birth_date, city, country, the
     // photos and who invited them used to be left behind; keeping someone's
     // date of birth after they have deleted their account isn't defensible.
-    await t.run(`UPDATE users SET email = NULL, password_hash = NULL, google_sub = NULL, apple_sub = NULL, name = 'Former member', handle = NULL,
+    await t.run(`UPDATE users SET email = NULL, password_hash = NULL, google_sub = NULL, apple_sub = NULL, works_at = '', name = 'Former member', handle = NULL,
       title = '', bio = '', area = NULL, city = NULL, country = NULL, phone = '', birth_date = NULL,
       photo = '', cover = '', referred_by = NULL, last_seen_at = NULL, verified_at = NULL,
       email_confirmed_at = NULL, email_code = NULL, email_code_expires = NULL, email_code_tries = 0,
@@ -1010,7 +1050,7 @@ const cleanList = (v, max, len) => (Array.isArray(v) ? v : [])
 
 // Starting one is a referral unlock (Local Voice, server/unlocks.js);
 // joining stays open to everyone.
-app.post('/api/communities', requireAuth, guard.requireConfirmed, requireUnlock('start-community'), async (req, res) => {
+app.post('/api/communities', requireAuth, guard.requireConfirmed, requireUnlock('start-community'), needsRoom('communities'), async (req, res) => {
   const b = req.body || {}
   const name = String(b.name || '').trim().slice(0, 60)
   if (name.length < 3) return err(res, 400, 'Give the community a name (at least 3 letters).')
@@ -1229,7 +1269,7 @@ async function createEvent(req, res, audience, communityId) {
 
 app.post('/api/communities/:id/events', requireAuth, guard.requireConfirmed, (req, res) => createEvent(req, res, 'community', req.params.id))
 
-app.post('/api/events', requireAuth, guard.requireConfirmed, (req, res) => {
+app.post('/api/events', requireAuth, guard.requireConfirmed, needsRoom('events'), (req, res) => {
   const audience = ['public', 'city', 'community'].includes(req.body?.audience) ? req.body.audience : 'public'
   return createEvent(req, res, audience, req.body?.communityId)
 })
@@ -1379,7 +1419,7 @@ app.post('/api/users/:id/follow', requireAuth, async (req, res) => {
   if (await guard.eitherBlocked(req.userId, target.id)) return err(res, 403, 'You can’t follow this person.')
   const { changes } = await q.run('DELETE FROM follows WHERE follower_id = ? AND followee_id = ?', req.userId, target.id)
   if (!changes) await q.run('INSERT INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', req.userId, target.id, now())
-  const followers = (await q.get('SELECT COUNT(*)::int AS n FROM follows WHERE followee_id = ?', target.id)).n
+  const followers = (await q.get('SELECT COUNT(*)::int AS n FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ? AND u.deleted_at IS NULL', target.id)).n
   res.json({ user: await selfUser(await getUserById(req.userId)), followers, following: !changes })
 })
 
@@ -1454,9 +1494,11 @@ app.get('/api/users/:id', async (req, res) => {
   row.citizen_level = j.level.level
   const [comms, conns, followers, following, posts, events, jobs, hired] = await Promise.all([
     q.all('SELECT m.community_id, m.created_at, c.name FROM memberships m LEFT JOIN communities c ON c.id = m.community_id WHERE m.user_id = ? ORDER BY m.created_at DESC', id),
-    q.get('SELECT COUNT(*)::int AS n FROM connections WHERE user_id = ?', id),
-    q.get('SELECT COUNT(*)::int AS n FROM follows WHERE followee_id = ?', id),
-    q.get('SELECT COUNT(*)::int AS n FROM follows WHERE follower_id = ?', id),
+    // The same people the lists show: closed accounts aren't counted
+    // (Nuel, Dec 24: 5 followers on the profile, 1 in the list).
+    q.get('SELECT COUNT(*)::int AS n FROM connections c JOIN users u ON u.id = c.other_id WHERE c.user_id = ? AND u.deleted_at IS NULL', id),
+    q.get('SELECT COUNT(*)::int AS n FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ? AND u.deleted_at IS NULL', id),
+    q.get('SELECT COUNT(*)::int AS n FROM follows f JOIN users u ON u.id = f.followee_id WHERE f.follower_id = ? AND u.deleted_at IS NULL', id),
     q.all('SELECT p.id, p.title, p.body, p.audience, p.created_at, c.name AS community FROM posts p LEFT JOIN communities c ON c.id = p.community_id WHERE p.author_id = ? AND p.hidden = 0 AND ' + visibleSql('p') + ' ORDER BY p.created_at DESC', id, ...viewerArgs(req.userId)),
     q.all('SELECT e.id, e.title, e.community_id, e.created_at FROM events e WHERE e.creator_id = ? ORDER BY e.created_at DESC', id),
     q.all("SELECT id, title, created_at FROM jobs WHERE poster_id = ? ORDER BY created_at DESC", id),
@@ -1535,7 +1577,7 @@ app.patch('/api/posts/:id', requireAuth, async (req, res) => {
   if (row.audience === 'community' || row.community_id) {
     if (!title) return err(res, 400, 'Give your post a title.')
   } else if (!title && !body && !media.length) return err(res, 400, 'Write something or add a photo first.')
-  if (tooManyPhotos(res, media, req.userRow, JSON.parse(row.media || '[]').length)) return
+  if (await tooManyPhotos(res, media, req.userRow, JSON.parse(row.media || '[]').length)) return
   const location = req.body?.location === undefined ? row.location : String(req.body.location || '').trim().slice(0, 80)
   if (!textAllowed(res, location)) return
   const category = req.body?.category === undefined ? row.category : cleanCategory(req.body.category)
@@ -1571,8 +1613,8 @@ app.delete('/api/posts/:id/hide', requireAuth, async (req, res) => {
 const AUDIENCES = ['community', 'city', 'public', 'followers']
 // A post holds 5 photos, or 10 on a paid plan. A post that already has more
 // keeps what it has when it's edited.
-function tooManyPhotos(res, media, userRow, already = 0) {
-  const most = Math.max(limitsFor(userRow).photos, already)
+async function tooManyPhotos(res, media, userRow, already = 0) {
+  const most = Math.max((await entitlementsFor(userRow)).photos, already)
   if (media.length <= most) return false
   err(res, 400, `A post can have up to ${most} photos.`)
   return true
@@ -1586,7 +1628,7 @@ app.post('/api/posts', requireAuth, async (req, res) => {
   const audience = AUDIENCES.includes(req.body?.audience) ? req.body.audience : 'community'
   let media
   try { media = await cleanMedia(req.body?.media, req.userId, 'posts') } catch (e) { return err(res, 400, e.message) }
-  if (tooManyPhotos(res, media, req.userRow)) return
+  if (await tooManyPhotos(res, media, req.userRow)) return
   const location = String(req.body?.location || '').trim().slice(0, 80)
   if (!textAllowed(res, location)) return
   const id = uid('p')
@@ -1605,7 +1647,7 @@ app.post('/api/posts', requireAuth, async (req, res) => {
     await q.run(`INSERT INTO posts (id, community_id, author_id, title, body, media, audience, city, created_at) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
       id, req.userId, (title || '').trim(), (body || '').trim(), JSON.stringify(media), audience, me?.city || '', now())
     // Keep Active: public timeline posts stay up for 90 days (dec18.js).
-    await startLifespan(id, limitsFor(req.userRow).postDays)
+    await startLifespan(id, (await entitlementsFor(req.userRow)).postDays)
   }
   await q.run('UPDATE posts SET location = ?, category = ?, takes_off = ? WHERE id = ?', location, cleanCategory(req.body?.category), req.body?.takesOff ? 1 : 0, id)
   res.json({ post: await serializePost(await q.get('SELECT * FROM posts WHERE id = ?', id), req.userId) })
@@ -1676,7 +1718,7 @@ async function notificationsFor(me) {
   const [followers, comments, connections, sparks, looms, threads, communityPosts, bellPosts, joinRequests, groupAdds, jobInterest] = await Promise.all([
     q.all(`SELECT u.*, f.created_at AS at FROM follows f JOIN users u ON u.id = f.follower_id
       WHERE f.followee_id = ? AND f.created_at > ? AND u.deleted_at IS NULL ORDER BY f.created_at DESC LIMIT 20`, me, since),
-    q.all(`SELECT u.*, c.body AS comment, c.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body, p.community_id
+    q.all(`SELECT u.*, c.id AS comment_id, c.body AS comment, c.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body, p.community_id
       FROM comments c JOIN posts p ON p.id = c.post_id JOIN users u ON u.id = c.author_id
       WHERE p.author_id = ? AND c.author_id <> ? AND c.hidden = 0 AND c.created_at > ? ORDER BY c.created_at DESC LIMIT 20`, me, me, since),
     q.all(`SELECT u.*, c.created_at AS at FROM connections c JOIN users u ON u.id = c.user_id
@@ -1689,7 +1731,7 @@ async function notificationsFor(me) {
       WHERE p.author_id = ? AND l.author_id <> ? AND l.created_at > ? AND u.deleted_at IS NULL ORDER BY l.created_at DESC LIMIT 20`, me, me, since),
     // New takes on posts you took on (David, Dec 3: "if i comment on a post i
     // should get a notification"). Only ones after your own take.
-    q.all(`SELECT u.*, c.body AS comment, c.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body
+    q.all(`SELECT u.*, c.id AS comment_id, c.body AS comment, c.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body
       FROM comments c JOIN posts p ON p.id = c.post_id JOIN users u ON u.id = c.author_id
       WHERE p.author_id <> ? AND c.author_id <> ? AND c.hidden = 0 AND c.created_at > ? AND u.deleted_at IS NULL
         AND EXISTS (SELECT 1 FROM comments m WHERE m.post_id = c.post_id AND m.author_id = ? AND m.created_at < c.created_at)
@@ -1728,10 +1770,10 @@ async function notificationsFor(me) {
   return {
     followers: followers.map((r) => ({ user: publicUser(r), at: r.at })),
     connections: connections.map((r) => ({ user: publicUser(r), at: r.at })),
-    comments: comments.map((r) => ({ user: publicUser(r), at: r.at, text: r.comment.slice(0, 120), postId: r.post_id, postTitle: title(r), communityId: r.community_id })),
+    comments: comments.map((r) => ({ user: publicUser(r), at: r.at, commentId: r.comment_id, text: r.comment.slice(0, 120), postId: r.post_id, postTitle: title(r), communityId: r.community_id })),
     sparks: sparks.map((r) => ({ user: publicUser(r), at: r.at, kind: r.kind, postId: r.post_id, postTitle: title(r) })),
     looms: looms.map((r) => ({ user: publicUser(r), at: r.at, postId: r.post_id, postTitle: title(r) })),
-    threads: threads.map((r) => ({ user: publicUser(r), at: r.at, text: r.comment.slice(0, 120), postId: r.post_id, postTitle: title(r) })),
+    threads: threads.map((r) => ({ user: publicUser(r), at: r.at, commentId: r.comment_id, text: r.comment.slice(0, 120), postId: r.post_id, postTitle: title(r) })),
     joinRequests: joinRequests.map((r) => ({ user: publicUser(r), at: Number(r.at), communityId: r.community_id, communityName: r.community_name })),
     groupAdds: groupAdds.map((r) => ({ user: publicUser(r), at: Number(r.at), chatId: r.chat_id, chatName: r.chat_name })),
     jobInterest: jobInterest.map((r) => ({ user: publicUser(r), at: Number(r.at), jobId: r.job_id, jobTitle: r.job_title, service: r.job_kind === 'service', offer: r.job_offer || '' })),
@@ -2180,17 +2222,18 @@ app.get('/api/users/:id/journey', async (req, res) => {
     j.badges = j.badges.filter((b) => !b.hidden)
     j.custom = j.custom.filter((b) => !b.hidden)
     delete j.stats
+    delete j.canMakeBadge
   }
   res.json(j)
 })
 
 const BADGE_STYLES = ['violet', 'blue', 'teal', 'gold', 'red', 'green', 'orange', 'silver']
-app.post('/api/badges', requireAuth, async (req, res) => {
+// Part of the paid plans, one each (Nuel, Dec 24: "Please lock this
+// feature"). Badges made before stay.
+app.post('/api/badges', requireAuth, needsRoom('badges'), async (req, res) => {
   const name = String(req.body?.name || '').trim().slice(0, 32)
   if (name.length < 2) return err(res, 400, 'Give the badge a name.')
   const style = BADGE_STYLES.includes(req.body?.style) ? req.body.style : 'violet'
-  const count = (await q.get('SELECT COUNT(*)::int AS n FROM custom_badges WHERE owner_id = ?', req.userId)).n
-  if (count >= 12) return err(res, 400, 'You can make up to 12 badges.')
   const image = cleanCover(req.body?.image)
   if (image === null) return err(res, 400, 'That picture isn’t one we stored.')
   await q.run('INSERT INTO custom_badges (id, owner_id, name, style, image, created_at) VALUES (?, ?, ?, ?, ?, ?)', uid('bd'), req.userId, name, style, image, now())
@@ -2229,6 +2272,14 @@ app.put('/api/me/photo-badge', requireAuth, async (req, res) => {
     value = JSON.stringify({ kind: 'badge', id: b.id, name: b.name, style: b.style, image: b.image || '', custom: !!b.custom })
   }
   await q.run('UPDATE users SET photo_badge = ? WHERE id = ?', value, req.userId)
+  res.json({ user: await selfUser(await getUserById(req.userId)) })
+})
+// The colour of your digital card and profile, for plans that include it.
+app.put('/api/me/look', requireAuth, async (req, res) => {
+  const look = String(req.body?.look ?? '')
+  if (look && !LOOKS.includes(look)) return err(res, 400, 'Pick one of the colours.')
+  if (look && !(await can(req.userRow, 'cardStyles'))) return err(res, 403, 'More colours are part of our paid plans. See Settings → Subscription & Plans.', { code: 'plan_limit' })
+  await q.run('UPDATE users SET card_style = ? WHERE id = ?', look, req.userId)
   res.json({ user: await selfUser(await getUserById(req.userId)) })
 })
 // A hidden or deleted badge comes off the photo too.
@@ -2480,7 +2531,7 @@ app.get('/api/jobs', async (req, res) => {
   res.json({ jobs: await Promise.all(rows.map((j) => serializeJob(j, req.userId))) })
 })
 
-app.post('/api/jobs', requireAuth, guard.requireConfirmed, async (req, res) => {
+app.post('/api/jobs', requireAuth, guard.requireConfirmed, (req, res, next) => needsRoom(req.body?.kind === 'service' ? 'services' : 'jobs')(req, res, next), async (req, res) => {
   const { title, category, description, area, budget, verifiedOnly, timing, openToOffers } = req.body || {}
   const kind = req.body?.kind === 'service' ? 'service' : 'job'
   const opportunity = JOB_OPPORTUNITIES.includes(req.body?.opportunity) ? req.body.opportunity : 'paid'
@@ -2988,7 +3039,7 @@ app.get('/api/chats/:id/members', requireAuth, async (req, res) => {
   const invite = !chat.event_id && !chat.community_id
   res.json({
     members: rows.map(publicUser), ownerId,
-    canAdd: invite, canRemove: invite && ownerId === req.userId, canLeave: !chat.event_id,
+    canAdd: invite, canRemove: invite && ownerId === req.userId, canDelete: invite && ownerId === req.userId, canLeave: !chat.event_id,
   })
 })
 
@@ -3019,6 +3070,24 @@ app.delete('/api/chats/:id/members/:userId', requireAuth, async (req, res) => {
     if (chat.community_id || await chatOwner(chat) !== req.userId) return err(res, 403, 'Only the group’s owner can remove people.')
   }
   await q.run('DELETE FROM chat_members WHERE chat_id = ? AND user_id = ?', chat.id, req.params.userId)
+  res.json({ ok: true })
+})
+
+// Delete a private group for everyone in it (Nuel, Dec 24: "I'm not seeing
+// action to delete"). Its owner only; community rooms and Event Circles
+// belong to their community or event.
+app.delete('/api/chats/:id', requireAuth, async (req, res) => {
+  const chat = await chatFor(req.params.id, req.userId)
+  if (!chat) return err(res, 404, 'Group chat not found.')
+  if (chat.event_id || chat.community_id) return err(res, 403, 'This chat belongs to its community or event, so it can’t be deleted here.')
+  if (await chatOwner(chat) !== req.userId) return err(res, 403, 'Only the group’s owner can delete it.')
+  await transaction(async (t) => {
+    await t.run("DELETE FROM message_reactions WHERE kind = 'group' AND message_id IN (SELECT id FROM chat_messages WHERE chat_id = ?)", chat.id)
+    await t.run("DELETE FROM chat_prefs WHERE kind = 'group' AND chat_id = ?", chat.id)
+    await t.run('DELETE FROM chat_messages WHERE chat_id = ?', chat.id)
+    await t.run('DELETE FROM chat_members WHERE chat_id = ?', chat.id)
+    await t.run('DELETE FROM chats WHERE id = ?', chat.id)
+  })
   res.json({ ok: true })
 })
 

@@ -3,14 +3,19 @@
 // box ran past the right edge on an iPhone). Every main page and every
 // sheet or form, at Android phone, iPhone and desktop sizes.
 //
-// Two checks on each screen:
+// Three checks on each screen:
 //   1. The page: no element reaches past the screen's left or right edge,
 //      unless something scrolls or clips it on purpose (photo strips, tab
 //      rows that swipe sideways).
 //   2. Forms and sheets: no box, button or field sticks out of the form,
 //      sheet, dialog or card around it.
+//   3. Nothing is drawn on top of anything else (scripts/layout-check.mjs):
+//      a pop-up is above everything, and no button or words sit on other words.
 // All problems on all screens are listed together, so one run shows them.
-import { test, expect, quickAccount } from './helpers.js'
+import { test, expect, quickAccount, unique } from './helpers.js'
+import { overlapProblems } from '../scripts/layout-check.mjs'
+
+const layoutProblems = async (page) => [...await overflowProblems(page), ...await page.evaluate(overlapProblems, {})]
 
 async function overflowProblems(page) {
   return page.evaluate(() => {
@@ -123,6 +128,17 @@ const SHEETS = [
   { name: 'forgot password', signedOut: true, open: async (page) => {
     await page.goto('/auth?mode=login'); await page.getByRole('button', { name: 'Continue with email' }).click(); await page.getByRole('button', { name: 'Forgot password?' }).click()
   } },
+  // Pop-ups over the page: the ones inside a post or a card were drawn under
+  // the feed's tabs (Nuel, Dec 24).
+  { name: 'edit post', open: async (page) => {
+    await page.goto('/home')
+    const post = page.locator('.feed-post', { hasText: page.layoutPost }).first()
+    await post.getByRole('button', { name: 'Post actions' }).click()
+    await post.getByRole('button', { name: 'Edit post' }).click()
+    await expect(page.getByRole('dialog', { name: 'Edit post' })).toBeVisible()
+  } },
+  { name: 'followers', open: async (page) => { await page.goto('/profile/me'); await page.locator('.pf2-stats button', { hasText: 'Followers' }).click(); await expect(page.locator('.modal-backdrop')).toBeVisible() } },
+  { name: 'edit profile', open: async (page) => { await page.goto('/profile/me'); await page.getByRole('button', { name: 'Edit profile' }).click(); await expect(page.locator('.modal-backdrop')).toBeVisible() } },
   { name: 'account menu', open: async (page) => { await page.goto('/home'); await page.getByRole('button', { name: 'Profile menu' }).filter({ visible: true }).first().click() } },
 ]
 
@@ -131,7 +147,7 @@ test('nothing runs past the screen edge on pages people can see signed out', asy
   for (const path of SIGNED_OUT) {
     await page.goto(path)
     await settle(page)
-    expect.soft(await overflowProblems(page), `signed out, ${path}`).toEqual([])
+    expect.soft(await layoutProblems(page), `signed out, ${path}`).toEqual([])
   }
 })
 
@@ -141,17 +157,29 @@ test('nothing runs past the screen edge on the main pages, signed in', async ({ 
   for (const path of SIGNED_IN) {
     await page.goto(path)
     await settle(page)
-    expect.soft(await overflowProblems(page), `signed in, ${path}`).toEqual([])
+    expect.soft(await layoutProblems(page), `signed in, ${path}`).toEqual([])
+  }
+})
+
+// The greeting ran under "See map" for people with a longer first name.
+test('a long name and city fit on Home, your profile and chats', async ({ page }) => {
+  await quickAccount(page, { name: 'Oluwaseunfunmilayo Adebayo-Williamson', city: 'Port Harcourt' })
+  for (const path of ['/home', '/profile/me', '/chats', '/settings']) {
+    await page.goto(path)
+    await settle(page)
+    expect.soft(await layoutProblems(page), `long name, ${path}`).toEqual([])
   }
 })
 
 test('nothing in a sheet or form sticks out of it, signed in', async ({ page }) => {
   test.setTimeout(180_000)
   await quickAccount(page)
+  page.layoutPost = `Something to edit ${unique()}`
+  expect((await page.request.post('/api/posts', { data: { audience: 'public', body: page.layoutPost } })).ok()).toBeTruthy()
   for (const sheet of SHEETS.filter((x) => !x.signedOut)) {
     await sheet.open(page)
     await settle(page)
-    expect.soft(await overflowProblems(page), sheet.name).toEqual([])
+    expect.soft(await layoutProblems(page), sheet.name).toEqual([])
   }
 })
 
@@ -159,6 +187,6 @@ test('nothing in a sign-in form sticks out of it', async ({ page }) => {
   for (const sheet of SHEETS.filter((x) => x.signedOut)) {
     await sheet.open(page)
     await settle(page)
-    expect.soft(await overflowProblems(page), sheet.name).toEqual([])
+    expect.soft(await layoutProblems(page), sheet.name).toEqual([])
   }
 })

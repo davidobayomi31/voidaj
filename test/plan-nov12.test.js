@@ -30,13 +30,13 @@ describe('security', () => {
     process.env.RATE_LIMITS = 'on'
     await q.run("DELETE FROM rate_hits WHERE key LIKE 'register:%'")
     const statuses = []
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 41; i++) {
       const res = await request(app).post('/api/auth/register')
         .send({ name: 'Many', email: `many-${unique()}@example.com`, password: 'password1', birthDate: '2000-01-01' })
       statuses.push(res.status)
     }
-    expect(statuses.slice(0, 5).every((s) => s === 200)).toBe(true)
-    expect(statuses[5]).toBe(429)
+    expect(statuses.slice(0, 40).every((s) => s === 200)).toBe(true)
+    expect(statuses[40]).toBe(429)
     await q.run("DELETE FROM rate_hits WHERE key LIKE 'register:%'")
   })
 

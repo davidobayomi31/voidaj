@@ -12,6 +12,7 @@ import { Icon } from './Icons.jsx'
 import { Avatar } from './bits.jsx'
 import { compressPhoto } from './Media.jsx'
 import { useUnlocks, LockedNoteFor } from '../unlocks.jsx'
+import { Overlay } from './Overlay.jsx'
 
 const BACKGROUNDS = [
   'linear-gradient(135deg, #3B82F6, #8B5CF6)',
@@ -276,7 +277,7 @@ function AddStatus({ onClose, onPosted }) {
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Overlay onClick={onClose}>
       <div className="card modal-card status-composer" onClick={(e) => e.stopPropagation()}>
         <div className="side-card-head"><Icon name="plus-circle" size={16} /> New status <span className="meta-dim">· disappears after {extras ? keepFor : 24} hours</span></div>
         <div className="status-preview" style={image ? undefined : { background: bg }}>
@@ -316,6 +317,6 @@ function AddStatus({ onClose, onPosted }) {
           <button className="btn primary small" onClick={share} disabled={busy || (!image && !text.trim())}>{busy ? 'Sharing…' : 'Share status'}</button>
         </div>
       </div>
-    </div>
+    </Overlay>
   )
 }

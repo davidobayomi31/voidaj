@@ -45,7 +45,7 @@ test('sign out, then back in with the right password', async ({ page }) => {
   await expect(page.getByRole('button', { name: /What.s happening in/ })).toBeVisible()
 })
 
-test('someone who left at the code step is told to finish, not "wrong password"', async ({ page }) => {
+test('someone who left at the code step can finish by signing in', async ({ page }) => {
   const email = `e2e-left-${unique()}@example.com`
   await page.goto('/auth')
   await page.getByRole('checkbox', { name: /or older/ }).check()
@@ -63,7 +63,12 @@ test('someone who left at the code step is told to finish, not "wrong password"'
   expect(words.height).toBeLessThan(90)
   // They close the page and come back later to sign in.
   await signInInPage(page, email)
-  await expect(page.locator('.auth-error')).toContainText(/haven’t finished creating/)
+  // They get a new code on the spot, and it lets them in.
+  const note = page.getByText(/so your code is \d{6}/)
+  await expect(note).toBeVisible()
+  await page.getByPlaceholder('123456').fill((await note.textContent()).match(/(\d{6})/)[1])
+  await page.getByRole('button', { name: 'Confirm and create account' }).click()
+  await expect(page).toHaveURL(/\/welcome/)
 })
 
 test('a wrong sign-up code is refused, and a new code works', async ({ page }) => {

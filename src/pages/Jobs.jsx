@@ -24,6 +24,7 @@ import { IdVerify } from '../components/IdVerify.jsx'
 import { JobHistory } from '../components/JobHistory.jsx'
 import PageTip from '../components/PageTip.jsx'
 import { ForwardButton } from '../components/ForwardButton.jsx'
+import { Overlay } from '../components/Overlay.jsx'
 
 const catInfo = (id) => JOB_CATEGORIES.find((c) => c.id === id) || { label: id, icon: 'briefcase' }
 
@@ -111,14 +112,14 @@ const seenKey = (uid) => `is_jobs_seen_${uid}`
 // Quick Jobs' "Get verified" window: the same ID check as Settings.
 function VerifyModal({ onClose }) {
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Overlay onClick={onClose}>
       <div className="card modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="side-card-head"><Icon name="badge-check" size={16} /> Get ID Verified</div>
         <p className="meta-dim">Verified pros can take jobs marked “verified only” and get a trust badge on their profile.</p>
         <IdVerify />
         <div className="composer-foot"><button type="button" className="btn ghost small" onClick={onClose}>Close</button></div>
       </div>
-    </div>
+    </Overlay>
   )
 }
 
@@ -328,7 +329,7 @@ function JobSheet({ job, onInterest, onOffer, onClose, onChange }) {
     return () => document.removeEventListener('keydown', esc)
   }, [onClose])
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Overlay onClick={onClose}>
       <div className="card modal-card job-sheet" role="dialog" aria-label={job.title} onClick={(e) => e.stopPropagation()}>
         <div className="job-card-head">
           <JobPhoto category={job.category} size={56} />
@@ -407,7 +408,7 @@ function JobSheet({ job, onInterest, onOffer, onClose, onChange }) {
           </div>
         )}
       </div>
-    </div>
+    </Overlay>
   )
 }
 

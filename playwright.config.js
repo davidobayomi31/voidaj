@@ -16,6 +16,9 @@ import { defineConfig, devices } from '@playwright/test'
 
 const live = process.env.E2E_BASE_URL
 const port = Number(process.env.E2E_PORT || 8790)
+// E2E_CHANNEL=chrome runs the two Chrome projects in the Chrome already on
+// this machine, with nothing to download.
+const channel = process.env.E2E_CHANNEL || undefined
 const baseURL = live || `http://localhost:${port}`
 // Vercel previews can sit behind Vercel's login. Its "Protection Bypass for
 // Automation" secret lets tests through (Vercel → Settings → Deployment
@@ -42,14 +45,14 @@ export default defineConfig({
     extraHTTPHeaders: bypass,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    video: channel ? 'off' : 'retain-on-failure', // recording needs Playwright's own download
   },
   projects: [
     // Most VOIDAJ members are on Android phones.
-    { name: 'android-phone', use: { ...devices['Pixel 7'] } },
+    { name: 'android-phone', use: { ...devices['Pixel 7'], channel } },
     // iPhone Safari's engine.
     { name: 'iphone', use: { ...devices['iPhone 13'] } },
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 800 } } },
+    { name: 'desktop', use: { ...devices['Desktop Chrome'], channel, viewport: { width: 1366, height: 800 } } },
   ],
   webServer: live ? undefined : {
     command: 'node server/index.js',

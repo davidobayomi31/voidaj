@@ -39,7 +39,15 @@ export function clearSession(res) {
 // changes it; 0 switches it off.
 const awayDays = Number(process.env.AWAY_SIGNOUT_DAYS ?? 7)
 export const AWAY_SIGNOUT_MS = awayDays > 0 ? awayDays * 24 * 3600 * 1000 : 0
-export const awayTooLong = (row, at = Date.now()) => !!AWAY_SIGNOUT_MS && !!row?.last_seen_at && at - Number(row.last_seen_at) > AWAY_SIGNOUT_MS
+// Signing in counts as being here. `signedInAt` is when this session was
+// made: without it, someone away for over a week signed in, still looked
+// "away" on the very next request, and was signed out again every time
+// (found Dec 24).
+export const awayTooLong = (row, signedInAt = 0, at = Date.now()) => !!AWAY_SIGNOUT_MS && !!row?.last_seen_at
+  && at - Math.max(Number(row.last_seen_at), signedInAt || 0) > AWAY_SIGNOUT_MS
+// A session used after this long gets a fresh 30 days (GET /api/auth/me), so
+// someone who is here often is never signed out by the cookie running out.
+const RENEW_AFTER_MS = 24 * 3600 * 1000
 
 // Populate req.userRow (or null) from the session cookie on every request.
 export async function attachUser(req, res, next) {
@@ -48,12 +56,12 @@ export async function attachUser(req, res, next) {
   const token = req.cookies?.[COOKIE]
   if (token) {
     try {
-      const { uid, v = 0 } = jwt.verify(token, SECRET)
+      const { uid, v = 0, iat = 0 } = jwt.verify(token, SECRET)
       const row = await getUserById(uid)
       // A suspended account is signed out (server/admin-safety.js).
       if (row && !row.deleted_at && !row.suspended_at && (row.token_version || 0) === v) {
-        if (awayTooLong(row)) clearSession(res)
-        else { req.userRow = row; req.userId = uid }
+        if (awayTooLong(row, iat * 1000)) clearSession(res)
+        else { req.userRow = row; req.userId = uid; req.sessionIsOld = Date.now() - iat * 1000 > RENEW_AFTER_MS }
       }
     } catch { /* invalid/expired token → treated as logged out */ }
   }

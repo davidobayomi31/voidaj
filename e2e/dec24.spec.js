@@ -115,5 +115,38 @@ test('a post can have a place, and its takes switched off', async ({ page }) => 
   const post = page.locator('article, .feed-post').filter({ hasText: body }).first()
   await expect(post).toContainText('Balogun Market, Lagos')
   await expect(post).toContainText('Followers')
-  await expect(post.getByRole('button', { name: 'Loom' })).toHaveCount(0)
+  // Followers-only posts can't be loomed, and the button says why.
+  await post.getByRole('button', { name: /^Loom/ }).click()
+  await expect(page.getByText('This post is for followers only, so it can’t be loomed')).toBeVisible()
+})
+
+test('a slow chat list never undoes a mute', async ({ page, browser, baseURL }) => {
+  test.setTimeout(60_000)
+  await quickAccount(page)
+  const mine = (await (await page.request.get('/api/auth/me')).json()).user
+  const other = await second(browser, baseURL)
+  expect((await other.page.request.post(`/api/messages/${mine.id}`, { data: { body: 'Hello' } })).ok()).toBeTruthy()
+  await other.context.close()
+  await page.goto(`/chats?dm=${other.user.id}`)
+  await expect(page.locator('.dm-pane, .dm-thread').getByText('Hello').last()).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  // The next list is read from the server now, but lands only after the mute.
+  let land
+  const landed = new Promise((ok) => { land = ok })
+  let slow = 0
+  await page.route((u) => u.pathname === '/api/messages', async (route) => {
+    if (slow++) return route.continue()
+    const old = await route.fetch()
+    await landed
+    await route.fulfill({ response: old })
+  })
+  await page.getByPlaceholder('Type a message…').fill('Hi')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => slow).toBeGreaterThan(0)
+  await page.getByRole('button', { name: 'Chat info' }).click()
+  await page.getByRole('button', { name: 'Mute', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Unmute' })).toBeVisible()
+  land()
+  await page.waitForTimeout(800)
+  await expect(page.getByRole('button', { name: 'Unmute' })).toBeVisible()
 })
