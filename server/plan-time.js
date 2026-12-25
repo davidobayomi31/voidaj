@@ -1,7 +1,17 @@
 // Each plan's name and what it gives, by id, kept up to date by
 // server/plans.js. Here so db.js can read it without asking the database.
 export const planInfo = {}
-export const infoOf = (row) => planInfo[activePlan(row).plan || 'basic'] || planInfo.basic || { name: '', gives: {} }
+// Extras bought by the month on their own (users.addons: { id: until }).
+export function activeAddons(row, at = Date.now()) {
+  let all = {}
+  try { all = JSON.parse(row?.addons || '{}') || {} } catch { /* none */ }
+  return Object.fromEntries(Object.entries(all).filter(([, until]) => Number(until) > at))
+}
+export const withAddons = (row, gives) => ({ ...gives, ...Object.fromEntries(Object.keys(activeAddons(row)).map((id) => [id, true])) })
+export const infoOf = (row) => {
+  const info = planInfo[activePlan(row).plan || 'basic'] || planInfo.basic || { name: '', gives: {} }
+  return { ...info, gives: withAddons(row, info.gives) }
+}
 
 // Which plan someone is on right now, worked out from their row. Paid time
 // is never lost: moving up keeps what was left of the old plan for

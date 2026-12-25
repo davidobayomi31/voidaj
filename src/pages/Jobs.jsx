@@ -5,6 +5,7 @@
 // price and when it's needed. Anyone can name their own price with Make
 // an offer (Nuel, Oct 27).
 // ID verification is a simulated demo badge (no real KYC provider wired up).
+import { BumpUp, BumpedTag } from '../components/BumpUp.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { ShareLinkButton } from '../components/ShareLinkButton.jsx'
@@ -227,7 +228,7 @@ export function PostJobForm({ onCreated, onClose, startCategory }) {
       {VERIFICATION_IS_REAL && (
         <label className="job-checkbox">
           <input type="checkbox" checked={form.verifiedOnly} onChange={set('verifiedOnly')} />
-          <span><Icon name="badge-check" size={13} /> Only show to ID-verified pros</span>
+          <span><Icon name="badge-check" size={13} /> Only ID-checked people and paying members can apply. You’ll see who is ID checked.</span>
         </label>
       )}
       {paid && <p className="job-pay-note"><Icon name="shield" size={13} /> {payNote(payCfg, form.currency)}</p>}
@@ -285,6 +286,7 @@ export function JobCard({ job }) {
         <Link to={`/jobs?job=${job.id}`} className="job-row-title stretched">{job.title}</Link>
         <span className="job-row-where"><Icon name={job.arrangement === 'remote' ? 'monitor' : job.arrangement === 'hybrid' ? 'globe' : 'map-pin'} size={12} /> {whereLabel(job)}</span>
         <span className="job-row-tags">
+          <BumpedTag on={job.bumpedUntil} />
           {job.kind === 'service' && <span className="cat-tag">Service</span>}
           {job.kind !== 'service' && <span className={`job-when ${job.timing === 'Today' ? 'today' : ''}`}>{job.timing || 'Flexible'}</span>}
           {job.workersNeeded > 1 && <span className="job-offers"><Icon name="users" size={11} /> {job.workersNeeded} people needed</span>}
@@ -340,7 +342,7 @@ function JobSheet({ job, onInterest, onOffer, onClose, onChange }) {
               <span className="cat-tag plain"><Icon name={oppInfo(job.opportunity).icon} size={11} /> {oppInfo(job.opportunity).label}</span>
               <span className="pill">{info.label}</span>
               {job.verified && <span className="verified-tag"><Icon name="badge-check" size={12} /> Verified job</span>}
-              {VERIFICATION_IS_REAL && job.verifiedOnly && <span className="scope-badge local"><Icon name="badge-check" size={11} /> Verified pros only</span>}
+              {VERIFICATION_IS_REAL && job.verifiedOnly && <span className="scope-badge local"><Icon name="badge-check" size={11} /> {job.membersToo ? 'Pros and members' : 'ID-checked pros only'}</span>}
             </div>
           </div>
           <ForwardButton path={`/jobs?job=${job.id}`} title={job.title} label="" className="icon-btn subtle" />
@@ -367,6 +369,7 @@ function JobSheet({ job, onInterest, onOffer, onClose, onChange }) {
             {showVerifiedTick() && job.poster.idVerified && <span className="verified-tag"><Icon name="badge-check" size={12} /> {verifiedLabel()}</span>}
           </div>
         </div>
+        {mine && <BumpUp id={job.id} kind={job.kind === 'service' ? 'service' : 'job'} until={job.bumpedUntil} open={(job.status || 'open') === 'open'} onDone={() => api.jobFlow(job.id).then((d) => onChange(d.job)).catch(() => {})} />}
         {/* Hiring, the agreement, progress and reviews (components/JobFlow.jsx). */}
         <JobFlow job={job} onChange={onChange} />
 
@@ -555,9 +558,9 @@ export default function Jobs() {
     verified: j.verified,
     saved: savedIds.has(j.id),
   }[filter])
-  // Jobs near you come first; verified ones lead within a category.
+  // Jobs near you come first, bumped up ones ahead of the rest; verified ones lead within a category.
   const rest = jobs.filter((j) => (filter !== 'all' || term || !matchedIds.has(j.id)) && keep(j))
-    .sort((a, b) => (((b.city || '').toLowerCase() === city) - ((a.city || '').toLowerCase() === city)) || (category ? Number(b.verified) - Number(a.verified) : 0))
+    .sort((a, b) => (((b.city || '').toLowerCase() === city) - ((a.city || '').toLowerCase() === city)) || (Number(!!b.bumpedUntil) - Number(!!a.bumpedUntil)) || (category ? Number(b.verified) - Number(a.verified) : 0))
   const MATCH_PREVIEW = 2
   const matchShown = allMatches ? matched : matched.slice(0, MATCH_PREVIEW)
   const listTitle = term ? `Results for “${search.trim()}”` : `${FILTERS.find((f) => f.id === filter).id === 'all' ? '' : FILTERS.find((f) => f.id === filter).label + ' · '}${category ? catInfo(category).label : kind === 'service' ? 'All services' : kind === 'job' ? 'All open jobs' : 'All jobs & services'}`
@@ -731,7 +734,7 @@ export default function Jobs() {
                 <>
                   <p className="meta-dim">
                     {VERIFICATION_IS_REAL
-                      ? 'Verify your ID to unlock verified-only jobs and build trust with posters.'
+                      ? 'Verify your ID to apply to jobs for verified pros and build trust with posters.'
                       : 'Identity checks aren’t switched on yet, so every job is open to everyone. You can still switch on the prototype badge.'}
                   </p>
                   <button className="btn brand-outline small" onClick={() => setShowVerify(true)}>{VERIFICATION_IS_REAL ? 'Get verified' : 'Try the flow'}</button>

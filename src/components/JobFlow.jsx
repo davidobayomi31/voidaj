@@ -338,7 +338,7 @@ export function JobFlow({ job, onChange }) {
   const back = params.get('paystack')
   const reference = params.get('reference') || params.get('trxref')
   useEffect(() => {
-    if (!back || !reference) return
+    if (!back || back === 'bump' || !reference) return // BumpUp.jsx checks its own
     api.verifyPayment(reference)
       .then((r) => { if (!r.ok) setError(back === 'card' ? 'That card couldn’t be saved. Try another card.' : 'That payment didn’t go through.') })
       .catch((e) => setError(e.message))
@@ -381,7 +381,7 @@ export function JobFlow({ job, onChange }) {
           {flow.applicants.map((a) => (
             <div key={a.user.id} className={`job-offer-item ${a.status}`}>
               <Avatar user={a.user} size={34} />
-              <span><b>{a.user.name}</b><em>{a.note || APP_LABEL[a.status] || 'Applied'} · {a.ago} ago</em><RecordLine record={a.record} as="worker" /></span>
+              <span><b>{a.user.name}</b>{flow.job.verifiedOnly && <em className={a.user.idVerified ? 'app-id ok' : 'app-id'}>{a.user.idVerified ? 'ID checked by VOIDAJ' : 'ID not checked'}</em>}<em>{a.note || APP_LABEL[a.status] || 'Applied'} · {a.ago} ago</em><RecordLine record={a.record} as="worker" /></span>
               {a.offer && <strong>{withCurrency(a.offer, flow.job.currency)}</strong>}
               <span className="job-applicant-actions">
                 <Link to={`/chats?dm=${a.user.id}&job=${job.id}`} className="btn ghost small" aria-label={`Message ${a.user.name}`}><Icon name="message-circle" size={14} /></Link>

@@ -9,14 +9,16 @@ import { fileURLToPath } from 'url'
 import q, {
   init, selfUser, publicUser, ACTIVE_WINDOW_MS, getUserByEmail, getUserByLogin, getUserById,
   serializeCommunity, serializePost, threadForPost,
-  serializeJob, serializeChat, serializeChatMessage, serializeDm,
-  serializeAd, serializeLive, serializeEvent, SPARK_KINDS, journey, parseJson, mediaLabel, timeAgo,
+  bumpedFirst, serializeJob, serializeChat, serializeChatMessage, serializeDm,
+  serializeAd, serializeEvent, SPARK_KINDS, journey, parseJson, mediaLabel, timeAgo,
   ROLE_RANK, STAFF_SQL, isStaff, readSettings, DEFAULT_SETTINGS, transaction,
   pool, expiryFor,
 } from './db.js'
 import { cleanCategory } from './categories.js'
 import { cleanCountry, cleanCurrency, currencyOf, normalisePhone, isTimeZone, findCountry, DEFAULT_COUNTRY, featureOn } from './countries.js'
 import * as guard from './guard.js'
+import { liveRoutes, endRoomsOf } from './live.js'
+import { eventInsightRoutes } from './event-insights.js'
 import { eventRoutes, eventRole, joinEventCircle, findByHandle } from './events-extra.js'
 import { geocodeEvent } from './geocode.js'
 import { jobFlowRoutes } from './jobs-flow.js'
@@ -24,7 +26,7 @@ import { noticeEmail } from './email-templates.js'
 import { paymentRoutes } from './payments.js'
 import { deleteCustomer } from './stripe.js'
 import { pricingRoutes } from './pricing.js'
-import { entitlementsFor, needsRoom, can, catalogue, LOOKS } from './plans.js'
+import { entitlementsFor, needsRoom, can, catalogue, LOOKS, DECOR } from './plans.js'
 import { ticketRoutes, cleanTicketTypes, saveTicketTypes, hasTicket } from './tickets.js'
 import { chatExtraRoutes, withExtras, replyTarget, prefsFor, prefView } from './chat-extras.js'
 import { canSeePost, visibleSql, viewerArgs, NOT_FOLLOWERS_ONLY } from './post-access.js'
@@ -737,6 +739,7 @@ async function removeOwnedContent(id) {
   await q.run('DELETE FROM businesses WHERE owner_id = ?', id)
   await q.run('DELETE FROM events WHERE creator_id = ?', id)
   await q.run('DELETE FROM statuses WHERE user_id = ?', id)
+  await endRoomsOf(id)
   await q.run('DELETE FROM live_streams WHERE host_id = ?', id)
   await q.run('DELETE FROM ads WHERE owner_id = ?', id)
 }
@@ -2274,12 +2277,24 @@ app.put('/api/me/photo-badge', requireAuth, async (req, res) => {
   await q.run('UPDATE users SET photo_badge = ? WHERE id = ?', value, req.userId)
   res.json({ user: await selfUser(await getUserById(req.userId)) })
 })
-// The colour of your digital card and profile, for plans that include it.
+// How your card, profile and name look, for plans and extras that include
+// each. Send any of { look, profileLook, decor }; '' goes back to the usual.
 app.put('/api/me/look', requireAuth, async (req, res) => {
-  const look = String(req.body?.look ?? '')
-  if (look && !LOOKS.includes(look)) return err(res, 400, 'Pick one of the colours.')
-  if (look && !(await can(req.userRow, 'cardStyles'))) return err(res, 403, 'More colours are part of our paid plans. See Settings → Subscription & Plans.', { code: 'plan_limit' })
-  await q.run('UPDATE users SET card_style = ? WHERE id = ?', look, req.userId)
+  const PICK = {
+    look: ['cardStyles', LOOKS, 'Card designs'], profileLook: ['profileStyles', LOOKS, 'Profile themes'], decor: ['decor', DECOR, 'Decorative badges'],
+  }
+  const set = {}
+  for (const [key, [feature, choices, what]] of Object.entries(PICK)) {
+    if (req.body?.[key] === undefined) continue
+    const v = String(req.body[key] ?? '')
+    if (v && !choices.includes(v)) return err(res, 400, 'Pick one of the choices shown.')
+    if (v && !(await can(req.userRow, feature))) return err(res, 403, `${what} come with a paid plan, or on their own. See Settings → Subscription & Plans.`, { code: 'plan_limit' })
+    set[key] = v
+  }
+  // The profile used to follow the card, so the first card change keeps it.
+  if (set.look !== undefined) await q.run('UPDATE users SET profile_style = COALESCE(profile_style, card_style), card_style = ? WHERE id = ?', set.look, req.userId)
+  if (set.profileLook !== undefined) await q.run('UPDATE users SET profile_style = ? WHERE id = ?', set.profileLook, req.userId)
+  if (set.decor !== undefined) await q.run('UPDATE users SET decor = ? WHERE id = ?', set.decor, req.userId)
   res.json({ user: await selfUser(await getUserById(req.userId)) })
 })
 // A hidden or deleted badge comes off the photo too.
@@ -2521,12 +2536,12 @@ app.get('/api/jobs', async (req, res) => {
     if (!mySkills.length) rows = []
     else {
       const placeholders = mySkills.map(() => '?').join(',')
-      rows = await q.all(`SELECT * FROM jobs WHERE status = 'open' AND ${notBySample('poster_id')} AND category IN (${placeholders}) ORDER BY created_at DESC`, ...mySkills)
+      rows = await q.all(`SELECT * FROM jobs WHERE status = 'open' AND ${notBySample('poster_id')} AND category IN (${placeholders}) ORDER BY ${bumpedFirst()}`, ...mySkills)
     }
   } else if (category) {
-    rows = await q.all(`SELECT * FROM jobs WHERE status = 'open' AND ${notBySample('poster_id')} AND category = ? ORDER BY created_at DESC`, category)
+    rows = await q.all(`SELECT * FROM jobs WHERE status = 'open' AND ${notBySample('poster_id')} AND category = ? ORDER BY ${bumpedFirst()}`, category)
   } else {
-    rows = await q.all(`SELECT * FROM jobs WHERE status = 'open' AND ${notBySample('poster_id')} ORDER BY created_at DESC`)
+    rows = await q.all(`SELECT * FROM jobs WHERE status = 'open' AND ${notBySample('poster_id')} ORDER BY ${bumpedFirst()}`)
   }
   res.json({ jobs: await Promise.all(rows.map((j) => serializeJob(j, req.userId))) })
 })
@@ -2549,7 +2564,7 @@ app.post('/api/jobs', requireAuth, guard.requireConfirmed, (req, res, next) => n
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, req.userId, title.trim(), category, (description || '').trim(), (area || '').trim(),
     // "Verified only" would be a promise we can't keep while the badge is
     // self-assigned, so no new job carries it until verification is real.
-    req.userRow.city || '', opportunity === 'paid' ? (budget || '').trim() : '', VERIFICATION_IS_REAL && verifiedOnly ? 1 : 0, when, remote ? 1 : 0,
+    req.userRow.city || '', opportunity === 'paid' ? (budget || '').trim() : '', VERIFICATION_IS_REAL && verifiedOnly ? 2 : 0, when, remote ? 1 : 0,
     opportunity === 'paid' && openToOffers !== false ? 1 : 0, now())
   await q.run('UPDATE jobs SET kind = ?, opportunity = ?, arrangement = ?, exchange = ?, country = ?, currency = ?, status_at = ? WHERE id = ?',
     kind, opportunity, arrangement, opportunity === 'exchange' ? String(req.body.exchange).trim().slice(0, 200) : '', country, currency, now(), id)
@@ -2585,12 +2600,18 @@ async function tellPoster(job, me, offer = '') {
   await guard.sendMail(poster.email, mail.subject, mail.text, mail.html)
 }
 
+// Jobs for verified pros. Since Dec 25 members whose plan includes them can
+// apply too (Nuel: "Yes they get by paying"): those jobs are saved as 2 and
+// say so. Jobs posted before are 1 and stay ID checked only, as promised to
+// whoever posted them.
+const mayApply = async (job, me) => !VERIFICATION_IS_REAL || !job.verified_only || !!me.id_verified || (Number(job.verified_only) === 2 && await can(me, 'proJobs'))
+
 // Make an offer: your own price and a note. Sending it again changes it.
 app.post('/api/jobs/:id/offer', requireAuth, async (req, res) => {
   const job = await q.get('SELECT * FROM jobs WHERE id = ?', req.params.id)
   if (!job) return err(res, 404, 'Job not found.')
   if (job.poster_id === req.userId) return err(res, 400, 'This is your own job.')
-  if (VERIFICATION_IS_REAL && job.verified_only && !req.userRow.id_verified) return err(res, 403, 'This job requires ID verification.')
+  if (!(await mayApply(job, req.userRow))) return err(res, 403, Number(job.verified_only) === 2 ? 'This job is for people whose ID we’ve checked, and members on a paid plan.' : 'This job requires ID verification.')
   if (job.open_to_offers === 0) return err(res, 400, 'This job has a fixed price.')
   if (job.status !== 'open') return err(res, 400, 'This job isn’t taking offers any more.')
   const offer = String(req.body?.offer || '').trim().slice(0, 40)
@@ -2606,7 +2627,7 @@ app.post('/api/jobs/:id/interest', requireAuth, async (req, res) => {
   const job = await q.get('SELECT * FROM jobs WHERE id = ?', req.params.id)
   if (!job) return err(res, 404, 'Job not found.')
   if (job.poster_id === req.userId) return err(res, 400, 'This is your own job.')
-  if (VERIFICATION_IS_REAL && job.verified_only && !req.userRow.id_verified) return err(res, 403, 'This job requires ID verification.')
+  if (!(await mayApply(job, req.userRow))) return err(res, 403, Number(job.verified_only) === 2 ? 'This job is for people whose ID we’ve checked, and members on a paid plan.' : 'This job requires ID verification.')
   // Tapping again takes your interest back.
   const { changes } = await q.run('DELETE FROM job_interests WHERE job_id = ? AND user_id = ?', job.id, req.userId)
   if (!changes && job.status !== 'open') return err(res, 400, 'This job isn’t taking applications any more.')
@@ -3179,47 +3200,12 @@ app.get('/api/ads/:id', async (req, res, next) => {
   res.json({ ad: { ...serializeAd(row), owner } })
 })
 
-// ── Live streaming ───────────────────────────────────────────────────
-// A real "who's live" signal backed by the DB. The video itself is a
-// local camera self-preview in this demo — broadcasting to other viewers
-// would need real media-server infrastructure, so viewer counts here are
-// simulated for the walkthrough rather than pulled from real connections.
-app.get('/api/live', async (_req, res) => {
-  const rows = await q.all('SELECT * FROM live_streams WHERE ended_at IS NULL ORDER BY started_at DESC')
-  res.json({ streams: await Promise.all(rows.map(serializeLive)) })
-})
-
-app.get('/api/communities/:id/live', async (req, res) => {
-  const row = await q.get('SELECT * FROM live_streams WHERE community_id = ? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1', req.params.id)
-  if (row) await q.run('UPDATE live_streams SET viewer_count = viewer_count + ? WHERE id = ?', Math.floor(Math.random() * 3), row.id)
-  res.json({ stream: row ? await serializeLive(await q.get('SELECT * FROM live_streams WHERE id = ?', row.id)) : null })
-})
-
-// Hosting is a referral unlock for now (Community Pillar: "host Live rooms
-// first", server/unlocks.js). Watching stays open to everyone.
-app.post('/api/communities/:id/live/start', requireAuth, requireUnlock('live-first'), async (req, res) => {
-  const community = await q.get('SELECT id FROM communities WHERE id = ?', req.params.id)
-  if (!community) return err(res, 404, 'Community not found.')
-  const member = await q.get('SELECT 1 FROM memberships WHERE user_id = ? AND community_id = ?', req.userId, community.id)
-  if (!member) return err(res, 403, 'Join the community to go live in it.')
-  await q.run('UPDATE live_streams SET ended_at = ? WHERE host_id = ? AND ended_at IS NULL', now(), req.userId)
-  const id = uid('live')
-  const title = (req.body?.title || '').trim() || 'Live now'
-  await q.run('INSERT INTO live_streams (id, community_id, host_id, title, started_at, viewer_count) VALUES (?, ?, ?, ?, ?, ?)', id, community.id, req.userId, title, now(), Math.floor(Math.random() * 6) + 1)
-  res.json({ stream: await serializeLive(await q.get('SELECT * FROM live_streams WHERE id = ?', id)) })
-})
-
-app.post('/api/live/:id/stop', requireAuth, async (req, res) => {
-  const stream = await q.get('SELECT * FROM live_streams WHERE id = ?', req.params.id)
-  if (!stream) return err(res, 404, 'Stream not found.')
-  if (stream.host_id !== req.userId) return err(res, 403, 'Not your stream.')
-  await q.run('UPDATE live_streams SET ended_at = ? WHERE id = ?', now(), stream.id)
-  res.json({ ok: true })
-})
+liveRoutes(app, { uid })
 
 // ── Business on VOIDAJ (server/business.js) ──────────────────────────
 businessRoutes(app)
 eventRoutes(app)
+eventInsightRoutes(app)
 jobFlowRoutes(app)
 paymentRoutes(app)
 idCheckRoutes(app)

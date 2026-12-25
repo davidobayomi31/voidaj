@@ -14,6 +14,7 @@ import { compressPhoto } from '../components/Media.jsx'
 import { HoursPicker } from '../components/ContactPickers.jsx'
 import { withCurrency, currencyOf } from '../countries.js'
 import { ForwardButton } from '../components/ForwardButton.jsx'
+import { BumpUp, BumpedTag } from '../components/BumpUp.jsx'
 import { Overlay } from '../components/Overlay.jsx'
 
 const catInfo = (id) => JOB_CATEGORIES.find((c) => c.id === id) || { id, label: id, icon: 'briefcase' }
@@ -45,6 +46,7 @@ export function ServiceCard({ service: s, onOpen, actions }) {
         <Link to={`/profile/${s.provider.id}`} className="svc-who">
           <Avatar user={s.provider} size={22} /> <span>{s.provider.name}</span> <Stars record={s.record} />
         </Link>
+        {s.bumpedUntil && <span><BumpedTag on /></span>}
         {s.availability && <span className="svc-line"><Icon name="clock" size={13} /> {s.availability}</span>}
         <span className="svc-line"><Icon name={s.arrangement === 'remote' ? 'globe' : 'map-pin'} size={13} /> {WHERE[s.arrangement]}{s.arrangement !== 'remote' && (s.area || s.city) ? ` · ${[s.area, s.city].filter(Boolean).join(', ')}` : ''}</span>
         <div className="svc-foot">
@@ -56,12 +58,13 @@ export function ServiceCard({ service: s, onOpen, actions }) {
   )
 }
 
-function ServiceSheet({ id, onClose, onEdit }) {
+function ServiceSheet({ id, onClose, onEdit, onBumped }) {
   const { user } = useApp()
   const [s, setS] = useState(null)
   const [error, setError] = useState('')
   const [big, setBig] = useState(0)
-  useEffect(() => { api.getService(id).then(setS).catch((e) => setError(e.message)) }, [id])
+  const load = () => api.getService(id).then(setS).catch((e) => setError(e.message))
+  useEffect(() => { load() }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Overlay onClick={onClose}>
       <div className="card modal-card svc-sheet" onClick={(e) => e.stopPropagation()}>
@@ -92,6 +95,7 @@ function ServiceSheet({ id, onClose, onEdit }) {
             <div><Icon name={s.arrangement === 'remote' ? 'globe' : 'map-pin'} size={15} /><span>Where</span><b>{WHERE[s.arrangement]}{s.arrangement !== 'remote' && s.city ? ` · ${s.area ? `${s.area}, ` : ''}${s.city}` : ''}</b></div>
           </div>
           {s.description && <p className="svc-about">{s.description}</p>}
+          {s.isMine && <BumpUp id={s.id} kind="service" until={s.bumpedUntil} open={s.status === 'open'} onDone={() => { load(); onBumped() }} />}
           <h3 className="svc-sub">Reviews from jobs on VOIDAJ</h3>
           {!s.reviews?.length && <p className="meta-dim">No reviews yet. Reviews appear here after someone hires {s.isMine ? 'you' : s.provider.name.split(' ')[0]} through Quick Jobs.</p>}
           {s.reviews?.length > 0 && (
@@ -305,7 +309,7 @@ export default function Services() {
         )
       )}
 
-      {openId && <ServiceSheet key={openId} id={openId} onClose={() => setP('s', '')} onEdit={edit} />}
+      {openId && <ServiceSheet key={openId} id={openId} onClose={() => setP('s', '')} onEdit={edit} onBumped={loadMine} />}
     </div>
   )
 }

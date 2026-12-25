@@ -1,9 +1,7 @@
-// Live streaming — the "who's live" signal is real (backed by the DB and
-// polled), but broadcasting video between members needs real media-server
-// infrastructure this prototype doesn't have. The host sees their own
-// camera as a self-preview; everyone else sees a labeled placeholder with
-// a simulated, ticking viewer count — honest about what's real vs demo.
-import { useEffect, useRef, useState } from 'react'
+// VOIDAJ Live: audio and video rooms in a community (server/live.js). The
+// room itself (LiveRoom.jsx, with LiveKit) is only downloaded when someone
+// goes in.
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
@@ -11,92 +9,87 @@ import { Icon } from './Icons.jsx'
 import { Avatar } from './bits.jsx'
 import { useUnlocks, LockedNoteFor } from '../unlocks.jsx'
 
+const LiveRoom = lazy(() => import('./LiveRoom.jsx'))
+
 export function LiveBadge() {
   return <span className="live-badge"><span className="live-dot" /> LIVE</span>
+}
+const watching = (n) => `${n} ${n === 1 ? 'person' : 'people'} here`
+
+function StartForm({ community, onStart }) {
+  const [title, setTitle] = useState('')
+  const [kind, setKind] = useState('video')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const start = async (e) => {
+    e.preventDefault()
+    setBusy(true); setError('')
+    try { onStart(await api.startLive(community.id, { title: title.trim() || `${community.name}, live now`, kind })) } catch (x) { setError(x.message); setBusy(false) }
+  }
+  return (
+    <form className="live-start" onSubmit={start}>
+      <div className="chip-row" role="radiogroup" aria-label="Kind of room">
+        {[['video', 'video', 'Video'], ['audio', 'mic', 'Audio only']].map(([id, icon, label]) => (
+          <button key={id} type="button" role="radio" aria-checked={kind === id} className={kind === id ? 'on' : ''} onClick={() => setKind(id)}><Icon name={icon} size={14} /> {label}</button>
+        ))}
+      </div>
+      <input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="What’s it about?" aria-label="What’s it about?" />
+      <button className="btn primary" disabled={busy}><Icon name="radio" size={15} /> {busy ? 'Starting…' : 'Go live'}</button>
+      <p className="meta-dim">Your browser will ask to use your {kind === 'video' ? 'camera and microphone' : 'microphone'}. Rooms last up to 2 hours and aren’t recorded by VOIDAJ.</p>
+      {error && <p className="auth-error" role="alert">{error}</p>}
+    </form>
+  )
 }
 
 export function LiveTab({ community, isMember }) {
   const { user } = useApp()
-  const [stream, setStream] = useState(null)
-  const [title, setTitle] = useState('')
-  const [starting, setStarting] = useState(false)
-  const videoRef = useRef(null)
-  const streamRef = useRef(null)
-  // Hosting is a referral unlock for now (Community Pillar: "host Live
-  // rooms first"); watching is open to everyone.
+  const [state, setState] = useState(null) // { stream, ready }
+  const [inside, setInside] = useState(null) // the room you're in
+  const [note, setNote] = useState('')
   const unlocks = useUnlocks()
   const canHost = !unlocks.ready || unlocks.has('live-first')
 
-  const poll = () => { if (!document.hidden) api.getCommunityLive(community.id).then(setStream).catch(() => {}) }
+  const load = () => api.getCommunityLive(community.id).then(setState).catch(() => setState((s) => s || { stream: null, ready: true }))
   useEffect(() => {
-    poll()
-    const t = setInterval(poll, 6000)
+    if (inside) return undefined
+    load()
+    const t = setInterval(() => { if (!document.hidden) load() }, 10000)
     return () => clearInterval(t)
-  }, [community.id]) // eslint-disable-line
+  }, [community.id, !!inside]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const isHost = stream && user && stream.host.id === user.id
-
-  useEffect(() => {
-    if (!isHost) return
-    navigator.mediaDevices?.getUserMedia?.({ video: true, audio: false })
-      .then((s) => { streamRef.current = s; if (videoRef.current) videoRef.current.srcObject = s })
-      .catch(() => {})
-    return () => { streamRef.current?.getTracks().forEach((t) => t.stop()) }
-  }, [isHost])
-
-  const goLive = async () => {
-    setStarting(true)
-    try { const s = await api.startLive(community.id, title || `${community.name} — live now`); setStream(s) }
-    catch (err) { alert(err.message) }
-    setStarting(false)
+  if (inside) {
+    return (
+      <Suspense fallback={<div className="card ghost-card"><p>Opening the room…</p></div>}>
+        <LiveRoom stream={inside} onLeave={(why) => { setInside(null); setNote(why || '') }} />
+      </Suspense>
+    )
   }
-
-  const endLive = async () => {
-    streamRef.current?.getTracks().forEach((t) => t.stop())
-    await api.stopLive(stream.id)
-    setStream(null)
-  }
+  if (!state) return <p className="meta-dim">Loading…</p>
+  const { stream, ready } = state
+  const said = note && <p className="live-note" role="status">{note}</p>
 
   if (!stream) {
     return (
-      <div className="card ghost-card">
+      <div className="card ghost-card live-empty">
+        {said}
         <Icon name="radio" size={26} />
-        <p><strong>No one’s live right now.</strong><br />{!isMember ? 'Join this community to go live.' : canHost ? 'Start a stream and members here can drop in.' : 'Members who’ve unlocked Live can start a stream here.'}</p>
-        {isMember && !canHost && <LockedNoteFor data={unlocks.data} id="live-first" compact />}
-        {isMember && canHost && (
-          <div className="live-start-form">
-            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What are you streaming?" />
-            <button className="btn primary small" onClick={goLive} disabled={starting}>
-              <Icon name="video" size={14} /> {starting ? 'Starting…' : 'Go live'}
-            </button>
-          </div>
-        )}
+        {!ready ? <p><strong>Live rooms are coming soon.</strong><br />Talk or show your face to your community, right here.</p>
+          : <p><strong>No one’s live right now.</strong><br />{!isMember ? 'Join this community to go live.' : canHost ? 'Start a room and people can drop in.' : 'Members who’ve unlocked Live can start a room here.'}</p>}
+        {ready && isMember && !canHost && <LockedNoteFor data={unlocks.data} id="live-first" compact />}
+        {ready && isMember && canHost && <StartForm community={community} onStart={(s) => { setNote(''); setInside(s) }} />}
       </div>
     )
   }
-
+  const mine = user && stream.host.id === user.id
   return (
-    <div className="card live-card">
-      <div className="live-video">
-        {isHost ? (
-          <video ref={videoRef} autoPlay muted playsInline className="live-video-el" />
-        ) : (
-          <div className="live-placeholder">
-            <Icon name="video" size={30} />
-            <span>Simulated viewer preview — video isn’t broadcast between members in this prototype.</span>
-          </div>
-        )}
-        <LiveBadge />
-        <span className="live-viewers"><Icon name="eye" size={13} /> {stream.viewerCount}</span>
-      </div>
-      <div className="live-meta">
-        <Avatar user={stream.host} size={30} />
-        <div>
-          <div className="connection-name">{stream.title}</div>
-          <div className="meta-dim">{stream.host.name} is live</div>
-        </div>
-        {isHost && <button className="btn danger small" onClick={endLive}>End stream</button>}
-      </div>
+    <div className="card live-door">
+      {said}
+      <LiveBadge />
+      <h2>{stream.title}</h2>
+      <p className="live-host"><Avatar user={stream.host} size={34} /> <span><b>{stream.host.name}</b> is live{stream.kind === 'audio' ? ', audio only' : ''}<em className="meta-dim">{watching(stream.viewerCount)}</em></span></p>
+      {!user ? <Link to="/auth" className="btn primary">Sign in to join</Link>
+        : <button className="btn primary" onClick={() => { setNote(''); setInside(stream) }}><Icon name="radio" size={15} /> {mine ? 'Go back in' : 'Join the room'}</button>}
+      {user && !mine && <p className="meta-dim">You’ll come in listening. No one sees or hears you unless you ask to speak and the host lets you.</p>}
     </div>
   )
 }
@@ -104,8 +97,9 @@ export function LiveTab({ community, isMember }) {
 export function LiveNowRow() {
   const [streams, setStreams] = useState([])
   useEffect(() => {
-    api.listLive().then(setStreams).catch(() => {})
-    const t = setInterval(() => { if (!document.hidden) api.listLive().then(setStreams).catch(() => {}) }, 10000)
+    const load = () => api.listLive().then(setStreams).catch(() => {})
+    load()
+    const t = setInterval(() => { if (!document.hidden) load() }, 30000)
     return () => clearInterval(t)
   }, [])
   if (!streams.length) return null
@@ -114,16 +108,16 @@ export function LiveNowRow() {
       <div className="section-head">
         <div>
           <h2 className="section-title"><Icon name="radio" size={18} /> Live now</h2>
-          <p className="section-sub">Streams happening across the city right now</p>
+          <p className="section-sub">Rooms you can drop into</p>
         </div>
       </div>
       <div className="live-row">
         {streams.map((s) => (
           <Link key={s.id} to={`/community/${s.community.id}?tab=live`} className="card live-row-card" style={{ '--accent': s.community.accent }}>
-            <div className="live-thumb"><Icon name="video" size={22} /><LiveBadge /></div>
+            <div className="live-thumb"><Icon name={s.kind === 'audio' ? 'mic' : 'video'} size={22} /><LiveBadge /></div>
             <div className="card-title">{s.title}</div>
             <div className="meta-dim">{s.host.name} · {s.community.name}</div>
-            <span className="meta-dim"><Icon name="eye" size={12} /> {s.viewerCount} watching</span>
+            <span className="meta-dim"><Icon name="users" size={12} /> {watching(s.viewerCount)}</span>
           </Link>
         ))}
       </div>

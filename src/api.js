@@ -250,9 +250,14 @@ export const deleteAd = (id) => req(`/admin/ads/${id}`, { method: 'DELETE' })
 
 // Live streaming
 export const listLive = () => req('/live').then((d) => d.streams)
-export const getCommunityLive = (id) => req(`/communities/${id}/live`).then((d) => d.stream)
-export const startLive = (communityId, title) => req(`/communities/${communityId}/live/start`, { method: 'POST', body: { title } }).then((d) => d.stream)
+export const getCommunityLive = (id) => req(`/communities/${id}/live`) // { stream, ready }
+export const startLive = (communityId, body) => req(`/communities/${communityId}/live/start`, { method: 'POST', body }).then((d) => d.stream)
 export const stopLive = (id) => req(`/live/${id}/stop`, { method: 'POST' })
+export const joinLive = (id) => req(`/live/${id}/join`, { method: 'POST' })
+export const liveRoom = (id) => req(`/live/${id}`)
+export const liveBeat = (id) => req(`/live/${id}/beat`, { method: 'POST' })
+export const liveHand = (id, up) => req(`/live/${id}/hand`, { method: 'POST', body: { up } })
+export const livePerson = (id, userId, action) => req(`/live/${id}/people/${userId}`, { method: 'POST', body: { action } })
 
 // Companion
 export const companion = (message) => req('/companion', { method: 'POST', body: { message } })
@@ -422,10 +427,13 @@ export const chatPreview = (id) => req(`/communities/${id}/chat-preview`).then((
 
 // ── Dec 24, evening: subscriptions, business team ──
 export const slotCheckout = (entitlement, period, quantity) => req('/slots/checkout', { method: 'POST', body: { entitlement, period, quantity } })
+export const bumpListing = (id) => req(`/jobs/${encodeURIComponent(id)}/bump`, { method: 'POST' })
 export const cancelPlan = (cancelled) => req('/plans/cancel', { method: 'POST', body: { cancelled } })
 export const saveTicketRate = (body) => req('/admin/ticket-rates', { method: 'PUT', body })
 export const removeTicketRate = (scope, ref) => req(`/admin/ticket-rates/${scope}/${encodeURIComponent(ref)}`, { method: 'DELETE' })
-export const setLook = (look) => req('/me/look', { method: 'PUT', body: { look } }).then((d) => d.user)
+export const addonCheckout = (addon) => req('/addons/checkout', { method: 'POST', body: { addon } })
+export const eventInsights = (id) => req(`/events/${encodeURIComponent(id)}/insights`)
+export const setLook = (body) => req('/me/look', { method: 'PUT', body }).then((d) => d.user)
 export const saveAdminPlans = (body) => req('/admin/plans', { method: 'PUT', body })
 export const myInsights = () => req('/me/insights')
 export const businessTeam = (id) => req(`/businesses/${id}/team`)

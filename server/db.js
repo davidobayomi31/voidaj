@@ -1448,6 +1448,27 @@ ALTER TABLE ads ADD COLUMN IF NOT EXISTS region TEXT DEFAULT '';
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS price BIGINT;
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS paid_at BIGINT;
 ALTER TABLE business_promotions ADD COLUMN IF NOT EXISTS via TEXT DEFAULT '';
+-- A job or service its owner paid to bump up (server/pricing.js): when, and
+-- until when it stays above the others.
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS bumped_at BIGINT;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS bumped_until BIGINT;
+-- Extras bought by the month, { id: until } (server/plan-time.js), and what
+-- they let someone pick. profile_style is NULL until they choose one apart
+-- from their card's.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS addons TEXT DEFAULT '{}';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_style TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS decor TEXT DEFAULT '';
+-- Live rooms (server/live.js): what kind, when the host's page last checked
+-- in, and who has asked to speak, may speak, or was taken out.
+ALTER TABLE live_streams ADD COLUMN IF NOT EXISTS kind TEXT DEFAULT 'video';
+ALTER TABLE live_streams ADD COLUMN IF NOT EXISTS host_seen_at BIGINT;
+CREATE TABLE IF NOT EXISTS live_people (
+  stream_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  state TEXT NOT NULL,
+  at BIGINT,
+  PRIMARY KEY (stream_id, user_id)
+);
 `
 
 // ── Roles ────────────────────────────────────────────────────────────
@@ -1709,6 +1730,7 @@ export async function journey(row) {
 // Pure — no database access — so it stays synchronous.
 export function publicUser(row) {
   if (!row) return null
+  const { gives } = infoOf(row)
   return {
     active: isActive(row), lastSeenAt: row.last_seen_at ?? null,
     id: row.id, name: row.name, handle: row.handle,
@@ -1736,7 +1758,9 @@ export function publicUser(row) {
     photoBadge: json(row.photo_badge || 'null', null),
     // A paid plan's Plus badge (server/pricing.js). Not a verification.
     ...(activePlan(row).plan ? { plus: activePlan(row).plan, plusName: infoOf(row).name } : {}),
-    ...(row.card_style && infoOf(row).gives.cardStyles ? { look: row.card_style } : {}),
+    ...(row.card_style && gives.cardStyles ? { look: row.card_style } : {}),
+    ...((row.profile_style ?? row.card_style) && gives.profileStyles ? { profileLook: row.profile_style ?? row.card_style } : {}),
+    ...(row.decor && gives.decor ? { decor: row.decor } : {}),
     // Country follows the same "hidden" location setting as city.
     country: row.privacy === 'hidden' ? null : (row.country || 'NG'),
   }
@@ -1928,7 +1952,7 @@ export async function serializeCommunity(row, viewerId) {
       ? q.get('SELECT role FROM memberships WHERE user_id = ? AND community_id = ?', viewerId, row.id)
       : Promise.resolve(null),
     q.get('SELECT COUNT(*) AS n, COALESCE(AVG(stars),0) AS avg FROM ratings WHERE community_id = ?', row.id),
-    q.get('SELECT COUNT(*) AS n FROM live_streams WHERE community_id = ? AND ended_at IS NULL', row.id),
+    q.get('SELECT COUNT(*) AS n FROM live_streams WHERE community_id = ? AND ended_at IS NULL AND host_seen_at > ?', row.id, Date.now() - 180000),
     // With sample content hidden, the member count is real members only:
     // the stored count includes the sample accounts and made-up numbers.
     samplesShown() ? Promise.resolve(null)
@@ -1957,6 +1981,10 @@ export async function serializeCommunity(row, viewerId) {
 }
 
 // ── Jobs ─────────────────────────────────────────────────────────────
+// Bumped up listings first, the latest bump at the top, then the newest.
+export const bumpedFirst = () => `CASE WHEN bumped_until > ${Date.now()} THEN bumped_at ELSE 0 END DESC, created_at DESC`
+export const bumpedUntil = (row) => (Number(row.bumped_until) > Date.now() ? Number(row.bumped_until) : null)
+
 export async function serializeJob(row, viewerId) {
   const isPoster = viewerId && viewerId === row.poster_id
   const [posterRow, countRow, offerRow, mineRow, offers] = await Promise.all([
@@ -1975,7 +2003,7 @@ export async function serializeJob(row, viewerId) {
   const poster = publicUser(posterRow) || { id: row.poster_id, name: 'Unknown', color: '#888' }
   return {
     id: row.id, title: row.title, category: row.category, description: row.description,
-    area: row.area, city: row.city, budget: row.budget, verifiedOnly: !!row.verified_only,
+    area: row.area, city: row.city, budget: row.budget, verifiedOnly: !!row.verified_only, membersToo: Number(row.verified_only) === 2,
     verified: !!row.verified || !!posterRow?.id_verified,
     timing: row.timing || 'Flexible', remote: !!row.remote, openToOffers: row.open_to_offers !== 0,
     kind: row.kind === 'service' ? 'service' : 'job', opportunity: row.opportunity || 'paid',
@@ -1985,7 +2013,7 @@ export async function serializeJob(row, viewerId) {
     status: row.status, poster, interested: countRow.n, offerCount: offerRow.n,
     iInterested: !!mineRow, myOffer: mineRow?.offer || '', myOfferNote: mineRow?.offer_note || '',
     offers: offers ? offers.map((o) => ({ user: publicUser(o), offer: o.offer || '', note: o.offer_note || '', ago: timeAgo(o.offered_at) })) : undefined,
-    createdAt: row.created_at, ago: timeAgo(row.created_at),
+    createdAt: row.created_at, ago: timeAgo(row.created_at), bumpedUntil: bumpedUntil(row),
   }
 }
 
@@ -2056,20 +2084,6 @@ export function serializeAd(row) {
     city: row.city || 'Lagos', reach: row.reach || 'local', country: row.country || '', region: row.region || '', days: row.days || null,
     logo: row.logo || '', cover: row.cover || '', video: row.video || '', link: row.link || '', status: row.status || 'live',
     active: !!row.active, ownerId: row.owner_id, createdAt: row.created_at, endsAt: row.ends_at ? Number(row.ends_at) : null,
-  }
-}
-
-// ── Live streams ─────────────────────────────────────────────────────
-export async function serializeLive(row) {
-  const [hostRow, community] = await Promise.all([
-    getUserById(row.host_id),
-    q.get('SELECT id, name, accent FROM communities WHERE id = ?', row.community_id),
-  ])
-  return {
-    id: row.id, title: row.title,
-    host: publicUser(hostRow) || { id: row.host_id, name: 'Unknown', color: '#888' },
-    community,
-    startedAt: row.started_at, viewerCount: row.viewer_count,
   }
 }
 

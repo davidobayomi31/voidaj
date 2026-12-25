@@ -171,6 +171,18 @@ test('a long name and city fit on Home, your profile and chats', async ({ page }
   }
 })
 
+// A title with one very long word ran into the price (voidaj.com, Dec 25).
+test('a long word in a job title stays clear of the price', async ({ page }) => {
+  await quickAccount(page)
+  const title = `Need a photographerandvideographerforwedding ${unique()}`
+  const made = await page.request.post('/api/jobs', { data: { title, category: 'plumbing', budget: '250,000', currency: 'NGN' } })
+  expect(made.ok(), await made.text()).toBeTruthy()
+  await page.goto('/jobs')
+  await expect(page.getByRole('link', { name: title }).first()).toBeVisible()
+  await settle(page)
+  expect(await layoutProblems(page)).toEqual([])
+})
+
 test('nothing in a sheet or form sticks out of it, signed in', async ({ page }) => {
   test.setTimeout(180_000)
   await quickAccount(page)
