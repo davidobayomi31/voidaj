@@ -37,7 +37,7 @@ import { showVerifiedTick, verifiedLabel, verifiedLongLabel } from '../verificat
 import { flagOf } from '../countries.js'
 import { findCity } from '../places.js'
 import { GENDER_OPTIONS, isGenderCode, genderLabel } from '../gender.js'
-import { NameBadges, BlueCheck, PlanBadge } from '../components/Badges.jsx'
+import { NameBadges, BlueCheck, PlanBadge, DecorBadge } from '../components/Badges.jsx'
 import { hasBlueCheck, BLUE_CHECK_NOTE } from '../verification.js'
 import { ForwardButton } from '../components/ForwardButton.jsx'
 import { Overlay } from '../components/Overlay.jsx'
@@ -214,8 +214,8 @@ function ShareMenuItem({ user }) {
 // in their colour.
 function Cover({ user }) {
   return (
-    <div className="pf2-cover" data-look={user.look} style={{ '--pf': user.color || '#3B82F6' }} aria-hidden="true">
-      {user.cover ? <img src={user.cover} alt="" /> : user.look ? null : (
+    <div className="pf2-cover" data-look={user.profileLook} style={{ '--pf': user.color || '#3B82F6' }} aria-hidden="true">
+      {user.cover ? <img src={user.cover} alt="" /> : user.profileLook ? null : (
         <svg viewBox="0 0 400 140" preserveAspectRatio="xMidYMax slice">
           <defs><linearGradient id="pfsky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#0B1F3B" /><stop offset="0.6" stopColor="var(--pf)" /><stop offset="1" stopColor="#7C3AED" /></linearGradient></defs>
           <rect width="400" height="140" fill="url(#pfsky)" />
@@ -636,7 +636,7 @@ export default function Profile() {
           {showVerifiedTick() && user.idVerified && <span className="pf-tick" title={verifiedLongLabel()}><Icon name="badge-check" size={18} /></span>}
         </div>
         <div className="pf2-id">
-          <h1>{user.name}{hasBlueCheck(user) && <BlueCheck size={22} />} <PlanBadge user={user} /> {isMe && <span className="you-badge">You</span>}</h1>
+          <h1>{user.name}{hasBlueCheck(user) && <BlueCheck size={22} />}<DecorBadge user={user} /> <PlanBadge user={user} /> {isMe && <span className="you-badge">You</span>}</h1>
           <div className="pf-handle">{picked ? `@${picked.handle}` : user.handle}</div>
           {user.customTitle && !picked && <span className="custom-title-chip" title="Custom title, a referral unlock"><Icon name="star" size={12} /> {user.customTitle}</span>}
           {(picked?.headline || user.title) && <p className="pf-headline">{picked ? picked.headline || user.title : user.title}</p>}

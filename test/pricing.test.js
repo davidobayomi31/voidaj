@@ -246,6 +246,56 @@ describe('promoted listings', () => {
   })
 })
 
+// Nuel, Dec 24, 8:24 PM: "Renew a job listing for 30 days… Bumping up".
+describe('bumping up a listing', () => {
+  const DAY = 86400000
+  const bump = (who, id) => who.agent.post(`/api/jobs/${id}/bump`)
+  const poster = async () => { const p = await signUp(); await q.run('UPDATE users SET email_confirmed_at = ? WHERE id = ?', Date.now(), p.user.id); return p }
+  const job = async (p, title) => (await p.agent.post('/api/jobs').send({ title, category: 'bump-test' })).body.job
+  const order = async () => (await request(app).get('/api/jobs?category=bump-test')).body.jobs.map((j) => j.title)
+  const until = async (id) => Math.round((Number((await q.get('SELECT bumped_until FROM jobs WHERE id = ?', id)).bumped_until) - Date.now()) / DAY)
+
+  it('goes above the others once paid, for 30 days, and only its owner can', async () => {
+    const [p, other] = [await poster(), await signUp()]
+    const first = await job(p, 'First'); await job(p, 'Second'); const third = await job(p, 'Third')
+    expect((await bump(p, first.id)).status).toBe(503) // no price yet
+    await setPrice('bump_job', 200)
+    expect((await bump(other, first.id)).status).toBe(404)
+    expect((await bump(p, first.id)).body.total).toBe(20000)
+    expect(last().callback_url).toContain(`/jobs?job=${first.id}&paystack=bump`)
+    expect(await order()).toEqual(['Third', 'Second', 'First']) // not until it's paid
+    await pay(p); await pay(p) // confirming twice adds the days once
+    expect(await order()).toEqual(['First', 'Third', 'Second'])
+    expect(await until(first.id)).toBe(30)
+    await bump(p, third.id); await pay(p)
+    expect((await order())[0]).toBe('Third')
+    await bump(p, first.id); await pay(p) // again: back to the top, 30 more days
+    expect((await order())[0]).toBe('First')
+    expect(await until(first.id)).toBe(60)
+    await q.run('UPDATE jobs SET bumped_until = 1 WHERE id IN (?, ?)', first.id, third.id)
+    expect(await order()).toEqual(['Third', 'Second', 'First'])
+    await q.run("UPDATE jobs SET status = 'completed' WHERE id = ?", first.id)
+    expect((await bump(p, first.id)).status).toBe(400)
+    const books = await q.all("SELECT category, amount FROM finance_entries WHERE kind = 'revenue' AND note LIKE 'Bumping up%'")
+    expect(books).toHaveLength(3)
+    expect(books[0].category).toBe('promotions')
+  })
+
+  it('works for services, at their own price', async () => {
+    const p = await poster()
+    const add = async (title) => (await p.agent.post('/api/services').send({ title, category: 'bump-svc', price: '5000' })).body.service
+    const one = await add('Braids'); await add('Nails')
+    await setPrice('bump_service', 250)
+    expect((await bump(p, one.id)).body.total).toBe(25000)
+    expect(last().callback_url).toContain(`/services?view=mine&s=${one.id}&paystack=bump`)
+    await pay(p)
+    const list = (await request(app).get('/api/services?category=bump-svc')).body.services
+    expect(list.map((s) => s.title)).toEqual(['Braids', 'Nails'])
+    expect(list[0].bumpedUntil).toBeGreaterThan(Date.now())
+    expect(list[1].bumpedUntil).toBe(null)
+  })
+})
+
 // Nuel's subscription arrangement, Dec 24 (server/plans.js).
 describe('subscriptions', () => {
   const DAY = 86400000
@@ -331,6 +381,22 @@ describe('subscriptions', () => {
     expect((await job('Six')).status).toBe(200)
   })
 
+  it('one more business page can be bought', async () => {
+    const [p, boss] = [await signUp(), await admin(true)]
+    expect((await boss.agent.get('/api/admin/prices')).body.items.find((i) => i.id === 'slot_businesses_month')).toMatchObject({ group: 'slots', suggest: '1,000' })
+    await setPrice('slot_businesses_month', 1000)
+    const biz = (name) => p.agent.post('/api/businesses').send({ name, category: 'other', categoryOther: 'Shop' })
+    await plans(boss, { limitsOn: true })
+    expect((await biz('One')).status).toBe(200)
+    expect((await biz('Two')).status).toBe(403)
+    expect((await request(app).get('/api/prices')).body.slots.find((s) => s.id === 'businesses')).toMatchObject({ month: 100000 })
+    expect((await p.agent.post('/api/slots/checkout').send({ entitlement: 'businesses', period: 'month', quantity: 1 })).body.total).toBe(100000)
+    await pay(p)
+    expect((await biz('Two')).status).toBe(200)
+    expect((await biz('Three')).status).toBe(403)
+    await plans(boss, { limitsOn: false })
+  })
+
   it('insights and business performance come with the plans that include them', async () => {
     const p = await signUp()
     expect((await p.agent.get('/api/me/insights')).status).toBe(403)
@@ -369,6 +435,66 @@ describe('subscriptions', () => {
     expect([mine.look, mine.plus, mine.planGives.photos]).toEqual([undefined, undefined, 5])
     await onPlan(p, 'business', 5)
     expect((await page()).look).toBe('gold')
+  })
+
+  it('sells each extra on its own for a month, and it stops when the month ends', async () => {
+    const p = await signUp()
+    const buy = (addon) => p.agent.post('/api/addons/checkout').send({ addon })
+    const pick = (body) => p.agent.put('/api/me/look').send(body)
+    const mine = async () => (await p.agent.get('/api/auth/me')).body.user
+    expect((await buy('decor')).status).toBe(503)
+    for (const [id, price] of [['cardStyles', 500], ['profileStyles', 500], ['decor', 300], ['eventInsights', 500]]) await setPrice(`addon_${id}_month`, price)
+    expect((await request(app).get('/api/prices')).body.addons.map((x) => [x.id, x.month])).toEqual([['cardStyles', 50000], ['profileStyles', 50000], ['decor', 30000], ['eventInsights', 50000]])
+    expect((await buy('insights')).status).toBe(400) // not sold on its own
+    expect((await pick({ decor: 'fire' })).status).toBe(403)
+    expect((await buy('decor')).body.total).toBe(30000)
+    expect((await pick({ decor: 'fire' })).status).toBe(403) // not until it's paid
+    await pay(p); await pay(p) // confirming twice adds one month
+    expect(Math.round(((await me(p)).addons.decor - Date.now()) / DAY)).toBe(30)
+    expect((await pick({ decor: 'tick' })).status).toBe(400)
+    expect((await pick({ decor: 'fire' })).body.user).toMatchObject({ decor: 'fire' })
+    expect((await pick({ look: 'ocean' })).status).toBe(403) // only the one they bought
+    await buy('decor'); await pay(p)
+    expect(Math.round(((await me(p)).addons.decor - Date.now()) / DAY)).toBe(60)
+    await buy('cardStyles'); await pay(p)
+    const both = (await pick({ look: 'ocean' })).body.user
+    expect([both.look, both.profileLook, both.decor]).toEqual(['ocean', undefined, 'fire'])
+    await q.run('UPDATE users SET addons = ? WHERE id = ?', JSON.stringify({ decor: 1, cardStyles: 1 }), p.user.id)
+    const after = await mine()
+    expect([after.look, after.decor, after.planGives.decor]).toEqual([undefined, undefined, false])
+    await onPlan(p, 'pro', 5)
+    expect((await buy('decor')).status).toBe(409) // Pro has it already
+    expect(await mine()).toMatchObject({ look: 'ocean', decor: 'fire' })
+    expect((await pick({ profileLook: 'rose' })).body.user).toMatchObject({ look: 'ocean', profileLook: 'rose' })
+  })
+
+  it('a card colour chosen before themes were separate still shows on the profile', async () => {
+    const p = await signUp()
+    await onPlan(p, 'pro', 5)
+    await q.run("UPDATE users SET card_style = 'gold', profile_style = NULL WHERE id = ?", p.user.id)
+    expect((await p.agent.get('/api/auth/me')).body.user).toMatchObject({ look: 'gold', profileLook: 'gold' })
+    expect((await p.agent.put('/api/me/look').send({ look: 'ocean' })).body.user).toMatchObject({ look: 'ocean', profileLook: 'gold' })
+  })
+
+  it('event analytics count sign-ups, places, returning guests and tickets, for hosts who have it', async () => {
+    const [host, a, b, c] = [await signUp(), await signUp(), await signUp(), await signUp()]
+    const event = async (id, days) => q.run("INSERT INTO events (id, community_id, creator_id, title, date, created_at) VALUES (?, '', ?, 'Party', ?, ?)", id, host.user.id, new Date(Date.now() + days * DAY).toISOString().slice(0, 10), Date.now())
+    const [old, ev] = [`ev-old-${host.user.id}`, `ev-new-${host.user.id}`]
+    await event(old, -9); await event(ev, 9)
+    const go = (e, who, status, ago) => q.run('INSERT INTO event_rsvps (event_id, user_id, status, created_at) VALUES (?, ?, ?, ?)', e, who.user.id, status, Date.now() - ago * DAY)
+    await go(old, a, 'going', 20)
+    await go(ev, a, 'going', 1); await go(ev, b, 'going', 9); await go(ev, c, 'interested', 1); await go(ev, host, 'going', 1)
+    await q.run("UPDATE users SET city = 'Lagos', privacy = 'city' WHERE id IN (?, ?)", a.user.id, b.user.id)
+    await q.run("INSERT INTO event_ticket_types (id, event_id, kind, name, price, quantity) VALUES (?, ?, 'regular', 'Regular', 100000, 10)", `tt-${ev}`, ev)
+    await q.run('INSERT INTO event_tickets (id, code, event_id, type_id, user_id, used_at) VALUES (?, ?, ?, ?, ?, 5), (?, ?, ?, ?, ?, NULL)', `t1-${ev}`, `A${ev}`, ev, `tt-${ev}`, a.user.id, `t2-${ev}`, `B${ev}`, ev, `tt-${ev}`, b.user.id)
+    const get = (who) => who.agent.get(`/api/events/${ev}/insights`)
+    expect((await get(host)).status).toBe(403)
+    await q.run('UPDATE users SET addons = ? WHERE id = ?', JSON.stringify({ eventInsights: Date.now() + DAY }), host.user.id)
+    expect((await get(a)).status).toBe(403) // guests never see it
+    const d = (await get(host)).body
+    expect(d).toMatchObject({ going: 2, interested: 1, thisWeek: 1, weekBefore: 1, returning: 1, firstTime: 1, cities: [{ name: 'Lagos', n: 2 }], other: 0,
+      tickets: { sold: 2, checkedIn: 1, turnout: 50, types: [{ name: 'Regular', sold: 2, of: 10, value: 200000 }] } })
+    expect(d.days).toHaveLength(14)
   })
 
   it('a business team can post listings but not delete the page, and only while the plan lasts', async () => {

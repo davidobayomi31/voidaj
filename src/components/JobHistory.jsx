@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom'
 import { showVerifiedTick } from '../verification.js'
 import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
+import { BumpedTag } from './BumpUp.jsx'
 import { withCurrency } from '../countries.js'
 import { JOB_CATEGORIES } from '../data/seed.js'
 
@@ -166,7 +167,7 @@ export function JobHistory({ profile }) {
               // The whole row opens the job (Nuel, Dec 5: "I tap but doesn't open").
               <Link key={j.id} to={`/jobs?job=${j.id}`} className="jh-row jh-row-link">
                 <div className="jh-main">
-                  <div className="jh-title"><strong>{j.title}</strong>{j.status !== 'open' && <span className="jh-flag">{STAGE[j.status] || 'Closed'}</span>}</div>
+                  <div className="jh-title"><strong>{j.title}</strong>{j.status !== 'open' && <span className="jh-flag">{STAGE[j.status] || 'Closed'}</span>}{j.status === 'open' && <BumpedTag on={j.bumpedUntil} />}</div>
                   <div className="meta-dim jh-meta">
                     <span>{catLabel(j.category)}</span>
                     <span>Posted {j.ago}</span>

@@ -14,7 +14,7 @@
 // isn't, and are served from /api/service-photos/:id either way.
 import { notBySample } from './samples.js'
 import crypto from 'crypto'
-import q, { publicUser, getUserById, timeAgo } from './db.js'
+import q, { bumpedFirst, bumpedUntil, publicUser, getUserById, timeAgo } from './db.js'
 import { requireAuth } from './auth.js'
 import { storeImage, readImage } from './storage.js'
 import { cleanCurrency, currencyOf, DEFAULT_COUNTRY } from './countries.js'
@@ -54,7 +54,7 @@ export async function serializeService(row, viewerId, { full = false } = {}) {
     photos: photos.map((p) => ({ id: p.id, url: photoUrl(p) })),
     provider: publicUser(provider) || { id: row.poster_id, name: 'Unknown' },
     record, isMine: !!viewerId && viewerId === row.poster_id,
-    createdAt: row.created_at, ago: timeAgo(row.created_at),
+    createdAt: row.created_at, ago: timeAgo(row.created_at), bumpedUntil: bumpedUntil(row),
   }
   if (full) {
     const reviews = await q.all(`SELECT r.*, j.title AS job_title FROM job_reviews r JOIN jobs j ON j.id = r.job_id
@@ -118,7 +118,7 @@ export function serviceRoutes(app) {
     if (req.query.category) { where.push('category = ?'); args.push(String(req.query.category).slice(0, 40)) }
     const term = String(req.query.q || '').trim().toLowerCase().slice(0, 60)
     if (term) { where.push('(LOWER(title) LIKE ? OR LOWER(description) LIKE ? OR LOWER(category) LIKE ?)'); args.push(`%${term}%`, `%${term}%`, `%${term}%`) }
-    const rows = await q.all(`SELECT * FROM jobs WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT 60`, ...args)
+    const rows = await q.all(`SELECT * FROM jobs WHERE ${where.join(' AND ')} ORDER BY ${bumpedFirst()} LIMIT 60`, ...args)
     res.json({ services: await Promise.all(rows.map((r) => serializeService(r, req.userId))) })
   })
 
