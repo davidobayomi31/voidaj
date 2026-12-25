@@ -1123,6 +1123,13 @@ CREATE TABLE IF NOT EXISTS payout_changes (
   created_at BIGINT
 );
 CREATE INDEX IF NOT EXISTS payout_changes_user ON payout_changes (user_id, created_at);
+-- The member's legal name, as it's written on their bank account (Nuel, Dec 24).
+-- Profiles use display names and nicknames, so the check that the bank
+-- account is theirs compares the bank's name with this one instead. Never
+-- shown on profiles: only the member sees it, in Settings → Payments, and the
+-- team sees it in a payment check's note.
+ALTER TABLE payout_accounts ADD COLUMN IF NOT EXISTS legal_name TEXT;
+ALTER TABLE payout_changes ADD COLUMN IF NOT EXISTS legal_name TEXT;
 -- Everything that happens on a job, with who did it and from where: the
 -- record the team uses for disputes and to answer a bank chargeback.
 CREATE TABLE IF NOT EXISTS job_events (
