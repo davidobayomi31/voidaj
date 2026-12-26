@@ -83,7 +83,10 @@ const whereLabel = (job) => {
 export const PAYMENT_NOTE = 'Payments are arranged directly between you. VOIDAJ doesn’t collect, hold, verify or guarantee payment. Never pay in advance to someone you haven’t met, and report anything suspicious.'
 // Once Paystack is switched on (server/payments.js), paid jobs in a currency
 // it takes are paid through VOIDAJ instead.
-export const PAYSTACK_NOTE = 'Paid through VOIDAJ with Paystack. The poster’s card is charged when the job is done, and the worker gets the full agreed price. VOIDAJ takes no cut and never holds the money.'
+export const PAYSTACK_NOTE = 'Paid through VOIDAJ with Paystack. The poster’s card is charged when the job is done, and the worker gets the full agreed price. VOIDAJ takes no cut and never holds the money. The worker needs a Nigerian bank account.'
+// Canadian and US dollars go through Stripe, and stay inside one country.
+const stripeNote = (where) => `Paid through VOIDAJ with Stripe. Both people need to use a bank in the same country: this job needs a ${where} card to pay and a ${where} bank account to be paid. The card is charged when the job is done, and the worker gets the full agreed price.`
+const STRIPE_NOTES = { CAD: stripeNote('Canadian'), USD: stripeNote('US') }
 let paymentsCfg = null
 function usePaymentsConfig() {
   const [cfg, setCfg] = useState(paymentsCfg)
@@ -93,7 +96,10 @@ function usePaymentsConfig() {
   }, [])
   return cfg
 }
-const payNote = (cfg, currency) => (cfg?.enabled && cfg.currencies.includes(String(currency || 'NGN').toUpperCase()) ? PAYSTACK_NOTE : PAYMENT_NOTE)
+const payNote = (cfg, currency) => {
+  const c = String(currency || 'NGN').toUpperCase()
+  return cfg?.enabled && cfg.currencies.includes(c) ? STRIPE_NOTES[c] || PAYSTACK_NOTE : PAYMENT_NOTE
+}
 
 export function JobPhoto({ category, size = 64 }) {
   const info = catInfo(category)

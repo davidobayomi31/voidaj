@@ -13,6 +13,7 @@ import * as guard from './guard.js'
 import { readImage } from './storage.js'
 import { noticeEmail } from './email-templates.js'
 import * as payments from './payments.js'
+import { bankLabel, countryFor, priceHint } from './pay-rules.js'
 import {
   hireCheck, raiseFlag, logEvent, recordFor, savePhotos, photosFor, revealed, reportBanUntil, cancelFeeFor, jobSafetyRoutes,
   CANCEL_GRACE_MS, REPORT_WINDOW_MS, RESPOND_MS, MAX_CHANGE_ROUNDS, MAX_PHOTOS,
@@ -53,7 +54,7 @@ async function cancelFeeNow(job, agreement) {
   if (!isPayable(job) || job.status !== 'in_progress' || !agreement?.amount || !agreement.accepted_at) return 0
   if (now() - Number(agreement.accepted_at) < CANCEL_GRACE_MS) return 0
   const upfront = (await extrasFor(job.id)).find((x) => x.kind === 'upfront' && x.status === 'paid')
-  return Math.max(0, cancelFeeFor(agreement.amount) - (upfront ? Number(upfront.amount) : 0))
+  return Math.max(0, cancelFeeFor(agreement.amount, job.currency) - (upfront ? Number(upfront.amount) : 0))
 }
 
 // Everything one job's page needs, from where the viewer stands.
@@ -156,17 +157,22 @@ export function jobFlowRoutes(app) {
     let upfront = null
     let flags = []
     if (isPayable(job)) {
-      amount = parseAmount(price)
-      if (amount == null) return err(res, 400, 'Enter the agreed price as a number, like 15,000.')
-      if (!(await cardOf(req.userId))) return err(res, 400, 'Add a card before you hire. It’s only charged when the job is done.', { code: 'card_required' })
-      if (req.body?.upfront) {
-        upfront = parseAmount(req.body.upfront)
-        if (upfront == null) return err(res, 400, 'Enter the up-front part as a number, like 5,000.')
+      amount = parseAmount(price, job.currency)
+      if (amount == null) return err(res, 400, priceHint('the agreed price', job.currency))
+      const card = await cardOf(req.userId, job.currency)
+      // Both sides of a dollar job stay in one country (David, Dec 24).
+      if (card?.country && card.country !== countryFor(job.currency)) {
+        return err(res, 400, `This job is paid in ${job.currency}, so it needs a ${bankLabel(job.currency)} card. Add one before you hire.`, { code: 'card_required' })
       }
-      const check = await hireCheck({ job, poster: req.userRow, workerId: app_.user_id, amount, upfront, confirmLarge: !!req.body?.confirmLarge, cardOf, payoutOf })
+      if (!card) return err(res, 400, 'Add a card before you hire. It’s only charged when the job is done.', { code: 'card_required' })
+      if (req.body?.upfront) {
+        upfront = parseAmount(req.body.upfront, job.currency)
+        if (upfront == null) return err(res, 400, priceHint('the up-front part', job.currency, '5,000'))
+      }
+      const check = await hireCheck({ job, poster: req.userRow, workerId: app_.user_id, amount, upfront, confirmLarge: !!req.body?.confirmLarge, cardOf, payoutOf, money })
       if (check.error) return err(res, check.status, check.error, check.code ? { code: check.code } : {})
       flags = check.flags
-      fee = feeFor(amount)
+      fee = feeFor(amount, job.currency)
     }
     await q.run('UPDATE jobs SET worker_id = ?, status = ?, status_at = ? WHERE id = ?', app_.user_id, 'selected', now(), job.id)
     await q.run(`INSERT INTO job_agreements (job_id, poster_id, worker_id, price, terms, created_at, amount, fee, currency, upfront, change_rounds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
@@ -204,8 +210,8 @@ export function jobFlowRoutes(app) {
     if (job.status !== 'selected') return err(res, 400, 'This agreement has already been answered.')
     if (req.body?.accept) {
       const agreement = await q.get('SELECT amount, upfront FROM job_agreements WHERE job_id = ?', job.id)
-      if (agreement?.amount && !(await payoutOf(req.userId))) {
-        return err(res, 400, 'Add the bank account you want paying into before you accept. You get the full agreed price.', { code: 'payout_required' })
+      if (agreement?.amount && !(await payoutOf(req.userId, job.currency))) {
+        return err(res, 400, `This job is paid in ${job.currency || 'NGN'}, so you need a ${bankLabel(job.currency)} bank account. Add it before you accept. You get the full agreed price.`, { code: 'payout_required' })
       }
       await q.run('UPDATE job_agreements SET accepted_at = ? WHERE job_id = ?', now(), job.id)
       await setStage(job.id, 'in_progress')
@@ -367,17 +373,18 @@ export function jobFlowRoutes(app) {
     const agreement = await q.get('SELECT * FROM job_agreements WHERE job_id = ?', d.job_id)
     let part = null
     if (outcome === 'pay_part') {
-      part = parseAmount(req.body?.amount)
+      part = parseAmount(req.body?.amount, agreement?.currency)
       if (part == null || !agreement?.amount || part >= Number(agreement.amount)) return err(res, 400, 'Enter the part to pay as a number, less than the agreed price.')
     }
     const note = String(req.body?.note || '').trim().slice(0, 600)
     await q.run("UPDATE job_disputes SET status = 'resolved', outcome = ?, paid_amount = ?, unfounded = ?, note = ?, resolved_at = ?, resolver_id = ? WHERE id = ?",
       outcome, part, req.body?.unfounded ? 1 : 0, note, now(), req.userId, d.id)
     let warning = ''
+    const dashboard = payments.providerOf(agreement?.currency) === 'stripe' ? 'Stripe' : 'Paystack'
     if (outcome === 'cancel') {
       await setStage(d.job_id, 'cancelled')
       await cancelJobPayment(d.job_id)
-      if ((await paymentFor(d.job_id))?.status === 'paid') warning = 'This job was already paid. A refund has to be made in the Paystack dashboard; it comes out of VOIDAJ’s balance.'
+      if ((await paymentFor(d.job_id))?.status === 'paid') warning = `This job was already paid. A refund has to be made in the ${dashboard} dashboard; it comes out of VOIDAJ’s balance.`
     } else {
       await setStage(d.job_id, 'completed')
       await q.run('UPDATE job_no_shows SET overturned = 1 WHERE job_id = ?', d.job_id)
@@ -387,10 +394,10 @@ export function jobFlowRoutes(app) {
         const p = await paymentFor(d.job_id)
         if (owed <= 0) await cancelJobPayment(d.job_id)
         else if (p && ['awaiting', 'due'].includes(p.status)) {
-          if (part != null) await q.run('UPDATE job_payments SET amount = ?, fee = ? WHERE id = ?', owed, feeFor(owed), p.id)
+          if (part != null) await q.run('UPDATE job_payments SET amount = ?, fee = ? WHERE id = ?', owed, feeFor(owed, p.currency), p.id)
           await chargeSavedCard(p.id, 'team')
         } else if (!p) await startJobPayment(job, agreement, 'team', { amount: owed })
-        else if (p.status === 'paid' && part != null) warning = 'This job was already paid in full. A partial refund has to be made in the Paystack dashboard; it comes out of VOIDAJ’s balance.'
+        else if (p.status === 'paid' && part != null) warning = `This job was already paid in full. A partial refund has to be made in the ${dashboard} dashboard; it comes out of VOIDAJ’s balance.`
       }
     }
     if (req.body?.noShow && job.worker_id) {

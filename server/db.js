@@ -1123,6 +1123,33 @@ CREATE TABLE IF NOT EXISTS payout_changes (
   created_at BIGINT
 );
 CREATE INDEX IF NOT EXISTS payout_changes_user ON payout_changes (user_id, created_at);
+-- Stripe, for paid jobs in Canadian and US dollars (server/stripe.js). Only
+-- Stripe's own ids and what's safe to show (brand, last four digits).
+CREATE TABLE IF NOT EXISTS stripe_cards (
+  user_id TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL,
+  payment_method TEXT,
+  brand TEXT,
+  last4 TEXT,
+  exp TEXT,
+  country TEXT,
+  signature TEXT,
+  created_at BIGINT
+);
+CREATE TABLE IF NOT EXISTS stripe_accounts (
+  user_id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL UNIQUE,
+  country TEXT NOT NULL,
+  ready INTEGER DEFAULT 0,
+  submitted INTEGER DEFAULT 0,
+  bank_name TEXT,
+  last4 TEXT,
+  created_at BIGINT
+);
+ALTER TABLE payment_setups ADD COLUMN IF NOT EXISTS session_id TEXT;
+ALTER TABLE job_payments ADD COLUMN IF NOT EXISTS session_id TEXT;
+ALTER TABLE job_payments ADD COLUMN IF NOT EXISTS intent_id TEXT;
+ALTER TABLE job_payments ADD COLUMN IF NOT EXISTS charging_at BIGINT;
 -- Everything that happens on a job, with who did it and from where: the
 -- record the team uses for disputes and to answer a bank chargeback.
 CREATE TABLE IF NOT EXISTS job_events (
@@ -1431,6 +1458,17 @@ ALTER TABLE jobs ADD COLUMN IF NOT EXISTS bumped_until BIGINT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS addons TEXT DEFAULT '{}';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_style TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS decor TEXT DEFAULT '';
+-- Live rooms (server/live.js): what kind, when the host's page last checked
+-- in, and who has asked to speak, may speak, or was taken out.
+ALTER TABLE live_streams ADD COLUMN IF NOT EXISTS kind TEXT DEFAULT 'video';
+ALTER TABLE live_streams ADD COLUMN IF NOT EXISTS host_seen_at BIGINT;
+CREATE TABLE IF NOT EXISTS live_people (
+  stream_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  state TEXT NOT NULL,
+  at BIGINT,
+  PRIMARY KEY (stream_id, user_id)
+);
 `
 
 // ── Roles ────────────────────────────────────────────────────────────
@@ -1914,7 +1952,7 @@ export async function serializeCommunity(row, viewerId) {
       ? q.get('SELECT role FROM memberships WHERE user_id = ? AND community_id = ?', viewerId, row.id)
       : Promise.resolve(null),
     q.get('SELECT COUNT(*) AS n, COALESCE(AVG(stars),0) AS avg FROM ratings WHERE community_id = ?', row.id),
-    q.get('SELECT COUNT(*) AS n FROM live_streams WHERE community_id = ? AND ended_at IS NULL', row.id),
+    q.get('SELECT COUNT(*) AS n FROM live_streams WHERE community_id = ? AND ended_at IS NULL AND host_seen_at > ?', row.id, Date.now() - 180000),
     // With sample content hidden, the member count is real members only:
     // the stored count includes the sample accounts and made-up numbers.
     samplesShown() ? Promise.resolve(null)
@@ -2046,20 +2084,6 @@ export function serializeAd(row) {
     city: row.city || 'Lagos', reach: row.reach || 'local', country: row.country || '', region: row.region || '', days: row.days || null,
     logo: row.logo || '', cover: row.cover || '', video: row.video || '', link: row.link || '', status: row.status || 'live',
     active: !!row.active, ownerId: row.owner_id, createdAt: row.created_at, endsAt: row.ends_at ? Number(row.ends_at) : null,
-  }
-}
-
-// ── Live streams ─────────────────────────────────────────────────────
-export async function serializeLive(row) {
-  const [hostRow, community] = await Promise.all([
-    getUserById(row.host_id),
-    q.get('SELECT id, name, accent FROM communities WHERE id = ?', row.community_id),
-  ])
-  return {
-    id: row.id, title: row.title,
-    host: publicUser(hostRow) || { id: row.host_id, name: 'Unknown', color: '#888' },
-    community,
-    startedAt: row.started_at, viewerCount: row.viewer_count,
   }
 }
 

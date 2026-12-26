@@ -250,9 +250,14 @@ export const deleteAd = (id) => req(`/admin/ads/${id}`, { method: 'DELETE' })
 
 // Live streaming
 export const listLive = () => req('/live').then((d) => d.streams)
-export const getCommunityLive = (id) => req(`/communities/${id}/live`).then((d) => d.stream)
-export const startLive = (communityId, title) => req(`/communities/${communityId}/live/start`, { method: 'POST', body: { title } }).then((d) => d.stream)
+export const getCommunityLive = (id) => req(`/communities/${id}/live`) // { stream, ready }
+export const startLive = (communityId, body) => req(`/communities/${communityId}/live/start`, { method: 'POST', body }).then((d) => d.stream)
 export const stopLive = (id) => req(`/live/${id}/stop`, { method: 'POST' })
+export const joinLive = (id) => req(`/live/${id}/join`, { method: 'POST' })
+export const liveRoom = (id) => req(`/live/${id}`)
+export const liveBeat = (id) => req(`/live/${id}/beat`, { method: 'POST' })
+export const liveHand = (id, up) => req(`/live/${id}/hand`, { method: 'POST', body: { up } })
+export const livePerson = (id, userId, action) => req(`/live/${id}/people/${userId}`, { method: 'POST', body: { action } })
 
 // Companion
 export const companion = (message) => req('/companion', { method: 'POST', body: { message } })
@@ -333,8 +338,11 @@ export const payoutBanks = () => req('/payments/banks').then((d) => d.banks)
 export const savePayout = (bankCode, accountNumber) => req('/payments/payout', { method: 'POST', body: { bankCode, accountNumber } })
 export const confirmPayout = (code) => req('/payments/payout/confirm', { method: 'POST', body: { code } })
 export const cancelPayout = () => req('/payments/payout/cancel', { method: 'POST' })
-export const startCardSetup = (jobId) => req('/payments/card', { method: 'POST', body: { jobId } }).then((d) => d.url)
-export const removeCard = () => req('/payments/card', { method: 'DELETE' })
+export const startCardSetup = (jobId, country) => req('/payments/card', { method: 'POST', body: { jobId, country } }).then((d) => d.url)
+export const removeCard = (provider) => req(`/payments/card${provider ? `?provider=${provider}` : ''}`, { method: 'DELETE' })
+// Canadian and US bank accounts are added on Stripe's own page.
+export const startStripeAccount = (country) => req('/payments/stripe/account', { method: 'POST', body: { country } }).then((d) => d.url)
+export const syncStripeAccount = () => req('/payments/stripe/sync', { method: 'POST' })
 export const eventFunds = (id) => req(`/events/${encodeURIComponent(id)}/funds`)
 export const setEventFunds = (id, body) => req(`/events/${encodeURIComponent(id)}/funds`, { method: 'PUT', body })
 export const eventFundCheckout = (id, amount) => req(`/events/${encodeURIComponent(id)}/funds/checkout`, { method: 'POST', body: { amount } })

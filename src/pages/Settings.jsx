@@ -152,7 +152,7 @@ function PayoutCode({ pending, onSaved }) {
   )
 }
 
-function PayoutForm({ current, pending, onSaved }) {
+function PayoutForm({ current, pending, onSaved, others }) {
   const [banks, setBanks] = useState(null)
   const [bankCode, setBankCode] = useState('')
   const [account, setAccount] = useState('')
@@ -191,7 +191,7 @@ function PayoutForm({ current, pending, onSaved }) {
   }
   return (
     <form className="settings-form" onSubmit={submit}>
-      <BankPicker banks={banks} value={bankCode} onChange={setBankCode} />
+      <BankPicker banks={banks} value={bankCode} onChange={setBankCode} others={others} />
       {banksError && <p className="auth-error" role="alert">{banksError}</p>}
       <Field label="Account number" hint={current ? 'We check the name on the account with your bank and email you a code. The change takes effect 24 hours later.' : '10 digits. We check the name on the account with your bank and email you a code.'}>
         <input value={account} onChange={(e) => setAccount(e.target.value.replace(/\D/g, '').slice(0, 10))} inputMode="numeric" placeholder="0123456789" required />
@@ -205,18 +205,62 @@ function PayoutForm({ current, pending, onSaved }) {
   )
 }
 
+const PAY_COUNTRIES = { NG: ['Nigeria', 'Nigerian'], CA: ['Canada', 'Canadian'], US: ['United States', 'US'] }
+
+// A Canadian or US bank account, added on Stripe's own page.
+function StripePayout({ payout, country }) {
+  const go = useSaver()
+  const open = () => go.run(async () => { window.location.href = await api.startStripeAccount(country) }, 'Opening Stripe…')
+  const where = PAY_COUNTRIES[country][1]
+  if (payout && payout.country !== country && payout.submitted) {
+    return <p className="meta-dim">Your bank account is in {PAY_COUNTRIES[payout.country]?.[0] || 'another country'}, so you can’t be paid for {where} jobs. Contact us if you’ve moved.</p>
+  }
+  const mine = payout?.country === country ? payout : null
+  if (mine?.ready) {
+    return (
+      <div className="settings-pay-saved">
+        <Icon name="check" size={16} />
+        <span><b>{mine.bankName || 'Your bank account is ready'}</b><em>{mine.last4 ? `••••${mine.last4} · ` : ''}Paid by Stripe</em></span>
+        <a className="btn ghost small" href="https://connect.stripe.com/express_login" target="_blank" rel="noreferrer">Change on Stripe</a>
+      </div>
+    )
+  }
+  return (
+    <>
+      <p className="meta-dim">
+        {mine?.submitted ? 'Stripe is checking your details. If it needs anything else, you’ll see it on their page.'
+          : mine ? 'You haven’t finished adding your bank account yet.'
+            : `You’ll add your ${where} bank account on Stripe’s own page. Stripe also asks for ID details, to check it’s you. VOIDAJ never sees them.`}
+      </p>
+      <div className="settings-actions">
+        <button className="btn primary small" disabled={go.busy} onClick={open}>{mine ? 'Continue on Stripe' : 'Add your bank account'}</button>
+        {go.note}
+      </div>
+    </>
+  )
+}
+
 function Payments() {
+  const { user } = useApp()
   const [me, setMe] = useState(null)
   const [params, setParams] = useSearchParams()
+  const [picked, setPicked] = useState(params.get('country'))
   const [note, setNote] = useState(null)
   const card = useSaver()
   useEffect(() => { api.myPayments().then(setMe).catch(() => setMe({ enabled: false })) }, [])
-  // Back from Paystack after saving a card.
+  // Back from Stripe after adding a bank account.
+  const fromStripe = params.get('stripe')
+  useEffect(() => {
+    if (!fromStripe) return
+    api.syncStripeAccount().then(setMe).catch((e) => setNote({ ok: false, text: e.message }))
+      .finally(() => setParams((p) => { p.delete('stripe'); return p }, { replace: true }))
+  }, [fromStripe]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Back from Paystack or Stripe after saving a card.
   const reference = params.get('reference') || params.get('trxref')
   useEffect(() => {
     if (params.get('paystack') !== 'card' || !reference) return
     api.verifyPayment(reference)
-      .then((r) => { setMe(r); setNote(r.ok ? { ok: true, text: 'Card saved. The ₦50 check is being returned to your card; your bank may take a few days to show it.' } : { ok: false, text: 'That card couldn’t be saved. Try another card.' }) })
+      .then((r) => { setMe(r); setNote(r.ok ? { ok: true, text: r.provider === 'stripe' ? 'Card saved. Nothing was charged.' : 'Card saved. The ₦50 check is being returned to your card; your bank may take a few days to show it.' } : { ok: false, text: 'That card couldn’t be saved. Try another card.' }) })
       .catch((e) => setNote({ ok: false, text: e.message }))
       .finally(() => setParams((p) => { p.delete('paystack'); p.delete('reference'); p.delete('trxref'); return p }, { replace: true }))
   }, [reference]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -233,29 +277,43 @@ function Payments() {
       </>
     )
   }
-  const addCard = () => card.run(async () => { window.location.href = await api.startCardSetup() }, 'Opening Paystack…')
+  const countries = [...(me.paystack === false ? [] : ['NG']), ...(me.stripe?.countries || [])]
+  const country = [picked, me.stripe?.payout?.country, user?.country].find((c) => countries.includes(c)) || countries[0]
+  const stripe = country !== 'NG'
+  const saved = stripe ? me.stripe.card : me.card
+  const where = PAY_COUNTRIES[country][1]
+  const addCard = () => card.run(async () => { window.location.href = await api.startCardSetup(undefined, stripe ? country : undefined) }, stripe ? 'Opening Stripe…' : 'Opening Paystack…')
   return (
     <>
+      {countries.length > 1 && (
+        <Block title="Your bank’s country" sub="Paid jobs stay inside one country. The card that pays and the bank account that’s paid both have to be from the country the job is priced in.">
+          <div className="pay-countries" role="group" aria-label="Your bank’s country">
+            {countries.map((c) => <button key={c} type="button" className={`btn small ${c === country ? 'primary' : 'ghost'}`} aria-pressed={c === country} onClick={() => { setPicked(c); setNote(null) }}>{PAY_COUNTRIES[c][0]}</button>)}
+          </div>
+        </Block>
+      )}
       <Block title="Get paid for jobs" sub="When you do a paid Quick Job, the full agreed price goes straight to this account. VOIDAJ takes no cut and never holds the money.">
-        <PayoutForm current={me.payout} pending={me.pendingPayout} onSaved={setMe} />
+        {stripe ? <StripePayout key={country} payout={me.stripe.payout} country={country} />
+          : <PayoutForm current={me.payout} pending={me.pendingPayout} onSaved={setMe} others={countries.length > 1} />}
       </Block>
 
-      <Block title="Card for hiring" sub="Saved securely by Paystack. It’s only charged when a job you hired for is done: the agreed price plus the card processing fee. It can’t be removed while a job you hired for is still going, but you can replace it.">
-        {me.card ? (
+      <Block title="Card for hiring" sub={`Saved securely by ${stripe ? 'Stripe' : 'Paystack'}. It’s only charged when a job you hired for is done: the agreed price plus the card processing fee. It can’t be removed while a job you hired for is still going, but you can replace it.`}>
+        {saved ? (
           <div className="settings-pay-saved">
             <Icon name="wallet" size={16} />
-            <span><b>{me.card.brand} ••••{me.card.last4}</b><em>{[me.card.bank, me.card.exp && `expires ${me.card.exp}`].filter(Boolean).join(' · ')}</em></span>
+            <span><b>{saved.brand} ••••{saved.last4}</b><em>{[saved.bank, saved.exp && `expires ${saved.exp}`].filter(Boolean).join(' · ')}</em></span>
             <button className="btn ghost small" disabled={card.busy} onClick={addCard}>Replace</button>
-            <button className="btn ghost small" disabled={card.busy} onClick={() => card.run(async () => setMe(await api.removeCard()), 'Card removed')}>Remove</button>
+            <button className="btn ghost small" disabled={card.busy} onClick={() => card.run(async () => setMe(await api.removeCard(stripe ? 'stripe' : undefined)), 'Card removed')}>Remove</button>
           </div>
         ) : (
           <div className="settings-actions">
             <button className="btn primary small" disabled={card.busy} onClick={addCard}>
               <Icon name="plus" size={14} /> Add a card
             </button>
-            <span className="meta-dim">We check it with a ₦50 charge that’s returned to you. Your bank may take a few days to show it.</span>
+            <span className="meta-dim">{stripe ? `Use a ${where} card. Nothing is charged to save it.` : 'We check it with a ₦50 charge that’s returned to you. Your bank may take a few days to show it.'}</span>
           </div>
         )}
+        {stripe && saved?.country && saved.country !== country && <p className="meta-dim">This isn’t a {where} card, so it can’t pay for {where} jobs. Replace it with one that is.</p>}
         {card.note}
         {note && <span className={`settings-note ${note.ok ? 'ok' : 'bad'}`} role="status">{note.ok && <Icon name="check" size={13} />} {note.text}</span>}
       </Block>

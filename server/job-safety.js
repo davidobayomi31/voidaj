@@ -11,6 +11,7 @@
 //   - Price changes both sides agree to, a "please fix this" step before a
 //     dispute (as on Upwork and Fiverr), no-shows, and cancellation fees.
 // The numbers are in one place below so they can be tuned.
+import { priceHint, rulesFor, up } from './pay-rules.js'
 import crypto from 'crypto'
 import q, { publicUser, getUserById } from './db.js'
 import { requireAuth } from './auth.js'
@@ -30,14 +31,15 @@ const DAY = 24 * 60 * 60 * 1000
 export const TRUSTED_AFTER = 3
 // While either side is new (and they aren't both ID verified), one job can
 // be at most ₦50,000 and a poster can hire for at most ₦150,000 a week.
-export const newJobCap = () => num('PAY_NEW_JOB_CAP', 5_000_000)
-export const newWeekCap = () => num('PAY_NEW_WEEK_CAP', 15_000_000)
-// A price this big (₦100,000) has to be confirmed a second time.
-export const LARGE_AMOUNT = 10_000_000
+// A price of ₦100,000 or more has to be confirmed a second time. The dollar
+// versions of all of these are in server/pay-rules.js.
 // Cancelling more than an hour after the worker accepted costs 10% of the
 // price (at least ₦500, at most ₦10,000), paid to the worker.
 export const CANCEL_GRACE_MS = 60 * 60 * 1000
-export const cancelFeeFor = (amount) => Math.min(Number(amount) || 0, Math.max(50_000, Math.min(Math.round(Number(amount) * 0.1), 1_000_000)))
+export const cancelFeeFor = (amount, currency) => {
+  const { cancelMin, cancelMax } = rulesFor(currency)
+  return Math.min(Number(amount) || 0, Math.max(cancelMin, Math.min(Math.round(Number(amount) * 0.1), cancelMax)))
+}
 // Reviews stay hidden until both sides have left one, or a week has passed.
 export const REVEAL_MS = 7 * DAY
 // A paid job can be reported up to a week after it's completed.
@@ -118,10 +120,12 @@ export async function recordFor(userId) {
 // ── Before a paid hire ───────────────────────────────────────────────
 // Returns { status, error, code } to refuse the hire, or { flags } to note
 // for the team while letting it go ahead.
-export async function hireCheck({ job, poster, workerId, amount, upfront, confirmLarge, cardOf, payoutOf }) {
+export async function hireCheck({ job, poster, workerId, amount, upfront, confirmLarge, cardOf, payoutOf, money }) {
+  const cur = up(job.currency)
+  const rules = rulesFor(cur)
   if (await owing(poster.id)) return { status: 400, code: 'payment_owed', error: 'You have a job payment that hasn’t gone through. Pay it first, then you can hire again.' }
   const [worker, posterCard, workerCard, workerPayout, posterPayout] = await Promise.all([
-    getUserById(workerId), cardOf(poster.id), cardOf(workerId), payoutOf(workerId), payoutOf(poster.id),
+    getUserById(workerId), cardOf(poster.id, cur), cardOf(workerId, cur), payoutOf(workerId, cur), payoutOf(poster.id, cur),
   ])
   // One person on both sides: the worker's bank account is in the poster's
   // name, it's the poster's own bank account, or it's the same card.
@@ -133,24 +137,24 @@ export async function hireCheck({ job, poster, workerId, amount, upfront, confir
     return { status: 400, code: 'same_person', error: 'This hire can’t go through: the worker’s payment details match yours. If that’s a mistake, contact us.' }
   }
   if (upfront != null) {
-    if (upfront < 10000) return { status: 400, error: 'The up-front part has to be at least ₦100.' }
+    if (upfront < rules.min) return { status: 400, error: `The up-front part has to be at least ${money(rules.min, cur)}.` }
     if (upfront > Math.floor(amount * MAX_UPFRONT_SHARE)) return { status: 400, error: 'The up-front part can be at most half the price.' }
-    if (amount - upfront < 10000) return { status: 400, error: 'Leave at least ₦100 to pay when the job is done.' }
+    if (amount - upfront < rules.min) return { status: 400, error: `Leave at least ${money(rules.min, cur)} to pay when the job is done.` }
   }
   // Limits while either side is new to paid jobs.
   const bothVerified = !!(poster.id_verified && worker?.id_verified)
   const isNew = (await paidAs(poster.id, 'payer_id')) < TRUSTED_AFTER || (await paidAs(workerId, 'payee_id')) < TRUSTED_AFTER
   if (isNew && !bothVerified) {
-    if (amount > newJobCap()) {
-      return { status: 400, code: 'new_account_limit', error: `While you’re both new to paid jobs on VOIDAJ, one job can be at most ₦${(newJobCap() / 100).toLocaleString('en-NG')}. The limit lifts after ${TRUSTED_AFTER} paid jobs, or if you’re both ID verified.` }
+    if (amount > rules.jobCap) {
+      return { status: 400, code: 'new_account_limit', error: `While you’re both new to paid jobs on VOIDAJ, one job can be at most ${money(rules.jobCap, cur)}. The limit lifts after ${TRUSTED_AFTER} paid jobs, or if you’re both ID verified.` }
     }
     const week = await q.get(`SELECT COALESCE(SUM(a.amount), 0)::bigint AS total FROM job_agreements a JOIN jobs j ON j.id = a.job_id
-      WHERE a.poster_id = ? AND a.amount IS NOT NULL AND a.created_at > ? AND j.status <> 'cancelled' AND j.id <> ?`, poster.id, now() - 7 * DAY, job.id)
-    if (Number(week.total) + amount > newWeekCap()) {
-      return { status: 400, code: 'new_account_limit', error: `New accounts can hire for up to ₦${(newWeekCap() / 100).toLocaleString('en-NG')} a week. The limit lifts after ${TRUSTED_AFTER} paid jobs, or if you’re both ID verified.` }
+      WHERE a.poster_id = ? AND a.amount IS NOT NULL AND COALESCE(a.currency, 'NGN') = ? AND a.created_at > ? AND j.status <> 'cancelled' AND j.id <> ?`, poster.id, cur, now() - 7 * DAY, job.id)
+    if (Number(week.total) + amount > rules.weekCap) {
+      return { status: 400, code: 'new_account_limit', error: `New accounts can hire for up to ${money(rules.weekCap, cur)} a week. The limit lifts after ${TRUSTED_AFTER} paid jobs, or if you’re both ID verified.` }
     }
   }
-  if (amount >= LARGE_AMOUNT && !confirmLarge) return { status: 400, code: 'confirm_amount', error: 'That’s a large amount. Check it and confirm.' }
+  if (amount >= rules.large && !confirmLarge) return { status: 400, code: 'confirm_amount', error: 'That’s a large amount. Check it and confirm.' }
   // Worth a look, but not a reason to stop: the two have signed in from the
   // same connection lately (common for family or a shared office), or the
   // worker's bank account is also on another account.
@@ -227,12 +231,12 @@ export function jobSafetyRoutes(app, { loadJob, roleIn, flowFor, payments }) {
     const agreement = await q.get('SELECT * FROM job_agreements WHERE job_id = ?', job.id)
     if (!agreement) return err(res, 400, 'There’s no agreement yet.')
     const price = String(req.body?.price || '').trim().slice(0, 60)
-    const amount = parseAmount(price)
-    if (isPayable(job) && amount == null) return err(res, 400, 'Enter the new price as a number, like 15,000.')
-    if (isPayable(job) && agreement.upfront && amount - Number(agreement.upfront) < 10000) return err(res, 400, 'The new price has to be more than the part already paid up front.')
-    if (isPayable(job) && amount > newJobCap()) {
+    const amount = parseAmount(price, job.currency)
+    if (isPayable(job) && amount == null) return err(res, 400, priceHint('the new price', job.currency))
+    if (isPayable(job) && agreement.upfront && amount - Number(agreement.upfront) < rulesFor(job.currency).min) return err(res, 400, 'The new price has to be more than the part already paid up front.')
+    if (isPayable(job) && amount > rulesFor(job.currency).jobCap) {
       const poster = await getUserById(job.poster_id)
-      const check = await hireCheck({ job, poster, workerId: job.worker_id, amount, confirmLarge: true, cardOf: payments.cardOf, payoutOf: payments.payoutOf })
+      const check = await hireCheck({ job, poster, workerId: job.worker_id, amount, confirmLarge: true, cardOf: payments.cardOf, payoutOf: payments.payoutOf, money })
       if (check.error) return err(res, check.status, check.error, { code: check.code })
     }
     await q.run("UPDATE job_price_changes SET status = 'replaced', answered_at = ? WHERE job_id = ? AND status = 'pending'", now(), job.id)
@@ -257,7 +261,7 @@ export function jobSafetyRoutes(app, { loadJob, roleIn, flowFor, payments }) {
     if (!['selected', 'in_progress'].includes(job.status)) return err(res, 400, 'The price can only change before the job is done.')
     await q.run("UPDATE job_price_changes SET status = 'accepted', answered_at = ? WHERE id = ?", now(), pc.id)
     const amount = Number(pc.amount) || null
-    await q.run('UPDATE job_agreements SET price = ?, amount = ?, fee = ? WHERE job_id = ?', pc.price, amount, amount ? feeFor(amount) : null, job.id)
+    await q.run('UPDATE job_agreements SET price = ?, amount = ?, fee = ? WHERE job_id = ?', pc.price, amount, amount ? feeFor(amount, job.currency) : null, job.id)
     await logEvent(req, job.id, 'price_accepted', pc.price)
     respond(req, res, job.id)
   })

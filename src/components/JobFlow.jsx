@@ -15,7 +15,7 @@ import { Avatar } from './bits.jsx'
 import { Stars, StarPicker, RecordLine } from './Trust.jsx'
 import { compressPhoto } from './Media.jsx'
 import { withCurrency } from '../countries.js'
-import { nairaInWords } from '../money-words.js'
+import { amountInWords } from '../money-words.js'
 
 const STEPS = [
   { id: 'open', label: 'Open' },
@@ -49,7 +49,7 @@ export function StageBar({ status }) {
 }
 
 // What the poster will be charged for a price: the price itself (all of it
-// goes to the worker) plus Paystack's processing fee.
+// goes to the worker) plus the card processing fee.
 function useQuote(price, currency, on) {
   const [quote, setQuote] = useState(null)
   useEffect(() => {
@@ -61,7 +61,7 @@ function useQuote(price, currency, on) {
   return on ? quote : null
 }
 
-// Sends the poster to Paystack to save a card (a ₦50 check, returned),
+// Sends the poster to Paystack or Stripe to save a card,
 // then back to this job.
 async function goSaveCard(jobId, setError) {
   try { window.location.href = await api.startCardSetup(jobId) } catch (e) { setError(e.message) }
@@ -122,7 +122,7 @@ function HireForm({ job, applicant, payable, onHire, onCancel }) {
     try { await onHire({ price, terms, ...(upfront.trim() ? { upfront } : {}), confirmLarge }) } catch (err) { setError(err.message); setCode(err.code || '') }
     setBusy(false)
   }
-  const large = quote && quote.amount >= 10_000_000
+  const large = quote && quote.large
   return (
     <form className="job-hire-form" onSubmit={submit}>
       <b>Hire {applicant.user.name}</b>
@@ -132,7 +132,7 @@ function HireForm({ job, applicant, payable, onHire, onCancel }) {
         <>
           <p className="job-pay-quote">
             {quote
-              ? <><span>{applicant.user.name.split(' ')[0]} gets <b>{quote.label.amount}</b></span><span>Card fee <b>{quote.label.fee}</b></span><span>You pay <b>{quote.label.total}</b>, when the job is done</span><span className="job-pay-words">That’s {nairaInWords(quote.amount)}.</span></>
+              ? <><span>{applicant.user.name.split(' ')[0]} gets <b>{quote.label.amount}</b></span><span>Card fee <b>{quote.label.fee}</b></span><span>You pay <b>{quote.label.total}</b>, when the job is done</span><span className="job-pay-words">That’s {amountInWords(quote.amount, quote.currency)}.</span></>
               : <span className="meta-dim">Enter the price as a number, like 15,000, to see the total.</span>}
           </p>
           <label className="field">
@@ -207,7 +207,7 @@ function PaymentPanel({ flow, job, apply, onDispute, onChanges, setError }) {
       break
     case 'paid':
       line = poster ? <>Paid <b>{p.label.total}</b>{p.paidAt ? ` on ${fmtDay(p.paidAt)}` : ''}. {name} got the full {p.label.amount}.</>
-        : <>You’ve been paid <b>{p.label.amount}</b>. It reaches your bank on Paystack’s next payout, usually the next working day.</>
+        : <>You’ve been paid <b>{p.label.amount}</b>. {p.provider === 'stripe' ? 'Stripe sends it to your bank on its next payout. A first payout can take a week or two.' : 'It reaches your bank on Paystack’s next payout, usually the next working day.'}</>
       break
     case 'cancelled':
       line = <>No payment is due on this job.</>
@@ -489,7 +489,7 @@ export function JobFlow({ job, onChange }) {
         </div>
       )}
       {error && <p className="auth-error" role="alert">{error}</p>}
-      {needsPayout && <Link to="/settings/payments" className="btn brand-outline small"><Icon name="wallet" size={14} /> Add your bank account</Link>}
+      {needsPayout && <Link to={`/settings/payments?country=${{ CAD: 'CA', USD: 'US' }[flow.job.currency] || 'NG'}`} className="btn brand-outline small"><Icon name="wallet" size={14} /> Add your bank account</Link>}
     </section>
   )
 }

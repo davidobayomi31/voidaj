@@ -10,19 +10,21 @@ import q, {
   init, selfUser, publicUser, ACTIVE_WINDOW_MS, getUserByEmail, getUserByLogin, getUserById,
   serializeCommunity, serializePost, threadForPost,
   bumpedFirst, serializeJob, serializeChat, serializeChatMessage, serializeDm,
-  serializeAd, serializeLive, serializeEvent, SPARK_KINDS, journey, parseJson, mediaLabel, timeAgo,
+  serializeAd, serializeEvent, SPARK_KINDS, journey, parseJson, mediaLabel, timeAgo,
   ROLE_RANK, STAFF_SQL, isStaff, readSettings, DEFAULT_SETTINGS, transaction,
   pool, expiryFor,
 } from './db.js'
 import { cleanCategory } from './categories.js'
 import { cleanCountry, cleanCurrency, currencyOf, normalisePhone, isTimeZone, findCountry, DEFAULT_COUNTRY, featureOn } from './countries.js'
 import * as guard from './guard.js'
+import { liveRoutes, endRoomsOf } from './live.js'
 import { eventInsightRoutes } from './event-insights.js'
 import { eventRoutes, eventRole, joinEventCircle, findByHandle } from './events-extra.js'
 import { geocodeEvent } from './geocode.js'
 import { jobFlowRoutes } from './jobs-flow.js'
 import { noticeEmail } from './email-templates.js'
 import { paymentRoutes } from './payments.js'
+import { deleteCustomer } from './stripe.js'
 import { pricingRoutes } from './pricing.js'
 import { entitlementsFor, needsRoom, can, catalogue, LOOKS, DECOR } from './plans.js'
 import { ticketRoutes, cleanTicketTypes, saveTicketTypes, hasTicket } from './tickets.js'
@@ -63,8 +65,8 @@ app.use(requestLogger)
 // default (see cleanMedia and /api/media/uploads below).
 app.use(express.json({
   limit: '25mb',
-  // Paystack signs the exact bytes it sent, so the webhook needs them as-is.
-  verify: (req, _res, buf) => { if (req.originalUrl?.startsWith('/api/paystack/webhook')) req.rawBody = buf },
+  // Paystack and Stripe sign the exact bytes they sent, so the webhook needs them as-is.
+  verify: (req, _res, buf) => { if (/^\/api\/(paystack|stripe)\/webhook/.test(req.originalUrl || '')) req.rawBody = buf },
 }))
 app.use(cookieParser())
 
@@ -737,6 +739,7 @@ async function removeOwnedContent(id) {
   await q.run('DELETE FROM businesses WHERE owner_id = ?', id)
   await q.run('DELETE FROM events WHERE creator_id = ?', id)
   await q.run('DELETE FROM statuses WHERE user_id = ?', id)
+  await endRoomsOf(id)
   await q.run('DELETE FROM live_streams WHERE host_id = ?', id)
   await q.run('DELETE FROM ads WHERE owner_id = ?', id)
 }
@@ -752,6 +755,7 @@ async function eraseAccount(id) {
   // Nor from people who've paid for tickets to an event still to come.
   if (await q.get(`SELECT 1 FROM purchases p JOIN events e ON e.id = p.item_id WHERE p.kind = 'ticket' AND p.status = 'paid' AND e.creator_id = ? AND e.date >= ? LIMIT 1`,
     id, new Date().toISOString().slice(0, 10))) return { owes: true, tickets: true }
+  const onStripe = await q.get('SELECT customer_id FROM stripe_cards WHERE user_id = ?', id)
   const owned = await q.all("SELECT community_id FROM memberships WHERE user_id = ? AND role = 'owner'", id)
   await transaction(async (t) => {
     // A community shouldn't lose its owner: hand it to the most senior,
@@ -781,6 +785,8 @@ async function eraseAccount(id) {
       'DELETE FROM payment_cards WHERE user_id = ?',
       'DELETE FROM payout_accounts WHERE user_id = ?',
       'DELETE FROM payout_changes WHERE user_id = ?',
+      'DELETE FROM stripe_cards WHERE user_id = ?',
+      'DELETE FROM stripe_accounts WHERE user_id = ?',
       // Photos of work and evidence they added to jobs (server/job-safety.js).
       'DELETE FROM job_photos WHERE user_id = ?',
       // What they put up for others to see goes with them (Nuel, Dec 20:
@@ -808,6 +814,7 @@ async function eraseAccount(id) {
       job_skills = '[]', portfolio = '[]', socials = '[]', settings = '{}', id_verified = 0, photo_badge = '', plan = '', plan_until = NULL,
       token_version = COALESCE(token_version, 0) + 1, deleted_at = ? WHERE id = ?`, now(), id)
   })
+  if (onStripe) await deleteCustomer(onStripe.customer_id)
   return { ok: true }
 }
 
@@ -3193,43 +3200,7 @@ app.get('/api/ads/:id', async (req, res, next) => {
   res.json({ ad: { ...serializeAd(row), owner } })
 })
 
-// ── Live streaming ───────────────────────────────────────────────────
-// A real "who's live" signal backed by the DB. The video itself is a
-// local camera self-preview in this demo — broadcasting to other viewers
-// would need real media-server infrastructure, so viewer counts here are
-// simulated for the walkthrough rather than pulled from real connections.
-app.get('/api/live', async (_req, res) => {
-  const rows = await q.all('SELECT * FROM live_streams WHERE ended_at IS NULL ORDER BY started_at DESC')
-  res.json({ streams: await Promise.all(rows.map(serializeLive)) })
-})
-
-app.get('/api/communities/:id/live', async (req, res) => {
-  const row = await q.get('SELECT * FROM live_streams WHERE community_id = ? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1', req.params.id)
-  if (row) await q.run('UPDATE live_streams SET viewer_count = viewer_count + ? WHERE id = ?', Math.floor(Math.random() * 3), row.id)
-  res.json({ stream: row ? await serializeLive(await q.get('SELECT * FROM live_streams WHERE id = ?', row.id)) : null })
-})
-
-// Hosting is a referral unlock for now (Community Pillar: "host Live rooms
-// first", server/unlocks.js). Watching stays open to everyone.
-app.post('/api/communities/:id/live/start', requireAuth, requireUnlock('live-first'), async (req, res) => {
-  const community = await q.get('SELECT id FROM communities WHERE id = ?', req.params.id)
-  if (!community) return err(res, 404, 'Community not found.')
-  const member = await q.get('SELECT 1 FROM memberships WHERE user_id = ? AND community_id = ?', req.userId, community.id)
-  if (!member) return err(res, 403, 'Join the community to go live in it.')
-  await q.run('UPDATE live_streams SET ended_at = ? WHERE host_id = ? AND ended_at IS NULL', now(), req.userId)
-  const id = uid('live')
-  const title = (req.body?.title || '').trim() || 'Live now'
-  await q.run('INSERT INTO live_streams (id, community_id, host_id, title, started_at, viewer_count) VALUES (?, ?, ?, ?, ?, ?)', id, community.id, req.userId, title, now(), Math.floor(Math.random() * 6) + 1)
-  res.json({ stream: await serializeLive(await q.get('SELECT * FROM live_streams WHERE id = ?', id)) })
-})
-
-app.post('/api/live/:id/stop', requireAuth, async (req, res) => {
-  const stream = await q.get('SELECT * FROM live_streams WHERE id = ?', req.params.id)
-  if (!stream) return err(res, 404, 'Stream not found.')
-  if (stream.host_id !== req.userId) return err(res, 403, 'Not your stream.')
-  await q.run('UPDATE live_streams SET ended_at = ? WHERE id = ?', now(), stream.id)
-  res.json({ ok: true })
-})
+liveRoutes(app, { uid })
 
 // ── Business on VOIDAJ (server/business.js) ──────────────────────────
 businessRoutes(app)
