@@ -121,6 +121,7 @@ export default function Privacy() {
           <li><strong>Supabase</strong> — hosts the database, so everything above is stored there, and holds uploaded images.</li>
           <li><strong>Resend</strong> — sends confirmation emails. Receives your email address, your first name and the code. We send no marketing email of any kind.</li>
           <li><strong>Paystack</strong> — only if you pay for or get paid for a Quick Job through VOIDAJ. Paystack takes your card details directly; we never see or store your card number, only a token Paystack gives us to charge the card when a job you hired for is done, plus its type, last four digits, expiry and the fingerprint described above. If you get paid, we send Paystack your name, bank and account number so it can pay you, and keep the bank name, the name on the account and its last four digits.</li>
+          <li><strong>LiveKit</strong> — only if you go into a live room. It carries the sound and video between the people in the room, and gets your name, your VOIDAJ account number and your IP address. We don't record rooms.</li>
           <li><strong>Google or Apple</strong> — only if you choose to sign in with them. They tell us an account identifier, your email and your name (and Google, a profile photo). We don't send them anything about what you do on VOIDAJ.</li>
           <li><strong>Google Fonts</strong> and <strong>OpenFreeMap</strong> — serve the typeface and the map tiles on My City. Like anything your browser loads, they see your IP address.</li>
         </ul>
