@@ -22,9 +22,11 @@ const ICON = Object.fromEntries(NOTE_KINDS.map(([id, , icon]) => [id, icon]))
 export function SiteNote({ place, className = '' }) {
   const { notes, agreed } = useNotes(place)
   const [error, setError] = useState('')
+  const [saving, setSaving] = useState('') // ticked at once, unticked if it can't be saved
   const agree = async (n) => {
-    setError('')
+    setError(''); setSaving(n.id)
     try { await api.agreeNote(n.id, n.version); known = { ...known, agreed: [...known.agreed, `${n.id}:${n.version}`] }; subs.forEach((f) => f(known)) } catch (e) { setError(e.message); if (e.code === 'note_changed') forgetNotes() }
+    setSaving('')
   }
   if (!notes.length) return null
   return notes.map((n) => {
@@ -33,7 +35,7 @@ export function SiteNote({ place, className = '' }) {
       <div key={n.id} className={`site-note ${n.kind} ${className}`} role="note">
         <Icon name={ICON[n.kind]} size={14} />
         <div>{n.title && <b>{n.title}</b>}<p>{n.body}</p>
-          {n.kind === 'agree' && <label className="check-row"><input type="checkbox" checked={done} disabled={done} onChange={() => agree(n)} /><span>{done ? 'You agreed to this' : 'I’ve read this and agree'}</span></label>}
+          {n.kind === 'agree' && <label className="check-row"><input type="checkbox" checked={done || saving === n.id} disabled={done || saving === n.id} onChange={() => agree(n)} /><span>{done ? 'You agreed to this' : 'I’ve read this and agree'}</span></label>}
           {error && n.kind === 'agree' && <p className="auth-error" role="alert">{error}</p>}</div>
       </div>
     )
