@@ -112,3 +112,14 @@
 
 .gp-open.dm-pane-who strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .community-card .card-actions { flex-wrap: wrap; } /* three across on a profile, Save stuck out */
+/* Room for letters a little wider than a Mac draws them, as on some real
+   phones (QA robot, Dec 28): buttons under a pop-up go onto a second line,
+   and About and the profile counts stay as wide as the screen. */
+.modal-card .composer-foot { flex-wrap: wrap; gap: 8px; }
+.cm-about-cards { grid-template-columns: minmax(0, 1fr); }
+.connection-row > div:last-child { min-width: 0; overflow-wrap: anywhere; }
+.pf2-counts { flex-wrap: wrap; }
+.pf2-counts .pf2-stats.three { grid-template-columns: repeat(3, auto); }
+.pf2-conn-count { flex: 0 1 auto; }
+/* TODAY sat under the Interested button: it goes beside the date. */
+.ev-photo .ev-live { left: 72px; right: auto; }

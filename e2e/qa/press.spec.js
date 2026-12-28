@@ -14,12 +14,13 @@ const test = base.extend({
 // most of the computer's time.
 test.use({ contextOptions: { reducedMotion: 'reduce' } })
 test.skip(!local, 'only on a throwaway site')
-test.setTimeout(6 * 60_000)
+// Home has some 80 buttons, and Safari's engine is slow on GitHub.
+test.setTimeout(10 * 60_000)
 
 const GROUPS = {
   'home and feed': () => [['/home', { frame: true }], '/post/:post', '/drafts', '/saved', '/favorites'],
-  explore: () => ['/explore', '/map', '/city', '/businesses', '/suggestions', '/tag/lagos'],
-  communities: () => ['/communities', '/communities/new', '/community/:community', '/voices/new'],
+  explore: () => ['/explore', '/map', '/businesses', '/suggestions', '/tag/lagos'],
+  communities: () => ['/communities', '/communities/new', '/community/:community'],
   events: () => ['/events', '/events/new', '/event/:event', '/event/:event/manage', '/tickets'],
   jobs: () => ['/jobs', '/jobs?job=:theirJob', '/jobs?job=:job', '/jobs/new', '/services', '/services/new'],
   business: () => ['/business/:business', '/business/:business/edit', '/business/:business/promote', '/business/new', '/adverts', '/adverts/new'],

@@ -59,8 +59,10 @@ jobs:
       - run: npm run build
       - name: Install the browser
         run: npx playwright install --with-deps ${{ matrix.device == 'iphone' && 'webkit' || 'chromium' }}
+      # One more go for a page that fails: GitHub's computers have no graphics
+      # card and now and then stall on a globe. A real bug fails both times.
       - name: Press everything
-        run: npx playwright test e2e/qa --project=${{ matrix.device }} --shard=${{ matrix.part }}/4 --retries=0
+        run: npx playwright test e2e/qa --project=${{ matrix.device }} --shard=${{ matrix.part }}/4 --retries=1
       - name: Keep what it found
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

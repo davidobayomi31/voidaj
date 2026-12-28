@@ -185,6 +185,8 @@ export class Robot {
     const { page } = this
     this.now = path
     await this.open(path)
+    // An address that only leads to Home is pressed there, once.
+    if (new URL(page.url()).pathname === '/home' && !/^\/(home|$)/.test(path)) { this.note('leads to Home'); return }
     await this.look()
     for (const h of await page.evaluate(() => [...document.querySelectorAll('a[href^="/"]:not([download]):not([href^="/api/"])')].map((a) => a.getAttribute('href')))) this.links.add(h)
     // Opened on a pop-up (a job, say): what's in it is what can be pressed.

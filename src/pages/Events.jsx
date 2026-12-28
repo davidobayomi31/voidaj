@@ -29,7 +29,7 @@ const dayOf = (d) => new Date(d + 'T00:00:00')
 function EventBig({ event, status, count, onJoin, onInterested, focused }) {
   const c = findCommunity(event.communityId)
   const d = dayOf(event.date)
-  const soon = (d - new Date()) / 86400000
+  const today = d.toDateString() === new Date().toDateString()
   const cover = event.cover ?? c?.cover
   const going = status === 'going' || status === 'waitlist' || status === 'requested'
   const full = event.capacity && count >= event.capacity
@@ -39,7 +39,7 @@ function EventBig({ event, status, count, onJoin, onInterested, focused }) {
       <Link to={`/event/${event.id}`} className="ev-photo" aria-label={event.title}>
         {cover ? <EventPhoto src={cover} fit={event.cover && event.coverFit} lazy /> : <span className="ev-photo-fallback"><Icon name="calendar" size={36} /></span>}
         <span className="ev-date"><b>{d.toLocaleDateString('en-GB', { day: 'numeric' })}</b>{d.toLocaleDateString('en-GB', { month: 'short' })}</span>
-        {soon >= -0.5 && soon < 1 && <span className="ev-live">TODAY</span>}
+        {today && <span className="ev-live">TODAY</span>}
       </Link>
       <button className={`ev-interest${status === 'interested' ? ' on' : ''}`} onClick={onInterested} aria-pressed={status === 'interested'} aria-label="Interested" title={status === 'interested' ? 'Interested' : 'Mark as interested'}><Icon name="star" size={16} /></button>
       <div className="ev-body">
