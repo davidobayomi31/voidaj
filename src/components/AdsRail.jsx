@@ -18,6 +18,7 @@ import { COUNTRIES, findCountry, priceText } from '../countries.js'
 import { STATE_NAMES } from '../../server/regions.js'
 import { sizePrice, DETAILS_MAX } from '../../server/ad-sizes.js'
 import { Overlay } from './Overlay.jsx'
+import { SiteNote, useNotes } from './Notes.jsx'
 
 const ACCENTS = ['#C0342A', '#1F5FA8', '#1B7F3B', '#6B3FA0', '#B45309', '#0F6E6E']
 
@@ -209,6 +210,7 @@ const REACH = [['city', 'One city'], ['region', 'One state'], ['country', 'One c
 // A page of its own (/adverts/new, src/pages/Create.jsx). It used to open on
 // top of another page, which shook as the phone's keyboard came and went.
 export function AdvertiseForm({ onClose }) {
+  const notes = useNotes('ads.buy')
   const { user } = useApp()
   const [form, setForm] = useState({
     businessName: '', tagline: '', ctaLabel: 'Learn more', accent: ACCENTS[1],
@@ -310,16 +312,17 @@ export function AdvertiseForm({ onClose }) {
                 </select>
               )}
             </fieldset>
-            {offer && <p className="adform-cost" role="status">{offSale ? 'That size isn’t on sale for this choice yet. Pick another.' : cost ? <><b>{priceText(cost, offer.currency)}</b> for {form.days} days. You pay after it’s approved. An advert gets you seen; it doesn’t guarantee sales.</> : <><b>Free for now.</b> {form.days} days, once it’s approved.</>}</p>}
+            {offer && <p className="adform-cost" role="status">{offSale ? 'That size isn’t on sale for this choice yet. Pick another.' : cost ? <><b>{priceText(cost, offer.currency)}</b> for {form.days} days. You pay after it’s approved.</> : <><b>Free for now.</b> {form.days} days, once it’s approved.</>}</p>}
             </section>
             <section className="card adform-step adform-preview">
               <h2>How it will look</h2>
               <AdCard ad={sizes.length > 1 && form.size === 'basic' ? { ...preview, details: '' } : preview} still small={sizes.length > 1 && form.size === 'basic'} />
             </section>
+            <SiteNote place="ads.buy" />
             {error && <p className="auth-error">{error}</p>}
             <div className="composer-foot">
               <button type="button" className="btn ghost small" onClick={onClose}>Cancel</button>
-              <button className="btn primary small" disabled={busy || offSale || form.businessName.trim().length < 2}>{busy ? 'Sending…' : 'Send request'}</button>
+              <button className="btn primary small" disabled={busy || offSale || notes.blocked || form.businessName.trim().length < 2}>{busy ? 'Sending…' : 'Send request'}</button>
             </div>
           </form>
         )}

@@ -520,3 +520,12 @@ export const pushSaved = () => { try { return localStorage.getItem('voidaj-push-
 export const clearNotifications = () => req('/notifications/clear', { method: 'POST' })
 export const adminAlerts = () => req('/admin/alerts')
 export const saveAdminAlerts = (body) => req('/admin/alerts', { method: 'PUT', body })
+
+// ── Dec 28: notices around the site (server/site-notes.js) ──
+export const siteNotes = () => req('/notes')
+export const agreeNote = (id, version) => req(`/notes/${id}/agree`, { method: 'POST', body: { version } })
+export const adminNotes = () => req('/admin/notes')
+export const addNote = (body) => req('/admin/notes', { method: 'POST', body })
+export const editNote = (id, body) => req(`/admin/notes/${id}`, { method: 'PUT', body })
+export const deleteNote = (id) => req(`/admin/notes/${id}`, { method: 'DELETE' })
+export const noteAgreed = (id) => req(`/admin/notes/${id}/agreed`)

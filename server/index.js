@@ -36,6 +36,7 @@ import { pricingRoutes, adSettings } from './pricing.js'
 import { entitlementsFor, needsRoom, can, catalogue, LOOKS, DECOR } from './plans.js'
 import { ticketRoutes, cleanTicketTypes, saveTicketTypes, hasTicket } from './tickets.js'
 import { chatExtraRoutes, withExtras, replyTarget, prefsFor, prefView } from './chat-extras.js'
+import { noteGate, noteRoutes } from './site-notes.js'
 import { alertRoutes, alertsReady, cleanAlerts, push, pushAll, mutedHere } from './alerts.js'
 import { handoverRoutes, handOnAtErase } from './handover.js'
 import { privacyRoutes, allows, refusal, canSeeProfile, tagRefused, quietIds, muteOf } from './privacy.js'
@@ -162,6 +163,7 @@ app.use(async (req, _res, next) => {
 // maintenance mode (server/site-switches.js).
 siteGate(app)
 alertsReady(app)
+noteGate(app)
 
 // Communities and events the VOIDAJ team has suspended (Nuel, Dec 27). One
 // gate for every route under them: only admins get through until it's lifted.
@@ -758,7 +760,7 @@ app.post('/api/auth/logout-others', requireAuth, async (req, res) => {
 // Everything Voidaj holds about you, as one JSON file.
 app.get('/api/me/export', requireAuth, async (req, res) => {
   const id = req.userId
-  const [memberships, connections, posts, comments, messages, jobs, applications, voices, events, ratings, logins, muted, handovers, businesses] = await Promise.all([
+  const [memberships, connections, posts, comments, messages, jobs, applications, voices, events, ratings, logins, muted, handovers, businesses, agreements, devices] = await Promise.all([
     q.all('SELECT community_id, role, created_at FROM memberships WHERE user_id = ?', id),
     q.all('SELECT other_id, created_at FROM connections WHERE user_id = ?', id),
     q.all('SELECT id, community_id, title, body, created_at FROM posts WHERE author_id = ?', id),
@@ -773,10 +775,12 @@ app.get('/api/me/export', requireAuth, async (req, res) => {
     q.all('SELECT other_id, kind, created_at FROM user_mutes WHERE user_id = ?', id),
     q.all('SELECT kind, item_id, title, from_id, to_id, status, created_at, closed_at FROM handovers WHERE from_id = ? OR to_id = ?', id, id),
     q.all('SELECT * FROM businesses WHERE owner_id = ?', id),
+    q.all('SELECT note_id, version, words, at FROM note_acks WHERE user_id = ?', id),
+    q.all('SELECT agent, created_at FROM push_subs WHERE user_id = ?', id),
   ])
   const { password_hash, token_version, google_sub, apple_sub, email_code, ...account } = req.userRow
   res.setHeader('Content-Disposition', `attachment; filename="voidaj-data-${new Date().toISOString().slice(0, 10)}.json"`)
-  res.json({ exportedAt: new Date().toISOString(), account, memberships, connections, posts, comments, messages, jobs, applications, voices, events, ratings, logins, muted, handovers, businesses })
+  res.json({ exportedAt: new Date().toISOString(), account, memberships, connections, posts, comments, messages, jobs, applications, voices, events, ratings, logins, muted, handovers, businesses, agreements, devices })
 })
 
 // Deleting an account removes the person: their sign-in, profile, private
@@ -849,6 +853,7 @@ async function eraseAccount(id, { onlyCheck = false } = {}) {
       'DELETE FROM login_events WHERE user_id = ?',
       'DELETE FROM user_mutes WHERE user_id = ? OR other_id = ?',
       'DELETE FROM push_subs WHERE user_id = ?',
+      'DELETE FROM note_acks WHERE user_id = ?',
       // The saved card token and payout details (server/payments.js).
       'DELETE FROM payment_cards WHERE user_id = ?',
       'DELETE FROM payout_accounts WHERE user_id = ?',
@@ -3403,6 +3408,7 @@ paySafetyRoutes(app, { requireAdmin, notice })
 siteRoutes(app, { err, requireAdmin })
 privacyRoutes(app, { err })
 handoverRoutes(app, { err, requireAdmin })
+noteRoutes(app, { err, requireAdmin })
 alertRoutes(app, { err, requireAdmin, notificationsFor, notice })
 
 // ── Business on VOIDAJ (server/business.js) ──────────────────────────

@@ -10,6 +10,7 @@ import { Icon } from './Icons.jsx'
 import { COUNTRIES, priceText } from '../countries.js'
 import { FEATURES } from '../features.js'
 import { askConfirm } from './ConfirmHost.jsx'
+import { SiteNote, useNotes } from './Notes.jsx'
 
 // Amounts are in hundredths, in the account's own currency.
 export const money = (amount, currency = 'NGN') => priceText(amount, currency)
@@ -147,6 +148,7 @@ function Extras({ addons, offer, me, buy, busy }) {
 
 export function PlanSettings() {
   const { setUser } = useApp()
+  const notes = useNotes('plans.buy')
   const [me, setMe] = useState(null)
   const [offer, setOffer] = useState(null)
   const [period, setPeriod] = useState('month')
@@ -162,6 +164,7 @@ export function PlanSettings() {
   const by = periods.includes(period) ? period : periods[0] || 'month'
   const rank = offer.compare.find((p) => p.id === (me.plan || 'basic'))?.rank ?? 0
   const buy = async (what, start) => {
+    if (notes.blocked) { setError('Read the notice above the prices and tick the box first.'); return }
     setBusy(what); setError('')
     try { const { url } = await start(); window.location.assign(url) } catch (e) { setError(e.message); setBusy('') }
   }
@@ -189,6 +192,7 @@ export function PlanSettings() {
 
       {offer.compare.length > 1 && <h2 className="plan-h">Compare plans</h2>}
       {!offer.canPay && <p className="meta-dim plan-nopay" role="note">These are the prices for your country. Paying isn’t open here yet, so nothing can be bought for now.</p>}
+      {offer.canPay && <SiteNote place="plans.buy" />}
       {periods.length > 1 && (
         <div className="seg plan-period" role="radiogroup" aria-label="Pay for">
           <button type="button" role="radio" aria-checked={by === 'month'} className={by === 'month' ? 'on' : ''} onClick={() => setPeriod('month')}>One month</button>
@@ -217,7 +221,6 @@ export function PlanSettings() {
       {offer.compare.length > 1 && <p className="meta-dim">Moving up starts as soon as you’ve paid, and any time left on your old plan is kept for afterwards. Moving down starts when your current plan ends. When a plan ends you only lose its tools: your communities, businesses, events, listings and anything you bought on its own stay.</p>}
       {offer.addons?.length > 0 && <Extras addons={offer.addons} offer={offer} me={me} buy={buy} busy={busy} />}
       {offer.slots.some(shown) && <ExtraRoom slots={offer.slots.filter(shown)} offer={offer} me={me} buy={buy} busy={busy} />}
-      {offer.canPay && <p className="meta-dim">You pay once through Paystack, for the time you pick. Refunds aren’t automatic: if something went wrong, write to us from Help &amp; Support.</p>}
       {error && <p className="auth-error" role="alert">{error}</p>}
       <section className="card plan-receipts">
         <h3>Payment history</h3>

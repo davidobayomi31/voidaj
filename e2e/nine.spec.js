@@ -170,3 +170,35 @@ test('notifications: a community can be muted, and founders see the kinds', asyn
   await expect(page.getByText('Not switched on yet')).toBeVisible()
   await shot(page, 'nine-alerts-admin', true)
 })
+
+test('notices: a founder adds one, and it shows where they put it', async ({ page }) => {
+  await founder(page)
+  const words = `Bring your ID card ${unique()}`
+  await page.goto('/admin?tab=settings&tool=notices')
+  await page.getByRole('button', { name: 'New notice' }).click()
+  await page.getByLabel('Where it shows').selectOption('events')
+  await expect(page.getByLabel('Kind').locator('option', { hasText: 'Must agree' })).toHaveCount(0)
+  await page.getByLabel('Kind').selectOption('important')
+  await page.getByLabel('Notice', { exact: true }).fill(words)
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Saved. It shows straight away.')).toBeVisible()
+  await shot(page, 'nine-notes-admin', true)
+  await page.goto('/events')
+  await expect(page.getByRole('note').filter({ hasText: words })).toBeVisible()
+  await shot(page, 'nine-notes-events')
+  await page.goto('/admin?tab=settings&tool=notices')
+  await page.locator('.note-list > li', { hasText: words }).getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
+  await expect(page.getByText(words)).toHaveCount(0)
+})
+test('notices: a box to tick', async ({ page }) => {
+  await quickAccount(page)
+  // Made up for this page only: a real one would stop the tests beside this.
+  let agreed = []
+  await page.route('**/api/notes', (r) => r.fulfill({ json: { notes: [{ id: 'n1', place: 'account.delete', kind: 'agree', title: 'Before you go', body: 'Your data goes with you.', version: 1 }], agreed } }))
+  await page.route('**/api/notes/n1/agree', (r) => { agreed = ['n1:1']; return r.fulfill({ json: { ok: true } }) })
+  await page.goto('/settings/data')
+  await page.getByLabel('I’ve read this and agree').check()
+  await expect(page.getByText('You agreed to this')).toBeVisible()
+  await shot(page, 'nine-notes-agree')
+})

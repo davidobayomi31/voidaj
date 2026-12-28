@@ -29,6 +29,7 @@ import { NameBadges } from '../components/Badges.jsx'
 import { findCommunity } from '../communities.js'
 import { toast } from '../components/Toast.jsx'
 import { Overlay } from '../components/Overlay.jsx'
+import { SiteNote } from '../components/Notes.jsx'
 
 // ── Helpers ────────────────────────────────────────────────────────────
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
@@ -91,7 +92,7 @@ function OriginCard({ context, compact = false }) {
 // A quiet note under messages about paying outside VOIDAJ or "I've paid
 // you" alerts (moneyTalk in src/money-words.js), and on job chats.
 function MoneyNote() {
-  return <p className="dm-money-note"><Icon name="shield" size={12} /> Money paid outside VOIDAJ isn’t protected, and a screenshot or SMS alert isn’t proof of payment. For a job, only trust the payment status on the job page.</p>
+  return <SiteNote place="chat.money" className="dm-money-note" />
 }
 
 // The chip under a name in the inbox.

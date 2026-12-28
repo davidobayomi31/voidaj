@@ -21,6 +21,7 @@ import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { useAds, pickSearchAd, SearchAd, HomeAds, SponsoredPost, feedAdsOf } from '../components/AdsRail.jsx'
 import { JobCard } from './Jobs.jsx'
+import { SiteNote } from '../components/Notes.jsx'
 
 const day = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric' })
 const month = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { month: 'short' })
@@ -566,6 +567,7 @@ export default function Home() {
   if (user && !loading && !profile.onboarded) return <Navigate to="/welcome" replace />
   return (
     <div className="page home2 home3">
+      <SiteNote place="home" />
       <Hero user={user} first={first} city={city} home={away ? profile.city : null} onHome={() => setPlace(null)} me={user ? <YourSpace inHero /> : null} counts={{
         scope, setScope, country: countryName(countryCode),
         events: allEvents.filter((e) => (scope === 'country' ? e.format !== 'online' && inScope(e) : eventInCity(e, city, countryCode))).length,

@@ -27,3 +27,12 @@
 .alerts-kinds { list-style: none; margin: 12px 0; padding: 0; } .alerts-kinds li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 12px 0; border-top: 1px solid var(--border); }
 .alerts-kinds li > span { flex: 1 1 220px; display: grid; min-width: 0; } .alerts-kinds em { font-style: normal; font-size: 13px; color: var(--text-dim); }
 @media (max-width: 640px) { .alerts-kinds li > span { flex-basis: 100%; } }
+
+/* Notices (Notes.jsx) */
+.site-note { display: flex; gap: 9px; margin: 12px 0; font-size: 13.5px; line-height: 1.45; color: var(--text-dim); } .site-note > svg { flex: none; margin-top: 2px; }
+.site-note > div { min-width: 0; } .site-note p { margin: 0; overflow-wrap: anywhere; } .site-note b { display: block; color: var(--text); }
+.site-note.important, .site-note.agree { padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); } .site-note.agree .check-row { margin-top: 8px; }
+.site-note.dm-money-note { margin: 4px 0 0; font-size: 12px; } .dm-origin-bar + .site-note.dm-money-note { margin: 8px 16px 0; }
+.note-list { list-style: none; margin: 14px 0 0; padding: 0; } .note-list > li { padding: 14px 0; border-top: 1px solid var(--border); } .note-list > li.off > p { opacity: 0.55; } .note-list > li p { margin: 4px 0 8px; overflow-wrap: anywhere; }
+.note-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .note-row > span { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; } .note-row .settings-toggle { padding: 0; border: 0; flex: none; }
+.note-form { margin: 14px 0; } .note-people { list-style: none; margin: 10px 0 0; padding: 0; font-size: 13.5px; } .note-people li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; } .note-people em { font-style: normal; color: var(--text-dim); }

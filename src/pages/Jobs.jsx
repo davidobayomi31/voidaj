@@ -26,6 +26,7 @@ import { JobHistory } from '../components/JobHistory.jsx'
 import PageTip from '../components/PageTip.jsx'
 import { ForwardButton } from '../components/ForwardButton.jsx'
 import { Overlay } from '../components/Overlay.jsx'
+import { SiteNote } from '../components/Notes.jsx'
 
 const catInfo = (id) => JOB_CATEGORIES.find((c) => c.id === id) || { label: id, icon: 'briefcase' }
 
@@ -572,6 +573,7 @@ export default function Jobs() {
         <h1>Quick Jobs</h1>
         <p className="meta-dim">Find work, hire help, offer your skills, volunteer or swap skills — locally and online.</p>
       </header>
+      <SiteNote place="jobs" />
 
       <div className="jobs-banner">
         <IconTile name="sparkle" tone="grad" size={40} />

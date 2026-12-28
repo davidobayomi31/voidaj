@@ -8,6 +8,7 @@ import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
 import { askConfirm } from './ConfirmHost.jsx'
 import { toast } from './Toast.jsx'
+import { SiteNote } from './Notes.jsx'
 
 const day = (t) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`
@@ -86,6 +87,7 @@ export function DeleteAccount() {
         <li>Jobs you posted are closed. Communities you own pass to their most senior remaining member.</li>
         <li>Deleting is free, and doesn’t refund a plan, advert or promotion.</li>
       </ul>
+      <SiteNote place="account.delete" />
       {how === 'later' ? <Prove word="DELETE" danger label="Delete my account" onGo={later} onCancel={() => setHow('')} />
         : how === 'now' ? <><p><b>This can’t be undone.</b> Everything goes now, with no time to change your mind.</p><Prove word="DELETE" danger label="Permanently delete" onGo={now} onCancel={() => setHow('')} /></>
           : (

@@ -1597,6 +1597,27 @@ CREATE TABLE IF NOT EXISTS handovers (
 CREATE UNIQUE INDEX IF NOT EXISTS handovers_open ON handovers (kind, item_id) WHERE status IN ('offered', 'review');
 CREATE INDEX IF NOT EXISTS handovers_from ON handovers (from_id, created_at);
 CREATE INDEX IF NOT EXISTS handovers_to ON handovers (to_id, created_at);
+-- Notices around the site and who agreed to which words (server/site-notes.js).
+CREATE TABLE IF NOT EXISTS site_notes (
+  id TEXT PRIMARY KEY,
+  place TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  title TEXT DEFAULT '',
+  body TEXT NOT NULL,
+  active INTEGER DEFAULT 1,
+  version INTEGER DEFAULT 1,
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT
+);
+CREATE TABLE IF NOT EXISTS note_acks (
+  note_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  user_id TEXT NOT NULL,
+  words TEXT NOT NULL,
+  at BIGINT NOT NULL,
+  PRIMARY KEY (note_id, version, user_id)
+);
+CREATE INDEX IF NOT EXISTS note_acks_user ON note_acks (user_id);
 -- Notifications someone controls (server/alerts.js): devices signed up for
 -- them, when the list was last cleared, and the summary email.
 CREATE TABLE IF NOT EXISTS push_subs (

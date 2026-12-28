@@ -9,6 +9,7 @@ import * as api from '../api.js'
 import { Icon } from '../components/Icons.jsx'
 import { naira, useBusinessMeta } from '../components/BusinessBits.jsx'
 import { priceText } from '../countries.js'
+import { SiteNote, useNotes } from '../components/Notes.jsx'
 
 const num = (n) => Number(n).toLocaleString('en-NG')
 
@@ -16,6 +17,7 @@ export default function Promote() {
   const { id } = useParams()
   const [params] = useSearchParams()
   const { user, loading } = useApp()
+  const notes = useNotes('promote.buy')
   const meta = useBusinessMeta()
   const [biz, setBiz] = useState(null)
   const [error, setError] = useState('')
@@ -119,9 +121,9 @@ export default function Promote() {
             </label>
             <div className="field"><span><Icon name="calendar" size={14} /> Duration</span><Chips k="days" options={meta.promotion.days} label={(d) => `${d} Days`} /></div>
             {offer && <p className="promo-beta"><Icon name="wallet" size={14} /> {!price ? <span><b>Free</b> for now.</span> : free ? <span><b>Free</b> with your plan this month.</span> : <span><b>{priceText(price, offer.currency)}</b> for {form.days} days, paid once through Paystack.</span>}</p>}
-            <p className="meta-dim">Promoting shows it to more people. It doesn’t guarantee sales or enquiries.</p>
+            <SiteNote place="promote.buy" />
             {error && <div className="auth-error"><Icon name="info" size={14} /> {error}</div>}
-            <button className="btn primary large full" onClick={submit} disabled={busy || !offer || !listing || listing.promoted}>{busy ? 'One moment…' : <>{free ? 'Start promotion' : `Pay ${priceText(price, offer.currency)}`} <Icon name="arrow" size={16} /></>}</button>
+            <button className="btn primary large full" onClick={submit} disabled={busy || !offer || !listing || listing.promoted || notes.blocked}>{busy ? 'One moment…' : <>{free ? 'Start promotion' : `Pay ${priceText(price, offer.currency)}`} <Icon name="arrow" size={16} /></>}</button>
           </>
         )}
       </section>

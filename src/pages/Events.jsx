@@ -13,6 +13,7 @@ import { categoryOf, tagOf } from '../categories.js'
 import { CategoryChips, CategoryTag } from '../components/Categories.jsx'
 import { ReachChips, useReach } from '../components/Reach.jsx'
 import { eventTimeLabel, inReach } from '../countries.js'
+import { SiteNote } from '../components/Notes.jsx'
 
 // Going, Interested, or waiting for a place, as one label for a button.
 export const rsvpLabel = (st) => (st === 'waitlist' ? 'Waitlist' : st === 'going' ? 'Going' : st === 'requested' ? 'Requested' : 'Join')
@@ -181,6 +182,7 @@ export default function Events() {
         <h1>Events</h1>
         <p className="meta-dim">Discover, create and manage events.</p>
       </header>
+      <SiteNote place="events" />
       <div className="seg float-bar" role="tablist">
         {TABS.map((t) => <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)}>{t.label}{t.id === 'mine' && rsvps.mine.length > 0 ? ` (${rsvps.mine.length})` : ''}</button>)}
       </div>
