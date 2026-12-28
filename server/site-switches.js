@@ -24,6 +24,7 @@ export const SWITCHES = [
   { id: 'jobs', label: 'New jobs and services', about: 'Posting a job or a service. Jobs already going carry on.', cant: 'New jobs and services are paused', routes: ['post /api/jobs', 'post /api/services'] },
   { id: 'live', label: 'Live rooms', about: 'Starting a live room.', cant: 'Live rooms are paused', routes: ['post /api/communities/:id/live/start'] },
   { id: 'map', label: 'The map', about: 'The map page.', cant: 'The map is paused', routes: ['get /api/map'] },
+  { id: 'handover', label: 'Handing over', about: 'Giving a community, business page or event to someone else.', cant: 'Handing things over is paused', routes: ['post /api/handovers', 'post /api/handovers/:id/answer'] },
   { id: 'verification', label: 'Verification', about: 'ID checks and asking for the blue check.', cant: 'Verification is paused', routes: ['post /api/verification', 'post /api/verification/requests'] },
   { id: 'promotions', label: 'Adverts and promotions', about: 'New adverts, promoted listings and bumps.', cant: 'Adverts and promotions are paused', routes: ['post /api/ads', 'post /api/ads/:id/pay', 'post /api/businesses/:id/promote', 'post /api/jobs/:id/bump'] },
   { id: 'keepactive', label: 'Keep Active', about: 'Renewing a post before it leaves the feed.', cant: 'Renewing posts is paused', routes: ['post /api/posts/:id/renew'] },

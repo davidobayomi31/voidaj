@@ -501,3 +501,12 @@ export const saveSite = (body) => req('/admin/site', { method: 'PUT', body })
 // ── Dec 28: privacy (server/privacy.js) ──
 export const setMute = (id, kind) => req(`/users/${encodeURIComponent(id)}/mute`, { method: 'PUT', body: { kind } })
 export const myMutes = () => req('/me/mutes').then((d) => d.people)
+
+// ── Dec 28: handing things over (server/handover.js) ──
+export const myHandovers = () => req('/handovers').then((d) => d.handovers)
+export const handoversOf = (kind, id) => req(`/handovers/${kind}/${encodeURIComponent(id)}`)
+export const offerHandover = (body) => req('/handovers', { method: 'POST', body }).then((d) => d.handover)
+export const cancelHandover = (id) => req(`/handovers/${id}/cancel`, { method: 'POST' })
+export const answerHandover = (id, accept) => req(`/handovers/${id}/answer`, { method: 'POST', body: { accept } })
+export const adminHandovers = () => req('/admin/handovers').then((d) => d.handovers)
+export const decideHandover = (id, allow, note) => req(`/admin/handovers/${id}`, { method: 'POST', body: { allow, note } })

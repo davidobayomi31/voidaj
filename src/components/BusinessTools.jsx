@@ -6,6 +6,7 @@ import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
 import { Avatar } from './bits.jsx'
 import { useApp } from '../state.jsx'
+import { HandOver } from './HandOver.jsx'
 
 function Performance({ business }) {
   const [d, setD] = useState(null)
@@ -63,13 +64,13 @@ function Team({ business }) {
 
 export function BusinessTools({ business }) {
   const [open, setOpen] = useState('')
-  const tools = [['performance', 'trending-up', 'Performance'], ...(business.isOwner ? [['team', 'users', 'Team']] : [])]
+  const tools = [['performance', 'trending-up', 'Performance'], ...(business.isOwner ? [['team', 'users', 'Team'], ['handover', 'user-check', 'Hand over']] : [])]
   return (
     <section className="card biz-tools">
       {tools.map(([id, icon, label]) => (
         <div key={id}>
           <button type="button" className="bt-head" aria-expanded={open === id} onClick={() => setOpen(open === id ? '' : id)}><Icon name={icon} size={16} /> <b>{label}</b> <span className="bt-arrow"><Icon name="chevron-down" size={16} /></span></button>
-          {open === id && <div className="bt-body">{id === 'team' ? <Team business={business} /> : <Performance business={business} />}</div>}
+          {open === id && <div className="bt-body">{id === 'team' ? <Team business={business} /> : id === 'handover' ? <><p className="meta-dim">Give this page to someone else. They have to say yes, and it stays yours until then.</p><HandOver kind="business" id={business.id} name={business.name} /></> : <Performance business={business} />}</div>}
         </div>
       ))}
     </section>

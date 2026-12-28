@@ -12,3 +12,9 @@
 .privacy-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--border); } .privacy-row:last-of-type { border-bottom: 0; }
 .privacy-row > span { display: grid; gap: 2px; min-width: 0; } .privacy-row em { font-style: normal; font-size: 13px; color: var(--text-dim); }
 .privacy-row select { flex: none; min-height: 40px; max-width: 150px; padding: 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }
+
+/* Handing over (HandOver.jsx) */
+.handover-sheet .settings-form { display: grid; gap: 14px; } .handover-sheet h4 { margin: 18px 0 6px; } .handover-sheet .settings-field { display: grid; gap: 6px; }
+.handover-check { display: flex; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; font-size: 14px; } .handover-check svg { flex: none; margin-top: 2px; }
+.handover-card { margin-bottom: 14px; padding: 18px; } .handover-card p, .handover-card h3 { margin: 6px 0 12px; overflow-wrap: anywhere; } .handover-note { color: var(--text-dim); }
+.handover-decide { padding: 14px 0; border-top: 1px solid var(--border); } .handover-decide p { margin: 0 0 6px; } .handover-decide ul { margin: 0 0 10px; padding-left: 20px; }

@@ -1,6 +1,6 @@
 // The nine requests built on Dec 28 (Nuel, Dec 24 to 27), on screen.
 import pg from 'pg'
-import { test, expect, quickAccount, unique } from './helpers.js'
+import { test, expect, quickAccount, unique, PASSWORD } from './helpers.js'
 import { overlapProblems } from '../scripts/layout-check.mjs'
 
 test.use({ actionTimeout: 8000 })
@@ -83,4 +83,51 @@ test('privacy: choices save, a private profile stays shut, and someone can be mu
   await expect(p2.getByText('Nobody. Mute or restrict someone')).toBeVisible()
   await ctx.close()
   expect(a.email).toBeTruthy()
+})
+
+test('handing over: an owner offers a business page and the other person takes it', async ({ page, browser }) => {
+  test.skip(!local, 'reads the username from a local database')
+  await quickAccount(page, { name: 'Giver Gbenga' })
+  const biz = (await (await page.request.post('/api/businesses', { data: { name: 'Gbenga Prints', category: 'food', description: 'Prints for all', city: 'Lagos', country: 'NG' } })).json()).business
+  const ctx = await browser.newContext(test.info().project.use)
+  const p2 = await ctx.newPage()
+  const b = await quickAccount(p2, { name: 'Taker Tola' })
+  const handle = (await sql('SELECT handle FROM users WHERE email = $1', [b.email])).rows[0].handle
+  await page.goto(`/business/${biz.id}`)
+  await page.getByRole('button', { name: 'Hand over' }).click()
+  await page.locator('.bt-body').getByRole('button', { name: 'Hand over' }).click()
+  const sheet = page.getByRole('dialog', { name: /Hand over Gbenga/ })
+  await sheet.getByPlaceholder('username').fill(handle)
+  await sheet.getByLabel(/Your password/).fill('not-the-one')
+  await sheet.getByRole('button', { name: 'Offer it' }).click()
+  await expect(sheet.getByRole('alert')).toContainText('password')
+  await shot(page, 'nine-handover')
+  await sheet.getByLabel(/Your password/).fill(PASSWORD)
+  await sheet.getByRole('button', { name: 'Offer it' }).click()
+  await expect(sheet.getByText('Offered to Taker Tola')).toBeVisible()
+  await p2.goto('/handovers')
+  await expect(p2.getByText('Giver Gbenga wants to hand you')).toBeVisible()
+  await shot(p2, 'nine-handovers')
+  await p2.getByRole('button', { name: 'Take it over' }).click()
+  await p2.getByRole('alertdialog').getByRole('button', { name: 'Take it over' }).click()
+  await expect(p2.getByText('Nothing is waiting.')).toBeVisible()
+  await p2.goto(`/business/${biz.id}`)
+  await expect(p2.getByRole('button', { name: 'Add listing' }).first()).toBeVisible()
+  await ctx.close()
+})
+test('handing over: the team sees the ones with money in them', async ({ page }) => {
+  await founder(page)
+  const id = `ho-${unique()}`
+  await sql(`INSERT INTO handovers (id, kind, item_id, title, from_id, to_id, status, reasons, created_at, expires_at)
+    SELECT $1, 'event', $1, $2, (SELECT id FROM users ORDER BY id LIMIT 1), (SELECT id FROM users ORDER BY id DESC LIMIT 1), 'review', '["3 tickets are already bought or being paid for"]', $3, $3`, [id, `Party ${id}`, Date.now()])
+  await page.goto('/admin?tab=safety&tool=handovers')
+  const row = page.locator('.handover-decide', { hasText: `Party ${id}` })
+  await expect(row).toContainText('3 tickets are already bought')
+  await shot(page, 'nine-handover-admin', true)
+  await row.getByRole('button', { name: 'Refuse' }).click()
+  await expect(page.getByRole('alert')).toContainText('Say why')
+  await row.getByLabel(/Note for/).fill('Refund the tickets first')
+  await row.getByRole('button', { name: 'Refuse' }).click()
+  await expect(page.getByText('Refused.')).toBeVisible()
+  await expect(row).toHaveCount(0)
 })

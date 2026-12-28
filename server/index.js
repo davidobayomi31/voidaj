@@ -36,6 +36,7 @@ import { pricingRoutes, adSettings } from './pricing.js'
 import { entitlementsFor, needsRoom, can, catalogue, LOOKS, DECOR } from './plans.js'
 import { ticketRoutes, cleanTicketTypes, saveTicketTypes, hasTicket } from './tickets.js'
 import { chatExtraRoutes, withExtras, replyTarget, prefsFor, prefView } from './chat-extras.js'
+import { handoverRoutes, handOnAtErase } from './handover.js'
 import { privacyRoutes, allows, refusal, canSeeProfile, tagRefused, quietIds, muteOf } from './privacy.js'
 import { openSql, openArgs, canSeePost, visibleSql, viewerArgs, NOT_FOLLOWERS_ONLY } from './post-access.js'
 import { stateOf } from './regions.js'
@@ -754,7 +755,7 @@ app.post('/api/auth/logout-others', requireAuth, async (req, res) => {
 // Everything Voidaj holds about you, as one JSON file.
 app.get('/api/me/export', requireAuth, async (req, res) => {
   const id = req.userId
-  const [memberships, connections, posts, comments, messages, jobs, applications, voices, events, ratings, logins] = await Promise.all([
+  const [memberships, connections, posts, comments, messages, jobs, applications, voices, events, ratings, logins, muted, handovers, businesses] = await Promise.all([
     q.all('SELECT community_id, role, created_at FROM memberships WHERE user_id = ?', id),
     q.all('SELECT other_id, created_at FROM connections WHERE user_id = ?', id),
     q.all('SELECT id, community_id, title, body, created_at FROM posts WHERE author_id = ?', id),
@@ -766,10 +767,13 @@ app.get('/api/me/export', requireAuth, async (req, res) => {
     q.all('SELECT * FROM events WHERE creator_id = ?', id),
     q.all('SELECT community_id, stars, review FROM ratings WHERE user_id = ?', id),
     q.all('SELECT at, user_agent, ip FROM login_events WHERE user_id = ? ORDER BY at DESC', id),
+    q.all('SELECT other_id, kind, created_at FROM user_mutes WHERE user_id = ?', id),
+    q.all('SELECT kind, item_id, title, from_id, to_id, status, created_at, closed_at FROM handovers WHERE from_id = ? OR to_id = ?', id, id),
+    q.all('SELECT * FROM businesses WHERE owner_id = ?', id),
   ])
   const { password_hash, token_version, google_sub, apple_sub, email_code, ...account } = req.userRow
   res.setHeader('Content-Disposition', `attachment; filename="voidaj-data-${new Date().toISOString().slice(0, 10)}.json"`)
-  res.json({ exportedAt: new Date().toISOString(), account, memberships, connections, posts, comments, messages, jobs, applications, voices, events, ratings, logins })
+  res.json({ exportedAt: new Date().toISOString(), account, memberships, connections, posts, comments, messages, jobs, applications, voices, events, ratings, logins, muted, handovers, businesses })
 })
 
 // Deleting an account removes the person: their sign-in, profile, private
@@ -809,7 +813,9 @@ async function eraseAccount(id, { onlyCheck = false } = {}) {
   if (onlyCheck) return {}
   const { email } = await getUserById(id)
   const owned = await q.all("SELECT community_id FROM memberships WHERE user_id = ? AND role = 'owner'", id)
+  let tellHeirs
   await transaction(async (t) => {
+    tellHeirs = await handOnAtErase(t, id)
     // A community shouldn't lose its owner: hand it to the most senior,
     // longest-standing person left.
     for (const { community_id: cid } of owned) {
@@ -817,6 +823,7 @@ async function eraseAccount(id, { onlyCheck = false } = {}) {
         ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'moderator' THEN 1 ELSE 2 END, created_at LIMIT 1`, cid, id)
       if (heir) {
         await t.run("UPDATE memberships SET role = 'owner', role_set_at = ? WHERE community_id = ? AND user_id = ?", now(), cid, heir.user_id)
+        await t.run('UPDATE communities SET created_by = ? WHERE id = ? AND created_by = ?', heir.user_id, cid, id)
         await t.run(`INSERT INTO mod_log (id, community_id, actor_id, action, target_user_id, summary, created_at)
           VALUES (?, ?, ?, 'owner.left', ?, '', ?)`, uid('log'), cid, id, heir.user_id, now())
       }
@@ -870,6 +877,7 @@ async function eraseAccount(id, { onlyCheck = false } = {}) {
       job_skills = '[]', portfolio = '[]', socials = '[]', settings = '{}', profile_scope = '', id_verified = 0, photo_badge = '', plan = '', plan_until = NULL,
       paused_at = NULL, delete_after = NULL, token_version = COALESCE(token_version, 0) + 1, deleted_at = ? WHERE id = ?`, now(), id)
   })
+  await tellHeirs()
   // What they'd deleted and was still waiting goes for good too.
   await purgeAllOf(id)
   return { ok: true }
@@ -943,12 +951,13 @@ const SEEDLESS = (col) => `${col} NOT IN (SELECT id FROM users WHERE COALESCE(is
 app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req, res) => {
   const n = async (sql, ...args) => Number((await q.get(sql, ...args))?.n || 0)
   const week = Date.now() - 7 * 24 * 3600 * 1000
-  const [ids, ads, disputes, flags, reports, posts, postsWeek, events, communities, businesses, jobs] = await Promise.all([
+  const [ids, ads, disputes, flags, reports, handovers, posts, postsWeek, events, communities, businesses, jobs] = await Promise.all([
     n("SELECT COUNT(*) AS n FROM id_checks WHERE status = 'pending'"),
     n("SELECT COUNT(*) AS n FROM ads WHERE status = 'pending'"),
     n("SELECT COUNT(*) AS n FROM job_disputes WHERE status = 'open'"),
     n('SELECT COUNT(*) AS n FROM risk_flags WHERE cleared_at IS NULL'),
     n("SELECT COUNT(*) AS n FROM reports WHERE status = 'open' AND community_id = 'site'"),
+    n("SELECT COUNT(*) AS n FROM handovers WHERE status = 'review'"),
     // Real content only: sample accounts' posts, events, businesses and jobs,
     // and the built-in communities, are left out (always, whatever
     // SHOW_SAMPLES says), like the user counts on the dashboards.
@@ -960,7 +969,7 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req, res) => {
     n(`SELECT COUNT(*) AS n FROM jobs WHERE status = 'open' AND ${SEEDLESS('poster_id')}`),
   ])
   res.json({
-    waiting: { ids, ads, disputes: disputes + flags, reports },
+    waiting: { ids, ads, disputes: disputes + flags, reports, handovers },
     content: { posts, postsWeek, events, communities, businesses, jobs },
   })
 })
@@ -1314,6 +1323,8 @@ async function createEvent(req, res, audience, communityId) {
   for (const h of cleanList(b.cohosts, 8, 40)) {
     const person = await findByHandle(h)
     if (!person || await guard.eitherBlocked(req.userId, person.id)) return err(res, 400, `No one has the username ${h.startsWith('@') ? h : `@${h}`}.`)
+    const no = await refusal(person, req.userId, 'invites')
+    if (no) return err(res, 403, no)
     if (person.id !== req.userId) cohosts.push(person.id)
   }
   if (!(await guard.writeGuard(req, res))) return
@@ -1367,8 +1378,8 @@ app.post('/api/communities/:id/join', requireAuth, async (req, res) => {
 })
 
 app.post('/api/communities/:id/leave', requireAuth, async (req, res) => {
-  // A community always needs its owner; handing ownership over comes later.
-  if (await roleIn(req.userId, req.params.id) === 'owner') return err(res, 400, 'Owners can’t leave their own community.')
+  // A community always needs its owner (server/handover.js).
+  if (await roleIn(req.userId, req.params.id) === 'owner') return err(res, 400, 'Owners can’t leave their own community. Hand it over to someone first.')
   await q.run('DELETE FROM join_requests WHERE user_id = ? AND community_id = ?', req.userId, req.params.id)
   const existed = await q.run('DELETE FROM memberships WHERE user_id = ? AND community_id = ?', req.userId, req.params.id)
   if (existed.changes) await q.run('UPDATE communities SET member_count = GREATEST(0, member_count - 1) WHERE id = ?', req.params.id)
@@ -3374,6 +3385,7 @@ footerRoutes(app, { requireAdmin })
 paySafetyRoutes(app, { requireAdmin, notice })
 siteRoutes(app, { err, requireAdmin })
 privacyRoutes(app, { err })
+handoverRoutes(app, { err, requireAdmin })
 
 // ── Business on VOIDAJ (server/business.js) ──────────────────────────
 businessRoutes(app)

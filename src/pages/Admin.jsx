@@ -3,6 +3,7 @@
 // downloads as a spreadsheet. Only accounts marked admin can open it (the
 // server checks; this page just explains if you aren't one).
 import { EnforceDialog, AdminDeleted } from '../components/AdminCare.jsx'
+import { AdminHandovers } from '../components/HandOver.jsx'
 import { AdminManage } from '../components/AdminManage.jsx'
 import { AdminPrices, money } from '../components/Plans.jsx'
 import { adWhere } from '../components/AdsRail.jsx'
@@ -68,7 +69,7 @@ const SECTIONS = [
   { id: 'finance', group: 'Money', icon: 'lock', label: 'Revenue & Finance', short: 'Finance', blurb: 'Founders and the developer: revenue, expenses and cash.', stats: true },
   { id: 'prices', group: 'Money', icon: 'wallet', label: 'Prices & Plans', short: 'Prices', blurb: 'What plans, adverts, promoted listings and tickets cost.' },
   { id: 'safety', group: 'Trust', icon: 'shield', label: 'Safety & Moderation', short: 'Safety', blurb: 'Reports, ID checks, disputes and possible fraud.',
-    tools: [['stats', 'Numbers'], ['reports', 'Reports'], ['tickets', 'Tickets'], ['verify', 'Verification'], ['bans', 'Limits & bans'], ['deleted', 'Deleted'], ['ids', 'ID checks'], ['disputes', 'Job disputes']] },
+    tools: [['stats', 'Numbers'], ['reports', 'Reports'], ['tickets', 'Tickets'], ['verify', 'Verification'], ['bans', 'Limits & bans'], ['deleted', 'Deleted'], ['handovers', 'Handovers'], ['ids', 'ID checks'], ['disputes', 'Job disputes']] },
   { id: 'platform', group: 'System', icon: 'trending-up', label: 'Platform Performance', short: 'Platform', blurb: 'Errors, storage and alerts.' },
   { id: 'reports', group: 'System', icon: 'file-text', label: 'Reports & Exports', short: 'Exports', blurb: 'Download the numbers as spreadsheets.', stats: true },
   { id: 'settings', group: 'System', icon: 'settings', label: 'Dashboard Settings', short: 'Settings', blurb: 'Who can see what, the audit log, and company accounts.',
@@ -170,7 +171,7 @@ function AdminPage() {
   const toggleSort = (by) => setSort((s) => (s.by === by ? { by, desc: !s.desc } : { by, desc: true }))
 
   const waiting = overview?.waiting || {}
-  const badge = { ads: waiting.ads, safety: (waiting.ids || 0) + (waiting.disputes || 0) + (waiting.reports || 0), ids: waiting.ids, disputes: waiting.disputes, approvals: waiting.ads, reports: waiting.reports }
+  const badge = { ads: waiting.ads, safety: (waiting.ids || 0) + (waiting.disputes || 0) + (waiting.reports || 0) + (waiting.handovers || 0), handovers: waiting.handovers, ids: waiting.ids, disputes: waiting.disputes, approvals: waiting.ads, reports: waiting.reports }
 
   return (
     <div className="page admin-page adm">
@@ -232,7 +233,7 @@ function AdminPage() {
         : tab === 'ads' ? (tool === 'approvals' ? <AdminAds /> : <AdsPromotions state={stats} />)
         : tab === 'finance' ? <Finance filters={filters} founder={!!stats.data?.founder} seesMoney={!!stats.data?.seesMoney} />
         : tab === 'prices' ? <AdminPrices />
-        : tab === 'safety' ? (tool === 'tickets' ? <AdminTickets /> : tool === 'deleted' ? <AdminDeleted /> : tool === 'verify' ? <AdminVerification /> : tool === 'reports' ? <SiteReports /> : tool === 'bans' ? <Bans /> : tool === 'ids' ? <AdminIdChecks /> : tool === 'disputes' ? <AdminDisputes /> : <SafetyStats state={stats} />)
+        : tab === 'safety' ? (tool === 'tickets' ? <AdminTickets /> : tool === 'deleted' ? <AdminDeleted /> : tool === 'handovers' ? <AdminHandovers /> : tool === 'verify' ? <AdminVerification /> : tool === 'reports' ? <SiteReports /> : tool === 'bans' ? <Bans /> : tool === 'ids' ? <AdminIdChecks /> : tool === 'disputes' ? <AdminDisputes /> : <SafetyStats state={stats} />)
         : tab === 'platform' ? <Platform />
         : tab === 'reports' ? <ReportsExports filters={filters} founder={!!stats.data?.seesMoney} label={stats.data?.period.label} />
         : tab === 'settings' ? (tool === 'accounts' ? <AdminAccounts /> : tool === 'map' ? <AdminMap /> : tool === 'site' ? <AdminSite /> : tool === 'footer' ? <AdminFooter /> : tool === 'policies' ? <AdminPolicies founder={!!stats.data?.founder} /> : tool === 'limits' ? <AdminLimits /> : tool === 'unlocks' ? <AdminUnlocks /> : <DashboardSettings />)
@@ -334,6 +335,7 @@ function AdminOverview({ users, real, overview, go }) {
   const w = overview?.waiting || {}
   const tasks = [
     { id: 'ids', icon: 'badge-check', n: w.ids, one: 'ID check to look at', many: 'ID checks to look at' },
+    { id: 'safety', tool: 'handovers', icon: 'user-check', n: w.handovers, one: 'handover to look at', many: 'handovers to look at' },
     { id: 'ads', tool: 'approvals', icon: 'tag', n: w.ads, one: 'advert waiting for approval', many: 'adverts waiting for approval' },
     { id: 'disputes', icon: 'flag', n: w.disputes, one: 'job dispute or payment check', many: 'job disputes and payment checks' },
     { id: 'safety', tool: 'reports', icon: 'flag', n: w.reports, one: 'report on a job or person', many: 'reports on jobs and people' },

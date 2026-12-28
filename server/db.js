@@ -1575,6 +1575,28 @@ CREATE TABLE IF NOT EXISTS enforcement (
 );
 CREATE INDEX IF NOT EXISTS enforcement_user ON enforcement (user_id, starts_at);
 CREATE INDEX IF NOT EXISTS enforcement_email ON enforcement (email_hash) WHERE email_hash <> '';
+-- Handing over a community, business or event (server/handover.js). One open
+-- offer at a time for each; the rest is its history.
+CREATE TABLE IF NOT EXISTS handovers (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  title TEXT DEFAULT '',
+  from_id TEXT NOT NULL,
+  to_id TEXT NOT NULL,
+  note TEXT DEFAULT '',
+  stay INTEGER DEFAULT 0,
+  status TEXT NOT NULL,
+  reasons TEXT DEFAULT '[]',
+  team_note TEXT DEFAULT '',
+  decided_by TEXT,
+  created_at BIGINT NOT NULL,
+  expires_at BIGINT NOT NULL,
+  closed_at BIGINT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS handovers_open ON handovers (kind, item_id) WHERE status IN ('offered', 'review');
+CREATE INDEX IF NOT EXISTS handovers_from ON handovers (from_id, created_at);
+CREATE INDEX IF NOT EXISTS handovers_to ON handovers (to_id, created_at);
 -- Privacy choices (server/privacy.js): '' is open, else 'members' or 'connections'.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_scope TEXT DEFAULT '';
 CREATE TABLE IF NOT EXISTS user_mutes (

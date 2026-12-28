@@ -12,6 +12,7 @@ import { useSeo, isSampleId } from '../seo.js'
 import { useCommunities, findCommunity, setCommunityCover, refreshCommunities } from '../communities.js'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
+import { HandOver } from '../components/HandOver.jsx'
 import { Icon } from '../components/Icons.jsx'
 import { Avatar, EventCard, FavoriteButton } from '../components/bits.jsx'
 import { LiveTab, LiveBadge } from '../components/Live.jsx'
@@ -537,10 +538,16 @@ function OwnerTools({ community, role, meta, setMeta }) {
         </div>
       )}
       {role === 'owner' && (
+        <>
         <div className="owner-danger">
-          <span><b>Delete community</b><em>Removes it for everyone. Can’t be undone.</em></span>
+          <span><b>Hand over community</b><em>Give it to someone else. They have to say yes.</em></span>
+          <HandOver kind="community" id={community.id} name={community.name} />
+        </div>
+        <div className="owner-danger">
+          <span><b>Delete community</b><em>Removes it for everyone. You can get it back for a while in Settings → Data.</em></span>
           <button type="button" className="btn danger small" onClick={remove}><Icon name="trash" size={14} /> Delete</button>
         </div>
+        </>
       )}
     </section>
   )

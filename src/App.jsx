@@ -21,6 +21,7 @@ import Home from './pages/Home.jsx'
 // one page's code instead of the whole site's before anything shows
 // (the single 900 KB bundle was most of the mobile LCP; Dec 18).
 const Onboarding = lazy(() => import('./pages/Onboarding.jsx'))
+const Handovers = lazy(() => import('./pages/Handovers.jsx'))
 const Community = lazy(() => import('./pages/Community.jsx'))
 const Profile = lazy(() => import('./pages/Profile.jsx'))
 const Thread = lazy(() => import('./pages/Thread.jsx'))
@@ -630,6 +631,7 @@ export default function App() {
               <Route path="/space" element={<Navigate to="/home" replace />} />
               <Route path="/explore" element={<Explore />} />
               <Route path="/drafts" element={<Drafts />} />
+              <Route path="/handovers" element={<Handovers />} />
               <Route path="/map" element={<MapPage />} />
               <Route path="/suggestions" element={<Suggestions />} />
               <Route path="/communities" element={<Communities />} />
