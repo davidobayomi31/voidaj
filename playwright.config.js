@@ -29,6 +29,9 @@ const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET
 
 export default defineConfig({
   testDir: 'e2e',
+  // The QA robot (e2e/qa) takes much longer, so it has its own GitHub job
+  // (.github/workflows/qa-robot.yml) and only runs when asked: QA=1.
+  testIgnore: process.env.QA ? undefined : /qa\//,
   // Accounts and posts are separate per test, so files can run side by side.
   fullyParallel: true,
   workers: process.env.CI ? 3 : undefined,

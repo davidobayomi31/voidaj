@@ -1279,12 +1279,16 @@ app.get('/api/images/:file', async (req, res) => {
 
 // ── Events ───────────────────────────────────────────────────────────
 // Not suspended, and not in a community that is.
-const OPEN_EVENT = '(suspended_at IS NULL AND (community_id IS NULL OR community_id NOT IN (SELECT id FROM communities WHERE suspended_at IS NOT NULL)))'
+// Events by someone who paused their account, is leaving, or was suspended
+// stay off the lists too, like their posts, jobs and businesses (Dec 28: the
+// events were still there). The event's own page still opens for people going.
+const HOST_HERE = "(COALESCE(creator_id, '') NOT IN (SELECT id FROM users WHERE deleted_at IS NOT NULL OR suspended_at IS NOT NULL))"
+const OPEN_EVENT = `(suspended_at IS NULL AND ${HOST_HERE} AND (community_id IS NULL OR community_id NOT IN (SELECT id FROM communities WHERE suspended_at IS NOT NULL)))`
 app.get('/api/events', async (req, res) => {
   const { community } = req.query
   // Events past their "keep up" time are taken down from the lists.
   const rows = community
-    ? await q.all('SELECT * FROM events WHERE community_id = ? AND suspended_at IS NULL AND (expires_at IS NULL OR expires_at > ?) ORDER BY date, created_at', community, now())
+    ? await q.all(`SELECT * FROM events WHERE community_id = ? AND suspended_at IS NULL AND ${HOST_HERE} AND (expires_at IS NULL OR expires_at > ?) ORDER BY date, created_at`, community, now())
     : await q.all(`SELECT * FROM events WHERE (expires_at IS NULL OR expires_at > ?) AND ${OPEN_EVENT} ORDER BY date, created_at LIMIT 50`, now())
   res.json({ events: rows.map(serializeEvent) })
 })
@@ -1791,12 +1795,20 @@ app.get('/api/feed', async (req, res) => {
   const tab = req.query.tab === 'following' ? 'following' : 'foryou'
   const limit = Math.min(Number(req.query.limit) || 30, 60)
   const me = req.userId ? await getUserById(req.userId) : null
+  // People you've blocked or muted, and posts you've hidden, are left out
+  // before the newest are picked. Taken out afterwards, one busy person you'd
+  // blocked could use up every place and leave the feed empty (Dec 28).
+  const away = [...new Set([...await guard.blockedIds(req.userId), ...await quietIds(req.userId)])]
+  const skipped = [...await hiddenPostIds(req.userId)]
+  const marks = (list) => list.map(() => '?').join(', ')
+  const wanted = `${away.length ? ` AND p.author_id NOT IN (${marks(away)})` : ''}${skipped.length ? ` AND p.id NOT IN (${marks(skipped)})` : ''}`
+  const wantedArgs = [...away, ...skipped]
   let rows
   if (tab === 'following') {
     if (!me) return res.json({ posts: [] })
     rows = await q.all(`SELECT p.* FROM posts p WHERE p.hidden = 0 AND ${notBySample('p.author_id')}
-      AND p.author_id IN (SELECT followee_id FROM follows WHERE follower_id = ?) AND ${openSql('p')}
-      ORDER BY p.created_at DESC LIMIT ?`, req.userId, ...openArgs(req.userId), limit)
+      AND p.author_id IN (SELECT followee_id FROM follows WHERE follower_id = ?) AND ${openSql('p')}${wanted}
+      ORDER BY p.created_at DESC LIMIT ?`, req.userId, ...openArgs(req.userId), ...wantedArgs, limit)
   } else {
     const city = me?.city || ''
     // Members see their own communities' posts; guests see every community's.
@@ -1809,8 +1821,8 @@ app.get('/api/feed', async (req, res) => {
         p.audience = 'public'
         OR (p.audience = 'city' AND LOWER(p.city) = LOWER(?))
         OR ${communities}
-      ) AND ${openSql('p')}`
-    const args = [city, ...(me ? [req.userId] : []), ...openArgs(req.userId)]
+      ) AND ${openSql('p')}${wanted}`
+    const args = [city, ...(me ? [req.userId] : []), ...openArgs(req.userId), ...wantedArgs]
     const real = await q.all(`SELECT p.* FROM posts p LEFT JOIN users u ON u.id = p.author_id
       WHERE ${visible} AND COALESCE(u.is_seed, 0) = 0 ORDER BY p.created_at DESC LIMIT ?`, ...args, limit)
     // Sample posts are hidden unless SHOW_SAMPLES=on (server/samples.js).
@@ -1818,10 +1830,6 @@ app.get('/api/feed', async (req, res) => {
       WHERE ${visible} AND COALESCE(u.is_seed, 0) = 1 ORDER BY p.created_at DESC`, ...args)
     rows = [...real, ...demo]
   }
-  // People you've blocked don't show up in your feed.
-  const blocked = new Set([...await guard.blockedIds(req.userId), ...await quietIds(req.userId)])
-  const skipped = await hiddenPostIds(req.userId)
-  rows = rows.filter((p) => !blocked.has(p.author_id) && !skipped.has(p.id))
   res.json({ posts: await Promise.all(rows.map((p) => serializePost(p, req.userId))) })
 })
 

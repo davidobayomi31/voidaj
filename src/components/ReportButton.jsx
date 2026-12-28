@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
+import { fitMenu } from '../menuFit.js'
 
 const REASONS = ['Spam or self-promotion', 'Harassment or abuse', 'Off-topic', 'Misinformation', 'Breaks community rules']
 // Jobs and people have their own reasons (Dec 3: scam jobs, impersonators).
@@ -36,7 +37,7 @@ export function ReportButton({ targetType, targetId, size = 13, label = 'Report'
         <Icon name="flag" size={size} /> {label}
       </button>
       {open && (
-        <div className="report-menu" role="menu">
+        <div className="report-menu" role="menu" ref={fitMenu}>
           <div className="report-menu-head">Why are you reporting this?</div>
           {(REPORT_REASONS[targetType] || REASONS).map((r) => (
             <button key={r} className="report-reason" onClick={() => file(r)}>{r}</button>

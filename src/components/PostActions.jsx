@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { ReportButton } from './ReportButton.jsx'
+import { fitMenu } from '../menuFit.js'
 import { Icon } from './Icons.jsx'
 import { MediaButtons, MediaTray } from './Media.jsx'
 import { MentionTextarea } from './Mentions.jsx'
@@ -81,7 +82,7 @@ export function PostActions({ post, onDeleted, onHidden, onEdited, size = 15 }) 
       <button type="button" className="report-btn post-actions-btn" onClick={() => (open ? close() : setOpen(true))}
         aria-label="Post actions" aria-expanded={open}><Icon name="more" size={size} /></button>
       {open && (
-        <div className="report-menu post-actions-menu" role="menu">
+        <div className="report-menu post-actions-menu" role="menu" ref={fitMenu}>
           {mine && !post.loomOf && !confirm && (
             <button type="button" className="report-reason" onClick={() => { setOpen(false); setEditing(true) }}><Icon name="edit" size={14} /> Edit post</button>
           )}

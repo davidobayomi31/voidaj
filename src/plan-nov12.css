@@ -1260,9 +1260,15 @@ button.me-tile { border: 0; background: none; font: inherit; font-size: 12px; fo
 /* Spark / Take / Loom / Stash always fit across a phone (they overflowed by
    14px once posts got more padding). */
 @media (max-width: 699px) {
-  .eg-bar { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
-  .eg-act { padding: 0 6px; gap: 5px; min-width: 0; height: 42px; }
+  /* Spark's column is wider: it holds the arrow too, and "Insight" ran out of its box (Dec 28). */
+  .eg-bar { grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .eg-act { padding: 0 4px; gap: 5px; min-width: 0; height: 42px; }
   .eg-spark { min-width: 0; }
+}
+@media (max-width: 380px) {
+  .eg-bar { grid-template-columns: minmax(0, 1.65fr) repeat(3, minmax(0, 1fr)); gap: 3px; }
+  .eg-act { padding: 0 2px; gap: 3px; font-size: 12px; }
+  .eg-more { width: 20px; }
 }
 
 /* "You're all caught up" between new posts and ones you've seen (Dec 3). */

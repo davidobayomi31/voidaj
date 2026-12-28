@@ -454,7 +454,10 @@ export default function Home() {
   const [retry, setRetry] = useState(0)
   const loadNo = useRef(0)
   const postedHere = useRef([])
+  // Not until we know who's signed in: loading once as a visitor and again as
+  // you showed the feed, blanked it, and showed it again (Dec 28).
   useEffect(() => {
+    if (loading) return
     const n = ++loadNo.current
     setSeen(seenSnapshot())
     setFeedError('')
@@ -470,7 +473,7 @@ export default function Home() {
         if (n !== loadNo.current) return
         if (!fresh) { setFeed(null); setFeedError(e.message || 'Couldn’t load posts.') }
       })
-  }, [tab, user?.id, fresh, retry])
+  }, [tab, user?.id, loading, fresh, retry])
   useEffect(() => { api.listPosts().then(setPosts).catch(() => setPosts([])) }, [user])
   useEffect(() => { api.listJobs().then(setJobs).catch(() => setJobs([])) }, [user])
   useEffect(() => {
@@ -555,7 +558,7 @@ export default function Home() {
     return [
       ...list.flatMap((p, n) => [
         ...(old.length && n === unseen.length ? [caughtUp(unseen.length)] : []),
-        <FeedPost key={p.id} post={p} onLoomed={(np) => np.audience !== 'community' && setFeed((f) => [np, ...(f || [])])} />,
+        <FeedPost key={p.id} post={p} onDeleted={() => { postedHere.current = postedHere.current.filter((x) => x.id !== p.id) }} onLoomed={(np) => np.audience !== 'community' && setFeed((f) => [np, ...(f || [])])} />,
         ...rowsAfter(n),
         // A sponsored post after the 4th post, then every 8th.
         ...(feedAds.length && n >= 3 && (n - 3) % gap === 0 ? [<SponsoredPost key={`sp-${n}`} ad={feedAds[((n - 3) / gap) % feedAds.length]} />] : []),

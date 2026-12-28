@@ -964,8 +964,10 @@ a.ad-card, a.phone-ad { color: var(--text); text-decoration: none; }
 /* ── Event details (/event/:id) ─────────────────────────────────────── */
 .evd-page { display: flex; flex-direction: column; gap: 14px; max-width: 860px; }
 .evd-back { align-self: flex-start; }
-.evd-hero { padding: 0; overflow: hidden; display: grid; grid-template-columns: 1fr; }
-@media (min-width: 900px) { .evd-hero { grid-template-columns: 1.1fr 1fr; } }
+.evd-hero { padding: 0; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) { .evd-hero { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); } }
+/* A long word or link in a title pushed the buttons off the card (Dec 28). */
+.evd-main { min-width: 0; overflow-wrap: anywhere; }
 .evd-cover { position: relative; min-height: 220px; background: var(--accent); }
 .evd-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .evd-main { padding: 20px 22px; display: flex; flex-direction: column; gap: 14px; }

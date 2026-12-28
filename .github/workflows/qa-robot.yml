@@ -1,0 +1,88 @@
+# QA robot: opens every page on Android, iPhone and desktop screens and
+# presses every button, tab, switch and menu once (e2e/qa). After each press
+# it looks for errors, server failures, buttons that can't be reached, words
+# squeezed or overlapping, and things running off the screen.
+#
+# It runs on every pull request, against a throwaway site and database made
+# just for it, never voidaj.com. The list of what it found is on the run's
+# Summary page. To run it by hand: Actions → QA robot → Run workflow.
+#
+# Each screen is split into parts that run at the same time.
+name: QA robot
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: qa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  press:
+    name: Press everything (${{ matrix.device }}, part ${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [android-phone, iphone, desktop]
+        part: [1, 2, 3, 4]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: voidaj_e2e
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/voidaj_e2e
+      CI: 'true'
+      QA: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Install the browser
+        run: npx playwright install --with-deps ${{ matrix.device == 'iphone' && 'webkit' || 'chromium' }}
+      - name: Press everything
+        run: npx playwright test e2e/qa --project=${{ matrix.device }} --shard=${{ matrix.part }}/4 --retries=0
+      - name: Keep what it found
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-results-${{ matrix.device }}-${{ matrix.part }}
+          path: |
+            qa-results/
+            playwright-report/
+          retention-days: 14
+
+  report:
+    name: QA robot (all screens)
+    needs: press
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: qa-results-*
+          path: found
+      - name: Write the report
+        run: node scripts/qa-report.mjs found | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Did every part pass?
+        run: test "${{ needs.press.result }}" = "success"
