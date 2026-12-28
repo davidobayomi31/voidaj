@@ -14,12 +14,6 @@ const naira = (n, currency = 'NGN') => {
 }
 const n0 = (v) => (v == null ? '—' : Number(v).toLocaleString())
 const bytes = (b) => (b == null ? '—' : b > 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} KB`)
-const LABELS = {
-  user_registered: 'Signed up', post_published: 'Posts', spark_created: 'Sparks', take_created: 'Takes', loom_created: 'Looms',
-  stash_created: 'Stashes', community_joined: 'Joined a community', event_registered: 'Event RSVPs', job_inquiry: 'Job inquiries',
-  report_submitted: 'Reports', ad_requested: 'Advert requests', promotion_purchased: 'Promotions', business_viewed: 'Business views',
-  content_viewed: 'Post views', ad_impression: 'Advert views', ad_click: 'Advert taps', map_interaction: 'Map use', server_error: 'Server errors',
-}
 
 // ── Filters: Today, 7, 30, 90 days or a custom range, and a place ──
 export const PERIODS = [{ days: 1, label: 'Today' }, { days: 7, label: '7 days' }, { days: 30, label: '30 days' }, { days: 90, label: '90 days' }]
@@ -693,5 +687,3 @@ export function Bans() {
     </div>
   )
 }
-
-export const trackingLabel = (n) => LABELS[n] || n

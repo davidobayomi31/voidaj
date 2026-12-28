@@ -354,15 +354,8 @@
 .live-note { margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--surface-2); }
 .live-door { display: grid; gap: 14px; justify-items: start; }
 .live-door h2, .lr-head h2 { margin: 0; font-size: 19px; overflow-wrap: anywhere; }
-.live-host { display: flex; align-items: center; gap: 10px; margin: 0; }
-.live-host em { display: block; font-style: normal; font-size: 13px; }
 .live-room { display: grid; gap: 16px; }
-.lr-head { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
-.lr-head h2 { flex: 1 1 200px; min-width: 0; }
-.lr-stage { display: grid; gap: 8px; grid-template-columns: 1fr; }
-.lr-stage:not(.n1) { grid-template-columns: 1fr 1fr; }
 .lr-tile { position: relative; margin: 0; aspect-ratio: 16 / 9; display: grid; place-items: center; overflow: hidden; border-radius: 16px; background: #0b0b0d; color: #fff; box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
-.lr-stage:not(.n1) .lr-tile { aspect-ratio: 1; }
 .lr-tile.talking { box-shadow: 0 0 0 2px #22C55E; }
 .lr-tile video { width: 100%; height: 100%; object-fit: cover; }
 .lr-tile video.mirror { transform: scaleX(-1); }

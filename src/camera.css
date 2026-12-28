@@ -158,7 +158,6 @@
 .media-chip-time { position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 6px; background: rgba(0,0,0,.6); color: #fff; font-family: var(--font-mono); font-size: 11px; }
 .media-tray:not(.large) .media-chip-order { display: none; }
 
-
 /* ── Upload progress (src/components/UploadProgress.jsx) ── */
 .upload-progress {
   position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%);
@@ -195,16 +194,6 @@
 .ad-run .job-select { width: auto; }
 .jh-row-link { color: inherit; text-decoration: none; cursor: pointer; }
 .jh-row-link:hover { text-decoration: none; background: var(--surface-2, rgba(0,0,0,.03)); }
-
-/* ── Create menu pictures (Nuel, Dec 6) ── */
-.addhub-tile { position: relative; overflow: hidden; isolation: isolate; }
-.addhub-photo { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
-.addhub-photo img { width: 100%; height: 100%; object-fit: cover; filter: grayscale(1) contrast(1.05); opacity: .55; transition: transform .6s ease; }
-.addhub-photo::after { content: ''; position: absolute; inset: 0; background: linear-gradient(160deg, color-mix(in srgb, var(--tone) 82%, transparent) 0%, color-mix(in srgb, var(--tone) 55%, #000) 100%); mix-blend-mode: multiply; }
-.addhub-photo::before { content: ''; position: absolute; inset: 0; z-index: 1; background: linear-gradient(180deg, transparent 35%, rgba(0,0,0,.45) 100%); }
-.addhub-tile:has(.addhub-photo) { color: #fff; }
-.addhub-tile:has(.addhub-photo) .addhub-tile-text em, .addhub-tile:has(.addhub-photo) .addhub-eg { color: rgba(255,255,255,.88); }
-.addhub-tile:hover .addhub-photo img { transform: scale(1.05); }
 
 /* ── First-visit tips (PageTip.jsx; Nuel, Dec 10) ── */
 .page-tip { display: flex; align-items: flex-start; gap: 12px; margin: 0 0 14px; padding: 12px 14px; border-radius: 16px;

@@ -58,11 +58,6 @@ export function mix(ranked, others, most = 6) {
 }
 
 export function suggestionRoutes(app) {
-  app.get('/api/people/matches', requireAuth, async (req, res) => {
-    const limit = Math.min(Number(req.query.limit) || 24, 60)
-    res.json({ people: readSettings(req.userRow).show.personal ? await matchPeople(req.userRow, { limit }) : [] })
-  })
-
   app.get('/api/suggestions', requireAuth, async (req, res) => {
     const me = req.userRow
     if (!readSettings(me).show.personal) return res.json({ off: true, people: [], communities: [], events: [], jobs: [] })

@@ -100,8 +100,6 @@ input:where(:not([type="checkbox"]):not([type="radio"]):not([type="range"])), se
 .seg { background: var(--glass-fill); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.1), 0 0 0 1px var(--glass-line); }
 .itile { background: var(--gloss), var(--itile, var(--grad)); box-shadow: 0 8px 18px -8px var(--itile-glow, rgba(59, 130, 246, 0.9)), inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -2px 4px rgba(0, 0, 0, 0.12); }
 
-/* My City map: see citymap.css */
-
 @media (prefers-reduced-transparency: reduce) {
   .card, .tile, .shortcut, .sheet, .glass, .sidenav, .ads-rail, .topbar, .mobile-nav { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--surface); }
 }
@@ -159,20 +157,9 @@ input:where(:not([type="checkbox"]):not([type="radio"]):not([type="range"])), se
   }
 
   /* Shortcuts: one row of compact glass pills instead of three tall boxes. */
-  .shortcut-tiles { display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-  .shortcut-tiles::-webkit-scrollbar { display: none; }
   .shortcut { flex: 1 0 auto; flex-direction: row; gap: 8px; padding: 6px 12px 6px 6px; border-radius: 999px; font-size: 13px; }
   .shortcut .itile { width: 30px !important; height: 30px !important; border-radius: 50%; }
   .shortcut .itile .icon { width: 15px; height: 15px; }
-
-  /* Hero: shorter and wider-feeling. */
-  .city-hero { min-height: 0; padding: 18px 18px 22px; border-radius: 20px; }
-  .city-hero-skyline { display: none; }
-  .city-hero-text strong { font-size: 20px; }
-
-  /* Quick actions: smaller, tighter. */
-  .quick-icons .itile { width: 42px !important; height: 42px !important; border-radius: 14px; }
-  .quick-icon { gap: 5px; font-size: 11px; }
 
   /* Cards: a touch tighter and rounder. */
   .card { border-radius: 18px; }

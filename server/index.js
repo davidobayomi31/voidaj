@@ -386,12 +386,6 @@ app.put('/api/me/age', requireAuth, async (req, res) => {
   res.json({ user: await selfUser(await getUserById(req.userId)) })
 })
 
-// The people you've brought to VOIDAJ, for the invite card on My Badges.
-app.get('/api/me/referrals', requireAuth, async (req, res) => {
-  const rows = await q.all('SELECT * FROM users WHERE referred_by = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 50', req.userId)
-  res.json({ count: rows.length, people: rows.map(publicUser) })
-})
-
 app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body || {}
   const row = await getUserByLogin(email || '')
@@ -2342,7 +2336,6 @@ app.get('/api/tags/:tag', async (req, res) => {
   res.json({ tag, posts: await Promise.all(rows.map((p) => serializePost(p, req.userId))) })
 })
 
-// @handle → the member, for mentions.
 // Is this username free? Used by the "pick your username" step and Settings.
 app.get('/api/handle-check', async (req, res) => {
   const h = String(req.query.h || '').trim().replace(/^@/, '').toLowerCase()
@@ -2350,13 +2343,6 @@ app.get('/api/handle-check', async (req, res) => {
   if (await usernameTaken(h, req.userId || null)) return res.json({ available: false, reason: `@${h} is already taken.` })
   const why = await reservedReason(h, req.userId || null)
   res.json({ available: !why, reason: why })
-})
-
-app.get('/api/handles/:handle', async (req, res) => {
-  const h = '@' + String(req.params.handle || '').replace(/^@/, '').toLowerCase().slice(0, 40)
-  const row = await q.get('SELECT * FROM users WHERE LOWER(handle) = ? AND deleted_at IS NULL', h)
-  if (!row) return err(res, 404, 'No one has that handle.')
-  res.json({ user: publicUser(row) })
 })
 
 // People to suggest while typing @ (David, Dec 23: "kind of like Instagram"):

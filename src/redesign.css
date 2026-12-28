@@ -4,14 +4,6 @@
    logo's ink and paper plus terracotta, green and gold (tokens in
    styles.css :root). Flat fills only. */
 
-/* Wordmark: VOIDAJ in spaced capitals, as on the logo. */
-.brand-word {
-  font-family: var(--font-display); font-weight: 800; font-size: 17px;
-  letter-spacing: 0.32em; text-transform: uppercase; color: var(--ink);
-}
-.sidenav-brand .brand-word { font-size: 15px; letter-spacing: 0.26em; }
-.sidenav-brand .brand-name em { color: var(--text-dim); }
-
 /* Buttons: the main action is terracotta; ink stays for quiet emphasis. */
 .btn.primary { background: var(--brand); color: #fff; box-shadow: none; }
 .btn.primary:hover { background: var(--brand-strong); box-shadow: none; }
@@ -21,7 +13,6 @@
 @media (max-width: 680px) {
   .topbar { padding: 10px 16px; gap: 10px; background: rgba(246, 244, 239, 0.96); }
   .topbar-brand { gap: 8px; }
-  .topbar-brand .brand-mark { width: 32px; height: 32px; }
   .page { padding: 0 16px 48px; }
   .mobile-nav { background: rgba(255, 255, 255, 0.97); }
   .mobile-nav a { color: var(--text-dim); font-size: 10.5px; }
@@ -46,18 +37,6 @@
 
 /* ── Home ── */
 .home2 { display: flex; flex-direction: column; gap: 26px; padding-top: 22px; max-width: 1080px; }
-.home-greeting h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
-.home-greeting p { margin-top: 2px; }
-
-.welcome-card {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 14px;
-  background: var(--ink); color: #fff; border-radius: var(--radius); padding: 28px 24px;
-}
-.welcome-card h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; max-width: 22ch; }
-.welcome-card p { color: #c9c4ba; font-size: 14.5px; max-width: 60ch; }
-.welcome-actions { display: flex; gap: 10px; flex-wrap: wrap; }
-.welcome-card .btn.ghost { background: transparent; color: #fff; border-color: #4a4640; }
-.welcome-card .btn.ghost:hover { background: #1f1d1a; }
 
 .home2 .home-search { margin-top: 0; }
 .search-pill {
@@ -68,30 +47,12 @@
 .search-pill:focus-within { border-color: var(--ink); }
 .search-pill input { flex: 1; min-width: 0; border: 0; background: none; font-size: 15px; color: var(--text); outline: none; }
 
-.home-top { display: flex; flex-direction: column; gap: 14px; }
-.city-hero {
-  position: relative; overflow: hidden; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
-  min-height: 156px; padding: 20px 20px 72px; border-radius: var(--radius);
-  background: var(--ink); color: #fff;
-}
-.city-hero-text { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 2px; }
-.city-hero-text strong { font-size: 22px; font-weight: 800; letter-spacing: -0.01em; }
-.city-hero-text span { color: #c9c4ba; font-size: 13.5px; }
-.city-hero-go {
-  position: relative; z-index: 1; display: grid; place-items: center; width: 42px; height: 42px; flex-shrink: 0;
-  border-radius: 50%; background: var(--brand); color: #fff; transition: transform 0.15s;
-}
-.city-hero:hover .city-hero-go { transform: translateX(3px); }
-.city-hero-skyline { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 58px; }
-
-.shortcut-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .shortcut {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
   padding: 16px 8px; border-radius: 18px; background: var(--surface); border: 1px solid var(--border);
   font-size: 13px; font-weight: 600; text-align: center; transition: border-color 0.15s, transform 0.15s;
 }
 .shortcut:hover { border-color: var(--tone); transform: translateY(-2px); }
-.shortcut-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 14px; background: var(--tone-soft); color: var(--tone); }
 
 /* Rows you swipe through on phones. */
 .rail {
@@ -134,39 +95,20 @@
 .person-tile .tile-meta { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; min-height: 2.6em; justify-content: center; }
 .person-tile .btn { align-self: center; }
 
-.quick-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-.quick-action { display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; text-align: center; }
-.quick-action-icon {
-  display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%;
-  background: var(--tone-soft); color: var(--tone); transition: transform 0.15s;
-}
-.quick-action:hover .quick-action-icon { transform: scale(1.06); }
-
 .feed-list { display: flex; flex-direction: column; gap: 12px; }
 
 /* Wider screens: the same pieces, side by side and in grids. */
 @media (min-width: 900px) {
   .home2 { gap: 34px; padding-top: 30px; }
-  .home-greeting h1, .welcome-card h1 { font-size: 32px; }
-  .home-top { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: stretch; }
-  .city-hero { min-height: 200px; padding: 26px 26px 96px; }
-  .city-hero-skyline { height: 80px; }
-  .city-hero-text strong { font-size: 28px; }
-  .shortcut-tiles { grid-template-columns: 1fr; }
   .shortcut { flex-direction: row; justify-content: flex-start; padding: 12px 16px; font-size: 14px; }
   .rail { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin: 0; padding: 0; overflow: visible; }
   .rail > * { width: auto; }
   .rail > :nth-child(n + 9) { display: none; }
-  .quick-actions { grid-template-columns: repeat(4, minmax(0, 140px)); justify-content: start; gap: 18px; }
 }
 
 /* ── Page heads and filter chips (My City and others) ── */
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-top: 24px; }
 .page-head h1 { display: flex; align-items: center; gap: 8px; font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
-.city-chip {
-  display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px; border-radius: var(--radius-pill);
-  background: var(--green-soft); color: var(--green); font-size: 13px; font-weight: 700; white-space: nowrap;
-}
 .chip-row { display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden; margin: 16px -16px 0; padding: 0 16px 4px; scrollbar-width: none; }
 .chip-row::-webkit-scrollbar { display: none; }
 .chip-row button {
@@ -176,7 +118,6 @@
 }
 .chip-row button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
 @media (min-width: 681px) { .chip-row { margin: 18px 0 0; padding: 0; flex-wrap: wrap; } }
-.city-page .section { margin-top: 26px; }
 
 /* On phones the Companion is just the eagle, so it covers less of the page. */
 @media (max-width: 680px) {
@@ -184,17 +125,6 @@
   .assistant-fab span { display: none; }
   .assistant-fab .eagle { margin: 0; width: 38px; height: 38px; }
 }
-
-/* ── Quick Jobs: Find work / Find people ── */
-.view-switch {
-  display: inline-flex; gap: 4px; margin-top: 20px; padding: 4px;
-  background: var(--surface-2); border-radius: var(--radius-pill);
-}
-.view-switch button {
-  display: inline-flex; align-items: center; gap: 7px; padding: 9px 18px; border: 0;
-  border-radius: var(--radius-pill); background: none; color: var(--text-dim); font-size: 14px; font-weight: 700;
-}
-.view-switch button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
 
 .job-people { margin-top: 18px; }
 .job-people-intro { font-size: 13.5px; max-width: 62ch; }
@@ -245,7 +175,6 @@
 .pro-who { display: flex; gap: 14px; align-items: center; }
 .pro-name { display: inline-flex; align-items: center; gap: 5px; font-family: var(--font-display); font-weight: 800; font-size: 17px; color: var(--ink); }
 .pro-name:hover { text-decoration: underline; }
-.pro-tick { color: var(--green); }
 .pro-title { font-size: 13px; color: var(--text-dim); }
 .pro-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 3px; font-size: 12.5px; color: var(--text-dim); }
 .pro-meta span { display: inline-flex; align-items: center; gap: 4px; }
@@ -266,12 +195,6 @@
 
 /* ── Admin ── */
 .admin-page { max-width: 1240px; }
-.admin-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin-top: 20px; }
-.admin-stat { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; }
-.admin-stat b { font-family: var(--font-display); font-size: 26px; font-weight: 800; line-height: 1.1; }
-.admin-stat span { font-size: 12.5px; color: var(--text-dim); }
-.admin-stat:first-child { background: var(--ink); border-color: var(--ink); color: #fff; }
-.admin-stat:first-child span { color: #c9c4ba; }
 .admin-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin: 22px 0 12px; }
 .admin-tools .search-pill { flex: 1; min-width: 240px; max-width: 460px; height: 42px; }
 .admin-check { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; }
@@ -311,50 +234,20 @@
 .acct-card footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; padding-top: 6px; }
 .acct-form { display: flex; flex-direction: column; gap: 10px; padding: 18px; margin-bottom: 16px; max-width: 640px; }
 .acct-form textarea { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
-.admin-page .view-switch { margin-top: 16px; }
 
 /* ── Profile ── */
 .pf { max-width: 920px; padding-top: 18px; }
-.pf-hero {
-  position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-  overflow: hidden; padding: 0 20px 20px; display: flex; flex-direction: column; gap: 14px;
-}
-.pf-cover { height: 130px; margin: 0 -20px; background: var(--pf); }
-.pf-cover svg { display: block; width: 100%; height: 100%; }
-.pf-gear {
-  position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 36px; height: 36px;
-  border-radius: 50%; background: rgba(255, 255, 255, 0.92); color: var(--ink);
-}
-.pf-photo { position: relative; align-self: flex-start; margin-top: -62px; border-radius: 50%; background: var(--surface); }
-.pf-photo .avatar { border: 4px solid var(--surface); box-shadow: 0 6px 18px -10px rgba(0, 0, 0, 0.45); }
 .pf-tick {
   position: absolute; right: 2px; bottom: 6px; display: grid; place-items: center; width: 28px; height: 28px;
   border-radius: 50%; background: var(--green); color: #fff; border: 3px solid var(--surface);
 }
-.pf-id h1 { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
 .pf-handle { color: var(--text-dim); font-size: 14px; }
 .pf-headline { margin-top: 6px; font-size: 15px; }
 .pf-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: 13px; color: var(--text-dim); }
 .pf-meta span { display: inline-flex; align-items: center; gap: 5px; }
 
-.pf-stats { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft); }
-.pf-stats > div { display: flex; flex-direction: column; align-items: center; padding: 12px 4px; }
-.pf-stats > div + div { border-left: 1px solid var(--border-soft); }
-.pf-stats b { font-family: var(--font-display); font-size: 22px; font-weight: 800; line-height: 1.1; }
-.pf-stats span { font-size: 12.5px; color: var(--text-dim); }
-
-.pf-actions { display: flex; gap: 10px; align-items: center; }
-.pf-actions .btn { flex: 1; }
-.pf-actions .fav-btn { flex: 0 0 auto; width: 40px; height: 40px; }
-.pf-id-link { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; font-size: 13.5px; font-weight: 700; color: var(--brand-strong); }
 .pf-badges { display: flex; flex-wrap: wrap; gap: 8px; }
-.pf-badge {
-  display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: var(--radius-pill);
-  background: var(--tone-soft); color: var(--tone); font-size: 12.5px; font-weight: 700;
-}
-.pf-badge.tone-ink { background: var(--surface-2); color: var(--ink); }
 
-.pf .profile-voice-tabs { margin-top: 16px; }
 .pf-tabs { display: flex; gap: 4px; margin-top: 18px; border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .pf-tabs::-webkit-scrollbar { display: none; }
 .pf-tabs button {
@@ -398,14 +291,6 @@
 }
 .pf-impact-tile b { font-family: var(--font-display); font-size: 24px; font-weight: 800; line-height: 1.1; }
 .pf-impact-tile span { font-size: 12.5px; color: var(--text-dim); }
-
-@media (min-width: 760px) {
-  .pf-hero { padding: 0 28px 24px; }
-  .pf-cover { height: 180px; margin: 0 -28px; }
-  .pf-photo { margin-top: -70px; }
-  .pf-id h1 { font-size: 32px; }
-  .pf-actions .btn { flex: 0 0 auto; }
-}
 @media (max-width: 520px) {
   .pf-impact { grid-template-columns: repeat(2, 1fr); }
 }
@@ -420,7 +305,6 @@
 .id-card-top { display: flex; align-items: center; gap: 10px; }
 .id-card-top .voidaj-logo circle { fill: #fff; }
 .id-card-top .voidaj-logo g { fill: var(--ink); }
-.id-card-top .brand-word { color: #fff; font-size: 16px; }
 .id-card-kind { margin-left: auto; padding: 3px 10px; border: 1px solid #4a4640; border-radius: var(--radius-pill); font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.2em; color: #c9c4ba; }
 .id-card-person { display: flex; align-items: center; gap: 16px; }
 .id-photo { display: inline-flex; flex-shrink: 0; border-radius: 50%; background: #fff; }
@@ -428,13 +312,8 @@
 .id-card-person > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .id-card-name { font-family: var(--font-display); font-size: 24px; font-weight: 800; letter-spacing: -0.01em; }
 .id-card-handle { color: #c9c4ba; font-size: 14px; }
-.id-card-title { color: #e8e4dc; font-size: 13.5px; }
-.id-card-bottom { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
-.id-card-status { display: flex; flex-direction: column; gap: 6px; font-size: 13px; min-width: 0; }
 .id-verified { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 5px 11px; border-radius: var(--radius-pill); background: var(--green); color: #fff; font-weight: 700; }
 .id-unverified { align-self: flex-start; padding: 5px 11px; border-radius: var(--radius-pill); border: 1px solid #4a4640; color: #c9c4ba; }
-.id-card-city { display: inline-flex; align-items: center; gap: 5px; color: #c9c4ba; }
-.id-card-url { font-family: var(--font-mono); font-size: 11.5px; color: #8f897e; overflow-wrap: anywhere; }
 .id-qr { flex-shrink: 0; width: 132px; height: 132px; padding: 8px; background: #fff; border-radius: 14px; }
 .id-qr svg { display: block; width: 100%; height: 100%; }
 .id-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }

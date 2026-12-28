@@ -282,27 +282,6 @@ export function PostCard({ post, community, because }) {
   )
 }
 
-export function OpportunityCard({ opp, shared = [], source, because }) {
-  const community = findCommunity(opp.via)
-  return (
-    <div className="card opp-card">
-      <div className="opp-type">{opp.type}</div>
-      <div className="card-title">{opp.title}</div>
-      <div className="meta-dim">{opp.org}</div>
-      <p className="card-desc">{opp.detail}</p>
-      <Trace shared={shared} source={source} because={because} />
-      <div className="card-actions">
-        {community && (
-          <Link to={`/community/${community.id}`} className="meta-dim">
-            via <span style={{ color: community.accent }}>{community.name}</span>
-          </Link>
-        )}
-        <button className="btn primary small">I’m interested</button>
-      </div>
-    </div>
-  )
-}
-
 export function SectionHead({ icon, title, sub, action }) {
   return (
     <div className="section-head">

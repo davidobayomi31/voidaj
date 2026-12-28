@@ -58,7 +58,6 @@ export const register = (body) => req('/auth/register', { method: 'POST', body }
 export const resendSignupCode = (email) => req('/auth/register/resend', { method: 'POST', body: { email } })
 // `age` is { over16: true } (the tick box) or an older date-of-birth string.
 export const setAge = (age, ref, country) => req('/me/age', { method: 'PUT', body: { ...(typeof age === 'string' ? { birthDate: age } : age), ref, country } }).then((d) => d.user)
-export const myReferrals = () => req('/me/referrals')
 // Referral unlocks (server/unlocks.js): the tiers, where you stand, and the
 // custom title Resident unlocks.
 export const unlockTiers = () => req('/unlocks')
@@ -193,7 +192,6 @@ export const deleteComment = (id) => req(`/comments/${encodeURIComponent(id)}`, 
 export const hidePost = (id) => req(`/posts/${encodeURIComponent(id)}/hide`, { method: 'POST' })
 export const unhidePost = (id) => req(`/posts/${encodeURIComponent(id)}/hide`, { method: 'DELETE' })
 export const suggestions = () => req('/suggestions')
-export const peopleMatches = () => req('/people/matches').then((d) => d.people)
 // Attachments are uploaded first; the post carries only their links (src/upload.js).
 const withMedia = async (body, purpose) => (body?.media?.length ? { ...body, media: await prepareMedia(body.media, purpose) } : body)
 export const editPost = async (id, body) => req(`/posts/${encodeURIComponent(id)}`, { method: 'PATCH', body: await withMedia(body, 'post') }).then((d) => d.post)
@@ -276,7 +274,6 @@ export const listAds = (params = {}) => {
   return req(`/ads${qs ? `?${qs}` : ''}`).then((d) => d.ads)
 }
 export const getAd = (id) => req(`/ads/${id}`).then((d) => d.ad)
-export const listMyAds = () => req('/ads/mine').then((d) => d.ads)
 export const mapItems = (params) => req(`/map?${new URLSearchParams(params)}`)
 export const mapPlace = (words) => req(`/map/place?q=${encodeURIComponent(words)}`).then((d) => d.place)
 export const adminPaySafety = () => req('/admin/pay-safety')
@@ -315,7 +312,6 @@ export const spark = (postId, kind) => req(`/posts/${postId}/spark`, { method: '
 export const postsSeen = (ids) => req('/posts/seen', { method: 'POST', body: { ids } })
 export const loom = (postId, body) => req(`/posts/${postId}/loom`, { method: 'POST', body }).then((d) => d.post)
 export const tagPosts = (tag) => req(`/tags/${encodeURIComponent(tag)}`)
-export const userByHandle = (handle) => req(`/handles/${encodeURIComponent(handle.replace(/^@/, ''))}`).then((d) => d.user)
 export const eventsMap = () => req('/events/map').then((d) => d.events)
 export const searchPeople = (q = '', { city, checked } = {}) => req(`/people/search?${new URLSearchParams({ q, ...(city ? { city } : {}), ...(checked ? { checked: '1' } : {}) })}`).then((d) => d.people)
 export const searchHandles = (q) => req(`/handles?q=${encodeURIComponent(q)}`).then((d) => d.users)
@@ -405,7 +401,6 @@ export const userReviews = (userId) => req(`/users/${userId}/reviews`)
 export const adminDisputes = () => req('/admin/disputes').then((d) => d.disputes)
 export const resolveDispute = (id, body) => req(`/admin/disputes/${id}/resolve`, { method: 'POST', body: typeof body === 'string' ? { outcome: body } : body })
 export const adminDispute = (id) => req(`/admin/disputes/${id}`)
-export const adminJobRecord = (id) => req(`/admin/jobs/${id}/record`)
 export const adminFlags = () => req('/admin/flags').then((d) => d.flags)
 export const clearFlag = (id) => req(`/admin/flags/${id}/clear`, { method: 'POST' })
 
