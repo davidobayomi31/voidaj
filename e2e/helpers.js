@@ -25,6 +25,8 @@ export const test = base.extend({
     // The tour would cover the page on a first visit.
     await page.addInitScript(() => { try { localStorage.setItem('voidaj_tour_done', '1') } catch { /* private mode */ } })
     await use(page)
+    // An answer a test was still changing when it ended isn't a failure.
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
     expect(problems, 'errors while the test ran').toEqual([])
   },
 })
