@@ -1597,6 +1597,58 @@ CREATE TABLE IF NOT EXISTS handovers (
 CREATE UNIQUE INDEX IF NOT EXISTS handovers_open ON handovers (kind, item_id) WHERE status IN ('offered', 'review');
 CREATE INDEX IF NOT EXISTS handovers_from ON handovers (from_id, created_at);
 CREATE INDEX IF NOT EXISTS handovers_to ON handovers (to_id, created_at);
+-- Emails founders send to a group, and what happened to each (server/mailings.js).
+CREATE TABLE IF NOT EXISTS mailings (
+  id TEXT PRIMARY KEY,
+  status TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  heading TEXT DEFAULT '',
+  preheader TEXT DEFAULT '',
+  body TEXT NOT NULL,
+  link TEXT DEFAULT '',
+  link_label TEXT DEFAULT '',
+  audience TEXT NOT NULL,
+  trigger_on TEXT DEFAULT '',
+  trigger_days INTEGER DEFAULT 0,
+  send_at BIGINT,
+  created_by TEXT,
+  created_at BIGINT NOT NULL,
+  started_at BIGINT,
+  finished_at BIGINT
+);
+CREATE TABLE IF NOT EXISTS mailing_sends (
+  mailing_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  at BIGINT NOT NULL,
+  sent_at BIGINT,
+  resend_id TEXT,
+  PRIMARY KEY (mailing_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS mailing_sends_resend ON mailing_sends (resend_id);
+CREATE INDEX IF NOT EXISTS mailing_sends_sent ON mailing_sends (sent_at);
+CREATE INDEX IF NOT EXISTS mailing_sends_user ON mailing_sends (user_id);
+-- Questions a few at a time and their answers (server/asks.js).
+CREATE TABLE IF NOT EXISTS ask_questions (
+  id TEXT PRIMARY KEY,
+  place TEXT NOT NULL,
+  words TEXT NOT NULL,
+  many INTEGER DEFAULT 1,
+  options TEXT NOT NULL,
+  after_days INTEGER DEFAULT 0,
+  every_days INTEGER DEFAULT 0,
+  active INTEGER DEFAULT 1,
+  created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ask_answers (
+  user_id TEXT NOT NULL,
+  question_id TEXT NOT NULL,
+  picked TEXT NOT NULL,
+  added TEXT DEFAULT '[]',
+  at BIGINT NOT NULL,
+  PRIMARY KEY (user_id, question_id)
+);
 -- Notices around the site and who agreed to which words (server/site-notes.js).
 CREATE TABLE IF NOT EXISTS site_notes (
   id TEXT PRIMARY KEY,

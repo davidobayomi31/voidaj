@@ -59,7 +59,7 @@ export async function offWords(id) {
 
 // What still works in each mode, whoever is asking: signing in, the admin
 // pages, money that's already on its way, and the site's own schedulers.
-const ALWAYS = /^\/(site|health|admin|cron|paystack\/webhook|payments\/verify|footer|email\/off|support|auth\/(me|login|logout|logout-others|forgot|reset|password|email-code|confirm-email|providers|google|apple))(\/|$)/
+const ALWAYS = /^\/(site|health|admin|cron|paystack\/webhook|resend\/webhook|payments\/verify|footer|email\/off|support|auth\/(me|login|logout|logout-others|forgot|reset|password|email-code|confirm-email|providers|google|apple))(\/|$)/
 const READ_ONLY_OK = /^\/(push\/off|reports|track|notices\/read|notifications\/seen|posts\/seen|statuses\/[^/]+\/view|businesses\/[^/]+\/listings\/[^/]+\/view|me\/pause)$/
 
 export function siteGate(app) {

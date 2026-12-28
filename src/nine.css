@@ -36,3 +36,19 @@
 .note-list { list-style: none; margin: 14px 0 0; padding: 0; } .note-list > li { padding: 14px 0; border-top: 1px solid var(--border); } .note-list > li.off > p { opacity: 0.55; } .note-list > li p { margin: 4px 0 8px; overflow-wrap: anywhere; }
 .note-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .note-row > span { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; } .note-row .settings-toggle { padding: 0; border: 0; flex: none; }
 .note-form { margin: 14px 0; } .note-people { list-style: none; margin: 10px 0 0; padding: 0; font-size: 13.5px; } .note-people li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; } .note-people em { font-style: normal; color: var(--text-dim); }
+.fd-panel > .btn.primary.small { align-self: flex-start; justify-self: start; }
+
+/* Questions (Asks.jsx) */
+.ask-here { padding: 16px 18px; margin: 14px 0; } .ask-here h3 { margin: 0 0 12px; font-size: 16px; } .ask-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; } .ask-foot .meta-dim { font-size: 12.5px; }
+.ask-mine { padding: 12px 0; border-top: 1px solid var(--border); } .ask-mine:first-child { border-top: 0; padding-top: 0; } .ask-mine > b { display: block; margin-bottom: 8px; }
+.ask-opts { display: grid; gap: 10px; } .ask-opts > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .ask-opts input { flex: 1 1 180px; min-width: 0; } .ask-opts select { flex: 0 1 170px; min-width: 0; } .ask-tags { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+.ask-opts input, .ask-new input { min-height: 42px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 16px; } .ask-more { justify-self: start; align-self: flex-start; }
+.ask-stats { list-style: none; margin: 6px 0 12px; padding: 0; display: grid; gap: 6px; font-size: 13.5px; } .ask-stats li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(60px, 30%) 34px; gap: 10px; align-items: center; } .ask-stats b { text-align: right; }
+.ask-stats i { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--text) var(--p), var(--border) var(--p)); }
+.ask-new { display: flex; gap: 8px; margin-top: 14px; } .ask-new input { flex: 0 1 260px; min-width: 0; }
+/* A picked choice lost its words in the dark theme: white on white. */
+.settings-tags .settings-tag.on, .ask-tags .settings-tag.on { background: var(--ink); border-color: var(--ink); color: var(--on-brand); }
+
+/* Group emails (AdminMailings.jsx) */
+.mail-actions { flex-wrap: wrap; } .mail-look { display: grid; gap: 10px; } .mail-look p { display: grid; gap: 2px; margin: 0; overflow-wrap: anywhere; } .mail-look iframe { width: 100%; height: 460px; border: 1px solid var(--border); border-radius: 12px; background: #f4f4f6; }
+.mail-checks { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; } .mail-checks li { display: flex; align-items: center; gap: 8px; }

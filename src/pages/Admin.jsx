@@ -27,6 +27,8 @@ import {
 import { TwoStepGate, AdminTickets, AdminVerification, AdminPolicies, AdminLimits } from '../components/Dec18.jsx'
 import AdminUnlocks from '../components/AdminUnlocks.jsx'
 import { NameBadges } from '../components/Badges.jsx'
+import { AdminMailings } from '../components/AdminMailings.jsx'
+import { AdminAsks } from '../components/Asks.jsx'
 import { AdminNotes } from '../components/Notes.jsx'
 
 const DAY = 24 * 3600 * 1000
@@ -59,7 +61,7 @@ const GROUPS = ['', 'Growth', 'Activity', 'Money', 'Trust', 'System']
 const SECTIONS = [
   { id: 'overview', group: '', icon: 'home', label: 'Overview', blurb: 'The most important numbers, and what needs you today.', stats: true },
   { id: 'users', group: 'Growth', icon: 'users', label: 'Users & Growth', short: 'Users', blurb: 'Who joined, who is active, and who comes back.', stats: true,
-    tools: [['stats', 'Numbers'], ['members', 'Members'], ['usernames', 'Usernames'], ['trends', 'Sign-up path']] },
+    tools: [['stats', 'Numbers'], ['members', 'Members'], ['usernames', 'Usernames'], ['trends', 'Sign-up path'], ['emails', 'Emails']] },
   { id: 'geo', group: 'Growth', icon: 'globe', label: 'Geographic Analytics', short: 'Places', blurb: 'Where members are and where things happen.', stats: true },
   { id: 'engagement', group: 'Activity', icon: 'zap', label: 'Engagement & Content', short: 'Engagement', blurb: 'Posts, Sparks, Takes, Looms and Stashes.', stats: true },
   { id: 'community', group: 'Activity', icon: 'community', label: 'Communities & Events', short: 'Communities', blurb: 'How communities and events are doing, and tools to suspend or remove one.', stats: true,
@@ -75,7 +77,7 @@ const SECTIONS = [
   { id: 'platform', group: 'System', icon: 'trending-up', label: 'Platform Performance', short: 'Platform', blurb: 'Errors, storage and alerts.' },
   { id: 'reports', group: 'System', icon: 'file-text', label: 'Reports & Exports', short: 'Exports', blurb: 'Download the numbers as spreadsheets.', stats: true },
   { id: 'settings', group: 'System', icon: 'settings', label: 'Dashboard Settings', short: 'Settings', blurb: 'Who can see what, the audit log, and company accounts.',
-    tools: [['access', 'Access & audit log'], ['site', 'Site switches'], ['alerts', 'Notifications'], ['notices', 'Notices'], ['policies', 'Policies'], ['limits', 'Limits'], ['unlocks', 'Referral unlocks'], ['map', 'Map'], ['footer', 'Footer'], ['accounts', 'Company accounts']] },
+    tools: [['access', 'Access & audit log'], ['site', 'Site switches'], ['alerts', 'Notifications'], ['notices', 'Notices'], ['questions', 'Questions'], ['policies', 'Policies'], ['limits', 'Limits'], ['unlocks', 'Referral unlocks'], ['map', 'Map'], ['footer', 'Footer'], ['accounts', 'Company accounts']] },
 ]
 // Old links (?tab=members and so on) still land in the right place.
 const OLD_TABS = { members: ['users', 'members'], usernames: ['users', 'usernames'], analytics: ['users', 'trends'], ids: ['safety', 'ids'], disputes: ['safety', 'disputes'], accounts: ['settings', 'accounts'] }
@@ -227,6 +229,7 @@ function AdminPage() {
         : tab === 'users' && tool === 'stats' ? <UsersGrowth state={stats} />
         : tab === 'users' && tool === 'usernames' ? <AdminUsernames />
         : tab === 'users' && tool === 'trends' ? <AdminAnalytics />
+        : tab === 'users' && tool === 'emails' ? <AdminMailings />
         : tab === 'geo' ? <Geographic state={stats} />
         : tab === 'engagement' ? <Engagement state={stats} />
         : tab === 'community' ? (tool === 'manage' ? <AdminManage /> : <CommunitiesEvents state={stats} />)
@@ -238,7 +241,7 @@ function AdminPage() {
         : tab === 'safety' ? (tool === 'tickets' ? <AdminTickets /> : tool === 'deleted' ? <AdminDeleted /> : tool === 'handovers' ? <AdminHandovers /> : tool === 'verify' ? <AdminVerification /> : tool === 'reports' ? <SiteReports /> : tool === 'bans' ? <Bans /> : tool === 'ids' ? <AdminIdChecks /> : tool === 'disputes' ? <AdminDisputes /> : <SafetyStats state={stats} />)
         : tab === 'platform' ? <Platform />
         : tab === 'reports' ? <ReportsExports filters={filters} founder={!!stats.data?.seesMoney} label={stats.data?.period.label} />
-        : tab === 'settings' ? (tool === 'accounts' ? <AdminAccounts /> : tool === 'map' ? <AdminMap /> : tool === 'site' ? <AdminSite /> : tool === 'alerts' ? <AdminAlerts /> : tool === 'notices' ? <AdminNotes /> : tool === 'footer' ? <AdminFooter /> : tool === 'policies' ? <AdminPolicies founder={!!stats.data?.founder} /> : tool === 'limits' ? <AdminLimits /> : tool === 'unlocks' ? <AdminUnlocks /> : <DashboardSettings />)
+        : tab === 'settings' ? (tool === 'accounts' ? <AdminAccounts /> : tool === 'map' ? <AdminMap /> : tool === 'site' ? <AdminSite /> : tool === 'alerts' ? <AdminAlerts /> : tool === 'notices' ? <AdminNotes /> : tool === 'questions' ? <AdminAsks /> : tool === 'footer' ? <AdminFooter /> : tool === 'policies' ? <AdminPolicies founder={!!stats.data?.founder} /> : tool === 'limits' ? <AdminLimits /> : tool === 'unlocks' ? <AdminUnlocks /> : <DashboardSettings />)
         : <>
 
       <div className="admin-tools">

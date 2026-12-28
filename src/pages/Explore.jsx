@@ -20,6 +20,7 @@ import { BusinessCard } from '../components/BusinessBits.jsx'
 import { SearchFilters } from '../components/SearchFilters.jsx'
 import { filterResults, inUse, readFilters } from '../searchFilters.js'
 import PageTip from '../components/PageTip.jsx'
+import { AskHere } from '../components/Asks.jsx'
 import { Slider } from '../components/Slider.jsx'
 
 const KINDS = [
@@ -372,6 +373,7 @@ export default function Explore() {
           </Link>
         )}
       </header>
+      <AskHere place="explore" />
 
       <div className="explore-search">
         <Icon name="search" size={18} />

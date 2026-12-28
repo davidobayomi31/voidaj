@@ -49,6 +49,14 @@ export async function matchPeople(me, { limit = 24 } = {}) {
   return out.sort((a, b) => b.score - a.score).slice(0, limit).map((x) => x.person)
 }
 
+// About seven in ten fit what someone likes; the rest are something new, so
+// a page never becomes only more of the same (Nuel, Dec 26).
+export function mix(ranked, others, most = 6) {
+  const fresh = Math.min(others.length, most - Math.round(most * 0.7))
+  if (!ranked.length) return []
+  return [...ranked.slice(0, most - fresh), ...others.slice(0, fresh).map((x) => ({ ...x, why: 'Something different' }))]
+}
+
 export function suggestionRoutes(app) {
   app.get('/api/people/matches', requireAuth, async (req, res) => {
     const limit = Math.min(Number(req.query.limit) || 24, 60)
@@ -73,20 +81,22 @@ export function suggestionRoutes(app) {
     const inCommunity = new Set(joined.map((r) => r.community_id))
     const today = new Date().toISOString().slice(0, 10)
 
-    const communities = comms.filter((c) => !inCommunity.has(c.id)).map((c) => {
+    const allComms = comms.filter((c) => !inCommunity.has(c.id)).map((c) => {
       const shared = list(c.tags).filter((t) => myInterests.has(t))
       const sameCity = !!myCity && norm(c.city) === myCity
       const why = [shared.length ? `Matches ${sentence(shown(shared))}` : '', sameCity ? `In ${c.city}` : ''].filter(Boolean).join(' · ')
       return { row: c, score: shared.length * 3 + (sameCity ? 2 : 0), why }
-    }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 6)
+    }).sort((a, b) => b.score - a.score || (Number(b.row.member_count) || 0) - (Number(a.row.member_count) || 0))
+    const communities = mix(allComms.filter((x) => x.score > 0), allComms.filter((x) => !x.score))
 
-    const events = evs.filter((e) => e.date >= today && e.creator_id !== me.id).map((e) => {
+    const allEvents = evs.filter((e) => e.date >= today && e.creator_id !== me.id).map((e) => {
       const sameCity = !!myCity && norm(e.city) === myCity
       const cat = norm(e.category)
       const likes = !!cat && [...myInterests].some((i) => i.includes(cat) || cat.includes(i))
       const why = [likes ? `Fits your interest in ${e.category}` : '', sameCity ? `In ${e.city}` : ''].filter(Boolean).join(' · ')
       return { row: e, score: (likes ? 3 : 0) + (sameCity ? 2 : 0), why }
-    }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score || a.row.date.localeCompare(b.row.date)).slice(0, 6)
+    }).sort((a, b) => b.score - a.score || a.row.date.localeCompare(b.row.date))
+    const events = mix(allEvents.filter((x) => x.score > 0), allEvents.filter((x) => !x.score && x.row.format === 'online'))
 
     const jobMatches = jobs.map((j) => {
       const skill = mySkills.includes(norm(j.category))

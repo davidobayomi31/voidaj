@@ -98,7 +98,7 @@ ${codeBlock(code)}
 const firstName = (name) => String(name || '').trim().split(/\s+/)[0] || 'there'
 
 // `off` is the link that stops this kind of email, where there is one.
-export function noticeEmail({ subject, name, heading, paragraphs, callout, preheader, off }) {
+export function noticeEmail({ subject, name, heading, paragraphs, callout, preheader, off, button }) {
   const first = firstName(name)
   const p = (t, extra = '') => `        <p style="margin:0 0 16px;font-size:15px;line-height:23px;color:#44444d;${extra}">${esc(t)}</p>`
   const box = callout
@@ -107,9 +107,10 @@ export function noticeEmail({ subject, name, heading, paragraphs, callout, prehe
   const body = `        <p style="margin:0 0 12px;font-size:22px;line-height:28px;font-weight:700;">${esc(heading)}</p>
         <p style="margin:0 0 16px;font-size:15px;line-height:23px;color:#44444d;">Hi ${esc(first)},</p>
 ${paragraphs.map((t) => p(t)).join('\n')}
-${box}
+${box}${button ? `
+        <p style="margin:8px 0 24px;"><a href="${esc(button.url)}" style="display:inline-block;background:#111114;color:#ffffff;border-radius:999px;padding:12px 28px;font-size:15px;line-height:20px;font-weight:700;text-decoration:none;">${esc(button.label)}</a></p>` : ''}
         <p style="margin:8px 0 0;font-size:15px;line-height:23px;color:#44444d;">The VOIDAJ team</p>`
-  const text = `Hi ${first},\n\n${paragraphs.join('\n\n')}${callout ? `\n\n${callout.label}: ${callout.text}` : ''}\n\nThe VOIDAJ team · hello@voidaj.com${off ? `\n\nStop emails like this: ${off}` : ''}`
+  const text = `Hi ${first},\n\n${paragraphs.join('\n\n')}${callout ? `\n\n${callout.label}: ${callout.text}` : ''}${button ? `\n\n${button.label}: ${button.url}` : ''}\n\nThe VOIDAJ team · hello@voidaj.com${off ? `\n\nStop emails like this: ${off}` : ''}`
   return { subject, text, html: layout({ preheader: preheader || heading, body, off }) }
 }
 

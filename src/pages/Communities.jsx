@@ -13,6 +13,7 @@ import { ReachChips, useReach } from '../components/Reach.jsx'
 import { inReach } from '../countries.js'
 import PageTip from '../components/PageTip.jsx'
 import { SiteNote } from '../components/Notes.jsx'
+import { AskHere } from '../components/Asks.jsx'
 
 const TABS = [
   { id: 'foryou', label: 'For You' },
@@ -99,6 +100,7 @@ export default function Communities() {
     <div className="page cm-page">
       <PageTip id="communities" title="Find your people">Join a community to see its posts in your feed. Can’t find one for your area? Start it.</PageTip>
       <SiteNote place="communities" />
+      <AskHere place="communities" />
       <Link to="/communities/new" className="card cm-create card-link">
         <IconTile name="plus" tone="grad" size={44} />
         <span><b>Start a community</b><em>Bring people together around a place or a passion</em></span>

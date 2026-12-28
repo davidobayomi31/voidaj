@@ -154,6 +154,23 @@ export async function sendMail(to, subject, text, html, headers) {
   return { sent: await resendOk(r, subject) }
 }
 
+// Up to 100 at once, each to one person. Gives back Resend's `ids`, `refused`
+// when none of them went, or `unsure` when there was no clear answer.
+export async function sendMany(mails, key) {
+  if (!emailReady()) {
+    if (process.env.NODE_ENV !== 'test') console.log(`[email] ${mails.length} group emails: ${mails[0]?.subject}`)
+    return { refused: true }
+  }
+  const r = await fetch('https://api.resend.com/emails/batch', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY.trim()}`, 'Content-Type': 'application/json', 'Idempotency-Key': key },
+    body: JSON.stringify(mails.map(({ to, subject, text, html, headers }) => ({ from: process.env.EMAIL_FROM || 'VOIDAJ <hello@voidaj.com>', to: [to], subject, text, html, ...(headers ? { headers } : {}) }))),
+  }).catch(() => null)
+  if (!(await resendOk(r, 'a group email'))) return r && r.status < 500 ? { refused: true } : { unsure: true }
+  const d = await r.json().catch(() => null)
+  return { ids: mails.map((_, i) => d?.data?.[i]?.id || '') }
+}
+
 export async function sendEmailCode(user) {
   const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')
   await q.run('UPDATE users SET email_code = ?, email_code_expires = ?, email_code_tries = 0 WHERE id = ?', hashCode(code), now() + CODE_MS, user.id)

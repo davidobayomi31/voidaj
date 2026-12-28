@@ -10,7 +10,7 @@ import { askConfirm } from '../components/ConfirmHost.jsx'
 import { Link, NavLink, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
-import { TAGS, CHARTER } from '../data/seed.js'
+import { CHARTER } from '../data/seed.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
 import { Avatar } from '../components/bits.jsx'
 import { Eagle } from '../components/Eagle.jsx'
@@ -19,6 +19,8 @@ import { CONTACT_EMAIL } from '../contact.js'
 import { COUNTRIES, flagOf, countryName } from '../countries.js'
 import { VERIFICATION_IS_REAL } from '../verification.js'
 import { IdVerify } from '../components/IdVerify.jsx'
+import { MyAsks, useInterests } from '../components/Asks.jsx'
+import { interestList } from '../interests.js'
 import { AlertSettings } from '../components/Alerts.jsx'
 import { PauseAccount, DeleteAccount, RecentlyDeleted, Standing } from '../components/AccountCare.jsx'
 import { ReportProblem, VerificationRequest, ArchivedPosts } from '../components/Dec18.jsx'
@@ -746,6 +748,9 @@ function Preferences() {
   const placeSave = useSaver()
   const [interests, setInterests] = useState(user.interests)
   const interestSave = useSaver()
+  const choices = useInterests()
+  // A question answered below can add or take off interests.
+  useEffect(() => setInterests(user.interests), [user.interests.join()]) // eslint-disable-line
   const toggleTag = (t) => setInterests((list) => (list.includes(t) ? list.filter((x) => x !== t) : [...list, t]))
 
   return (
@@ -787,9 +792,9 @@ function Preferences() {
 
       <Block title="Content preferences" sub="Your interests decide which people, communities and events are suggested to you.">
         <div className="settings-tags">
-          {Object.entries(TAGS).map(([id, t]) => (
+          {interestList(choices, { keep: user.interests }).map(([id, label]) => (
             <button key={id} type="button" className={`settings-tag ${interests.includes(id) ? 'on' : ''}`} aria-pressed={interests.includes(id)} onClick={() => toggleTag(id)}>
-              {interests.includes(id) && <Icon name="check" size={12} />} {t.label}
+              {interests.includes(id) && <Icon name="check" size={12} />} {label}
             </button>
           ))}
         </div>
@@ -797,6 +802,10 @@ function Preferences() {
           <button className="btn primary small" disabled={interestSave.busy} onClick={() => interestSave.run(() => saveProfile({ interests }))}>Save interests</button>
           {interestSave.note}
         </div>
+      </Block>
+
+      <Block title="Questions you’ve answered" sub="Only you see these. Change them any time.">
+        <MyAsks />
       </Block>
     </>
   )
