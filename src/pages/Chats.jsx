@@ -632,6 +632,8 @@ export default function Chats() {
   const dmRows = conversations
     .filter((c) => !needle || `${c.other.name} ${c.context?.title || ''}`.toLowerCase().includes(needle))
     .filter((c) => (needle ? true : filter === 'archived' ? c.archived : !c.archived))
+    // A request stays under Requests until you've written back (Nuel, Dec 28).
+    .filter((c) => needle || filter === 'archived' || filter === 'requests' || !c.request)
     .filter((c) => ({ all: true, archived: true, direct: !c.context || c.context.kind === 'profile', jobs: c.context?.kind === 'job', events: c.context?.kind === 'event', communities: c.context?.kind === 'community', requests: c.request }[filter] ?? true))
   const requests = conversations.filter((c) => c.request && !c.archived).length
   // The conversation's subject: the newest message that carried one.
@@ -643,7 +645,7 @@ export default function Chats() {
   const conversation = conversations.find((c) => c.other.id === activeDm)
   const group = chats.find((c) => c.id === activeGroup)
   const threadOpen = tab === 'direct' ? !!activeDm : !!activeGroup
-  const unreadTotal = conversations.reduce((n, c) => n + (c.muted ? 0 : c.unread || 0), 0)
+  const unreadTotal = conversations.reduce((n, c) => n + (c.muted || c.request ? 0 : c.unread || 0), 0)
   const roomClosed = !!group?.communityId && !!findCommunity(group.communityId)?.chatOff
   const roomSeen = !!group?.communityId && !!findCommunity(group.communityId)?.chatPreview
   const threadProps = { onReact: react, onReply: startReply, look: user.chatLook, onEdit: (m) => setDraft({ editing: { id: m.id, body: m.body } }), onDelete: (m, mine) => setRemoving({ m, mine }) }

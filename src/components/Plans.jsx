@@ -60,7 +60,7 @@ function Usage({ me, offer }) {
           const used = me.usage[e.id]; const most = me.allowances[e.id]; const left = Math.max(0, most - used)
           return (
             <li key={e.id}>
-              <span><b>{e.label}</b><em>{most === 0 ? (used ? `You keep the ${used} you have` : 'None right now') : `${used} of ${most}${me.extra[e.id] ? ` (${me.extra[e.id]} extra)` : ''} · ${left} left`}{offer.room[e.id] && <> · {pace(offer.room[e.id])}, {offer.room[e.id].max} at most with extras</>}</em></span>
+              <span><b>{e.label}</b><em>{most === 0 ? (used ? `You keep the ${used} you have` : 'None right now') : `${used} of ${most}${me.extra[e.id] ? ` (${me.extra[e.id]} extra)` : ''} · ${left} left`}{offer.room[e.id] && <> · {pace(offer.room[e.id])}</>}</em></span>
               {most > 0 && <i className="plan-bar" aria-hidden="true"><i style={{ width: `${Math.min(100, (used / most) * 100)}%` }} /></i>}
             </li>
           )

@@ -105,7 +105,7 @@ async function settle(page) {
 
 const SIGNED_OUT = ['/home', '/auth', '/auth?mode=login', '/terms', '/privacy', '/about', '/explore', '/events', '/communities', '/jobs']
 const SIGNED_IN = ['/home', '/explore', '/communities', '/events', '/jobs', '/services', '/businesses', '/map', '/accessibility', '/drafts', '/chats', '/notifications',
-  '/settings', '/profile/me', '/badges', '/saved', '/communities/new', '/business/new', '/add', '/id', '/activity', '/tickets', '/adverts', '/settings/plan']
+  '/settings', '/profile/me', '/badges', '/saved', '/communities/new', '/business/new', '/add', '/id', '/activity', '/tickets', '/adverts', '/adverts/new', '/settings/plan']
 const SHEETS = [
   { name: 'new post', open: async (page) => { await page.goto('/home'); await page.getByRole('button', { name: /What.s happening in/ }).click() } },
   { name: 'new post (Hub)', open: async (page) => { await page.goto('/add?pick=post') } },

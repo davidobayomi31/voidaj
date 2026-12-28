@@ -59,6 +59,7 @@ const Activity = lazy(() => import('./pages/Activity.jsx'))
 const Year = lazy(() => import('./pages/Year.jsx'))
 const Guide = lazy(() => import('./pages/Guide.jsx'))
 const NewEventPage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.NewEventPage })))
+const NewAdvertPage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.NewAdvertPage })))
 const NewJobPage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.NewJobPage })))
 const ServicePage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.ServicePage })))
 const MyTickets = lazy(() => import('./components/Tickets.jsx'))
@@ -613,6 +614,7 @@ export default function App() {
               <Route path="/events/new" element={<NewEventPage />} />
               <Route path="/tickets" element={<MyTickets />} />
               <Route path="/adverts" element={<Adverts />} />
+              <Route path="/adverts/new" element={<NewAdvertPage />} />
               <Route path="/event/:id" element={<EventDetail />} />
               <Route path="/event/:id/manage" element={<EventManage />} />
               <Route path="/tag/:tag" element={<Tag />} />

@@ -1,0 +1,21 @@
+/* Dec 28 (Nuel's messages, and the account pieces) */
+
+/* Hub (src/pages/AddHub.jsx) */
+.hub-post { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 22px; border: 1px solid color-mix(in srgb, var(--brand) 30%, var(--border)); border-radius: 22px; background: color-mix(in srgb, var(--brand) 12%, var(--surface)); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color .2s ease; }
+.hub-post:hover, .hub-post:focus-visible { border-color: var(--brand); }
+.hub-post-text { display: grid; justify-items: start; gap: 8px; min-width: 0; } .hub-post-text > b { font-size: 22px; letter-spacing: -.01em; } .hub-post-text > span { color: var(--text-dim); font-size: 15px; }
+.hub-post .hub-post-go { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; margin-top: 4px; padding: 0 18px; border-radius: 999px; background: var(--text); color: var(--bg); font-weight: 700; }
+.hub-art { flex: none; width: clamp(96px, 28vw, 140px); height: auto; } .hub-art-disc { fill: color-mix(in srgb, var(--brand) 12%, transparent); }
+.hub-art-card { fill: color-mix(in srgb, var(--brand) 26%, var(--surface)); stroke: var(--brand); stroke-width: 1.5; } .hub-art-photo { fill: color-mix(in srgb, var(--brand) 42%, var(--surface)); } .hub-art-lit { fill: color-mix(in srgb, var(--brand) 45%, #fff); }
+.hub-art-line { fill: none; stroke: color-mix(in srgb, var(--brand) 70%, var(--text)); stroke-width: 3; stroke-linecap: round; }
+.hub-group { display: grid; gap: 10px; } .hub-group h2 { margin: 8px 0 0; font-size: 16px; color: var(--text-dim); }
+.hub-rows { padding: 0 16px; overflow: hidden; } .hub-row { display: flex; align-items: center; gap: 14px; min-height: 78px; padding: 14px 0; color: var(--text); text-decoration: none; } .hub-row + .hub-row { border-top: 1px solid var(--border-soft, var(--border)); }
+.hub-row-text { flex: 1; min-width: 0; display: grid; gap: 3px; } .hub-row-text b { font-size: 16.5px; } .hub-row-text span { font-size: 14px; color: var(--text-dim); } .hub-row > svg { flex: none; color: var(--text-dim); transition: transform .2s ease; } .hub-row:hover > svg { transform: translateX(3px); color: var(--text); }
+
+/* A business page's buttons ran off both sides of a phone */
+.biz-hero .biz-actions { flex-wrap: wrap; justify-content: center; max-width: 100%; padding: 0 14px; }
+
+/* New advert, as a page */
+.adform { max-width: none; max-height: none; overflow: visible; } .adform-steps { display: grid; gap: 14px; }
+.adform-step { display: grid; gap: 14px; padding: 18px; min-width: 0; } .adform-step h2 { margin: 0; font-size: 17px; } .adform-step .field { margin: 0; min-width: 0; } .adform-step .field > input { width: 100%; min-width: 0; font-size: 16px; }
+.adform-step .adform-swatches { gap: 10px; flex-wrap: wrap; } .adform-step .adform-swatches button { width: 34px; height: 34px; } .adform-step.adform-preview { max-width: none; } .adform-preview > :not(h2) { max-width: 280px; }

@@ -206,6 +206,8 @@ const REACH = [['city', 'One city'], ['region', 'One state'], ['country', 'One c
 // live (server/ads.js). They pick how long and where; we never promise how
 // many people will see it (Nuel, Dec 23). Nothing is charged here: once it's
 // approved they pay from Your adverts.
+// A page of its own (/adverts/new, src/pages/Create.jsx). It used to open on
+// top of another page, which shook as the phone's keyboard came and went.
 export function AdvertiseForm({ onClose }) {
   const { user } = useApp()
   const [form, setForm] = useState({
@@ -235,40 +237,45 @@ export function AdvertiseForm({ onClose }) {
   const preview = { ...form, businessName: form.businessName || 'Your business', tagline: form.tagline || 'One line about what you offer', id: 'preview' }
 
   return (
-    <Overlay onClick={onClose}>
-      <div className="card modal-card adform" onClick={(e) => e.stopPropagation()}>
-        <div className="side-card-head"><Icon name="tag" size={16} /> Advertise on VOIDAJ</div>
+      <div className="adform">
         {sent ? (
-          <div className="adform-sent">
+          <div className="card adform-sent" role="status">
             <Icon name="check" size={28} />
             <b>Request sent</b>
             <p className="meta-dim">We’ll look at it and email you at {form.contactEmail}, usually within a day. {cost ? `Once it’s approved you pay ${priceText(cost, offer.currency)} from Your adverts, and it goes live.` : 'You can follow it in Your adverts.'}</p>
-            <Link to="/adverts" className="btn ghost small" onClick={onClose}>Your adverts</Link>
-            <button className="btn primary small" onClick={onClose}>Done</button>
+            <Link to="/adverts" replace className="btn primary small">Your adverts</Link>
           </div>
         ) : (
-          <form className="composer-full" onSubmit={submit}>
-            <p className="meta-dim">Tell us about your business. Someone on the VOIDAJ team reviews every advert before it goes live.</p>
-            <div className="adform-media">
-              <ImagePick round label="Logo" hint="Square" value={form.logo} onChange={set('logo')} />
-              <ImagePick label="Cover photo" hint="Shows at the top of your ad" value={form.cover} onChange={set('cover')} />
-            </div>
-            <VideoPick value={form.video} onChange={set('video')} onBusy={setBusy} />
-            <input className="composer-title" value={form.businessName} onChange={set('businessName')} placeholder="Business name" maxLength={60} required autoFocus />
-            <input className="job-input" value={form.tagline} onChange={set('tagline')} placeholder="One-line tagline" maxLength={90} />
-            <div className="job-form-row">
-              <input className="job-input" value={form.ctaLabel} onChange={set('ctaLabel')} placeholder="Button text (e.g. Order now)" maxLength={20} />
-              <span className="adform-swatches" role="radiogroup" aria-label="Brand colour">
-                {ACCENTS.map((c) => (
-                  <button key={c} type="button" role="radio" aria-checked={form.accent === c} className={form.accent === c ? 'on' : ''} style={{ background: c }} onClick={() => set('accent')(c)} aria-label={c} />
-                ))}
-              </span>
-            </div>
-            <div className="job-form-row">
-              <input className="job-input" type="email" value={form.contactEmail} onChange={set('contactEmail')} placeholder="Email we can reach you on" required />
-              <input className="job-input" type="tel" value={form.phone} onChange={set('phone')} placeholder="Phone or WhatsApp (optional)" maxLength={30} />
-            </div>
-            <input className="job-input" value={form.link} onChange={set('link')} placeholder="Website or page to send people to (optional)" maxLength={200} />
+          <form className="adform-steps" onSubmit={submit}>
+            <section className="card adform-step">
+              <h2>Your business</h2>
+              <label className="field"><span>Business name</span><input value={form.businessName} onChange={set('businessName')} maxLength={60} required /></label>
+              <label className="field"><span>One line about it</span><input value={form.tagline} onChange={set('tagline')} placeholder="Fresh bread, baked every morning" maxLength={90} /></label>
+            </section>
+            <section className="card adform-step">
+              <h2>How it looks</h2>
+              <div className="adform-media">
+                <ImagePick round label="Logo" hint="Square" value={form.logo} onChange={set('logo')} />
+                <ImagePick label="Cover photo" hint="Shows at the top of your ad" value={form.cover} onChange={set('cover')} />
+              </div>
+              <VideoPick value={form.video} onChange={set('video')} onBusy={setBusy} />
+              <div className="field"><span>Colour</span>
+                <span className="adform-swatches" role="radiogroup" aria-label="Brand colour">
+                  {ACCENTS.map((c) => (
+                    <button key={c} type="button" role="radio" aria-checked={form.accent === c} className={form.accent === c ? 'on' : ''} style={{ background: c }} onClick={() => set('accent')(c)} aria-label={c} />
+                  ))}
+                </span>
+              </div>
+            </section>
+            <section className="card adform-step">
+              <h2>Where people go</h2>
+              <label className="field"><span>Website or page (optional)</span><input value={form.link} onChange={set('link')} inputMode="url" autoCapitalize="none" maxLength={200} /></label>
+              <label className="field"><span>Words on the button</span><input value={form.ctaLabel} onChange={set('ctaLabel')} placeholder="Order now" maxLength={20} /></label>
+              <label className="field"><span>Your email, so we can reach you</span><input type="email" value={form.contactEmail} onChange={set('contactEmail')} autoComplete="email" required /></label>
+              <label className="field"><span>Phone or WhatsApp (optional)</span><input type="tel" value={form.phone} onChange={set('phone')} autoComplete="tel" maxLength={30} /></label>
+            </section>
+            <section className="card adform-step">
+              <h2>Who sees it, and for how long</h2>
             {sizes.length > 1 && (
               <fieldset className="adform-choice"><legend>What size?</legend>
                 <div className="adform-sizes">
@@ -304,10 +311,11 @@ export function AdvertiseForm({ onClose }) {
               )}
             </fieldset>
             {offer && <p className="adform-cost" role="status">{offSale ? 'That size isn’t on sale for this choice yet. Pick another.' : cost ? <><b>{priceText(cost, offer.currency)}</b> for {form.days} days. You pay after it’s approved. An advert gets you seen; it doesn’t guarantee sales.</> : <><b>Free for now.</b> {form.days} days, once it’s approved.</>}</p>}
-            <div className="adform-preview">
-              <span className="meta-dim">How it will look</span>
+            </section>
+            <section className="card adform-step adform-preview">
+              <h2>How it will look</h2>
               <AdCard ad={sizes.length > 1 && form.size === 'basic' ? { ...preview, details: '' } : preview} still small={sizes.length > 1 && form.size === 'basic'} />
-            </div>
+            </section>
             {error && <p className="auth-error">{error}</p>}
             <div className="composer-foot">
               <button type="button" className="btn ghost small" onClick={onClose}>Cancel</button>
@@ -316,7 +324,6 @@ export function AdvertiseForm({ onClose }) {
           </form>
         )}
       </div>
-    </Overlay>
   )
 }
 
@@ -343,7 +350,6 @@ export function AdsRail() {
   // Paying members see fewer (David, Dec 27).
   const shown = user?.planGives?.fewerAds ? 1 : RAIL_SHOWN
   const [active, setActive] = useState(0)
-  const [showForm, setShowForm] = useState(false)
   // The panel floats beside the page and can be closed (Nuel, Nov 11: "Can
   // this float also I want it to be that it can be removed if we wanted to
   // without causing any difference"). Closing it gives the page its full
@@ -401,15 +407,14 @@ export function AdsRail() {
         <button className="ads-close" onClick={() => setAdsClosed(true)} aria-label="Close adverts" title="Close"><Icon name="x" size={16} /></button>
       </div>
       <div className="ads-stack">
-        {windowOf(ads, active, shown).map((ad, i) => <AdCard key={ad.id} ad={ad} small={ad.size === 'basic'} active={i === 0} onExample={() => (user ? setShowForm(true) : navigate('/auth'))} />)}
+        {windowOf(ads, active, shown).map((ad, i) => <AdCard key={ad.id} ad={ad} small={ad.size === 'basic'} active={i === 0} onExample={() => navigate(user ? '/adverts/new' : '/auth')} />)}
       </div>
       <div className="ads-rail-foot">
         {user ? <Link to="/adverts" className="meta-dim">Your adverts</Link> : <span className="meta-dim">Your business here</span>}
-        <button className="btn brand-outline small ads-rail-cta" onClick={() => (user ? setShowForm(true) : navigate('/auth'))}>
+        <button className="btn brand-outline small ads-rail-cta" onClick={() => navigate(user ? '/adverts/new' : '/auth')}>
           <Icon name="plus" size={13} /> Advertise
         </button>
       </div>
-      {showForm && <AdvertiseForm onClose={() => setShowForm(false)} />}
     </aside>
   )
 }
@@ -422,14 +427,13 @@ export function HomeAds({ max: most = 4 }) {
   const navigate = useNavigate()
   const all = useRailAds()
   const [i, setI] = useState(0)
-  const [showForm, setShowForm] = useState(false)
   const [open, setOpen] = useState(null)
   useEffect(() => {
     if (all.length <= max) return
     const t = setInterval(() => setI((n) => (n + 1) % all.length), 5000)
     return () => clearInterval(t)
   }, [all.length, max])
-  const advertise = () => { setOpen(null); if (user) setShowForm(true); else navigate('/auth') }
+  const advertise = () => { setOpen(null); navigate(user ? '/adverts/new' : '/auth') }
   return (
     // Nuel, Nov 28: "We need to make this stand out a bit." Dec 19: "I'm
     // having design issues with this", so on phones each advert is a slim
@@ -460,7 +464,6 @@ export function HomeAds({ max: most = 4 }) {
           </div>
         </Overlay>
       )}
-      {showForm && <AdvertiseForm onClose={() => setShowForm(false)} />}
     </div>
   )
 }
