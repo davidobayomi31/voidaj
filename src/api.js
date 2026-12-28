@@ -510,3 +510,13 @@ export const cancelHandover = (id) => req(`/handovers/${id}/cancel`, { method: '
 export const answerHandover = (id, accept) => req(`/handovers/${id}/answer`, { method: 'POST', body: { accept } })
 export const adminHandovers = () => req('/admin/handovers').then((d) => d.handovers)
 export const decideHandover = (id, allow, note) => req(`/admin/handovers/${id}`, { method: 'POST', body: { allow, note } })
+
+// ── Dec 28: notifications someone controls (server/alerts.js) ──
+export const pushState = () => req('/push')
+export const pushOn = (subscription) => req('/push', { method: 'POST', body: { subscription } })
+export const pushOff = (endpoint) => req('/push/off', { method: 'POST', body: { endpoint } })
+export const pushTest = () => req('/push/test', { method: 'POST' })
+export const pushSaved = () => { try { return localStorage.getItem('voidaj-push-key') } catch { return null } }
+export const clearNotifications = () => req('/notifications/clear', { method: 'POST' })
+export const adminAlerts = () => req('/admin/alerts')
+export const saveAdminAlerts = (body) => req('/admin/alerts', { method: 'PUT', body })

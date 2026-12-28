@@ -8,6 +8,7 @@ import { requireAuth } from './auth.js'
 import { entitlementsFor } from './plans.js'
 import * as guard from './guard.js'
 import { wantsEmail, offLink, offHeaders } from './email-choices.js'
+import { push } from './alerts.js'
 import { isStoredLink } from './storage.js'
 import { noticeEmail, adminCodeEmail } from './email-templates.js'
 
@@ -26,8 +27,9 @@ const audit = (req, action, detail) => q.run('INSERT INTO admin_audit (id, user_
 // Notifications page and emailed.
 // `about` is one of the kinds of email that can be switched off
 // (server/email-choices.js); without it the email always goes.
-export async function notice(userId, { title, body = '', link = '', email = true, about = '' }) {
+export async function notice(userId, { title, body = '', link = '', email = true, about = '', alert = 'account' }) {
   await q.run('INSERT INTO notices (id, user_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?, ?)', uid('nt'), userId, title, body, link, now())
+  push(userId, alert, { title, body, link: link || '/notifications' })
   if (!email) return
   const u = await getUserById(userId)
   if (!u?.email || (about && !wantsEmail(u, about))) return
@@ -168,7 +170,7 @@ export function dec18Routes(app, { err, requireAdmin, cleanMediaLinks }) {
 
   // ── Notices ──
   app.get('/api/notices', requireAuth, async (req, res) => {
-    const rows = await q.all('SELECT * FROM notices WHERE user_id = ? ORDER BY created_at DESC LIMIT 50', req.userId)
+    const rows = await q.all('SELECT * FROM notices WHERE user_id = ? AND created_at > ? ORDER BY created_at DESC LIMIT 50', req.userId, Number(req.userRow.notifications_cleared_at) || 0)
     res.json({ notices: rows.map((n) => ({ id: n.id, title: n.title, body: n.body, link: n.link, at: Number(n.created_at), read: !!n.read_at })) })
   })
   app.post('/api/notices/read', requireAuth, async (req, res) => {

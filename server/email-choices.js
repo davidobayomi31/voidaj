@@ -6,13 +6,14 @@
 import crypto from 'crypto'
 import express from 'express'
 import q, { getUserById, readSettings } from './db.js'
+import { emailKindOn } from './alerts.js'
 
-export const EMAIL_KINDS = { jobs: 'interest in your jobs and services', posts: 'your posts and schedule', news: 'news and offers' }
+export const EMAIL_KINDS = { jobs: 'interest in your jobs and services', posts: 'your posts and schedule', news: 'news and offers', summary: 'what you missed' }
 const sign = (userId, kind) => crypto.createHmac('sha256', process.env.JWT_SECRET || 'voidaj-dev-secret-change-me').update(`email-off:${userId}:${kind}`).digest('hex').slice(0, 32)
 
 export const offLink = (userId, kind) => `https://voidaj.com/api/email/off?u=${encodeURIComponent(userId)}&k=${kind}&t=${sign(userId, kind)}`
 // Paused accounts only get what they can't do without.
-export const wantsEmail = (user, kind) => !!user?.email && !user.deleted_at && !user.suspended_at && (!kind || readSettings(user).email[kind] === true)
+export const wantsEmail = (user, kind) => !!user?.email && !user.deleted_at && !user.suspended_at && (!kind || (emailKindOn(kind) && readSettings(user).email[kind] === true))
 // Lets a mail app show its own "Unsubscribe" button.
 export const offHeaders = (userId, kind) => ({ 'List-Unsubscribe': `<${offLink(userId, kind)}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' })
 
@@ -41,7 +42,8 @@ export function emailChoiceRoutes(app) {
     if (!x) return old(res)
     let saved = {}
     try { saved = JSON.parse(x.row.settings || '{}') } catch { /* start again */ }
-    await q.run('UPDATE users SET settings = ? WHERE id = ?', JSON.stringify({ ...saved, email: { ...(saved.email || {}), [x.k]: false } }), x.row.id)
+    if (x.k === 'summary') await q.run("UPDATE users SET settings = ?, summary_every = '' WHERE id = ?", JSON.stringify({ ...saved, summary: 'off' }), x.row.id)
+    else await q.run('UPDATE users SET settings = ? WHERE id = ?', JSON.stringify({ ...saved, email: { ...(saved.email || {}), [x.k]: false } }), x.row.id)
     res.send(page('Done', `<p>We won’t email you about ${EMAIL_KINDS[x.k]}. You can change this in <a href="/settings/notifications">Settings → Notifications</a>.</p>`))
   })
 }

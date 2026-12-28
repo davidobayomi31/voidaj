@@ -1597,6 +1597,21 @@ CREATE TABLE IF NOT EXISTS handovers (
 CREATE UNIQUE INDEX IF NOT EXISTS handovers_open ON handovers (kind, item_id) WHERE status IN ('offered', 'review');
 CREATE INDEX IF NOT EXISTS handovers_from ON handovers (from_id, created_at);
 CREATE INDEX IF NOT EXISTS handovers_to ON handovers (to_id, created_at);
+-- Notifications someone controls (server/alerts.js): devices signed up for
+-- them, when the list was last cleared, and the summary email.
+CREATE TABLE IF NOT EXISTS push_subs (
+  endpoint TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  agent TEXT DEFAULT '',
+  created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS push_subs_user ON push_subs (user_id);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notifications_cleared_at BIGINT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS summary_every TEXT DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS summary_at BIGINT;
+ALTER TABLE event_rsvps ADD COLUMN IF NOT EXISTS reminded_at BIGINT;
 -- Privacy choices (server/privacy.js): '' is open, else 'members' or 'connections'.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_scope TEXT DEFAULT '';
 CREATE TABLE IF NOT EXISTS user_mutes (
@@ -1928,6 +1943,11 @@ export const DEFAULT_SETTINGS = {
   email: { jobs: true, posts: true, news: false },
   // What Notifications leaves out (a plan tool, src/noticeKinds.js).
   noticeFilter: { off: [], from: 'everyone', communities: [] },
+  // Phone notifications by kind (only what they chose themselves), quiet
+  // hours, a pause, the summary email, a sound, and what they've muted
+  // (server/alerts.js).
+  push: {}, quiet: { on: false, from: '22:00', to: '07:00' }, pauseUntil: 0, summary: 'off', sound: false,
+  mute: { communities: [], events: [] },
   reduceMotion: false,
   largeText: false,
   language: 'en',
@@ -1939,7 +1959,7 @@ export function readSettings(row) {
   const notify = { ...DEFAULT_SETTINGS.notify, ...(s.notify || {}) }
   // Job emails had no switch of their own until Dec 28: switching jobs off
   // stopped them, and still does until the email switch is touched.
-  return { ...DEFAULT_SETTINGS, ...s, notify, who: { ...DEFAULT_SETTINGS.who, ...s.who }, show: { ...DEFAULT_SETTINGS.show, ...s.show }, email: { ...DEFAULT_SETTINGS.email, jobs: notify.jobs, ...(s.email || {}) } }
+  return { ...DEFAULT_SETTINGS, ...s, notify, who: { ...DEFAULT_SETTINGS.who, ...s.who }, show: { ...DEFAULT_SETTINGS.show, ...s.show }, mute: { ...DEFAULT_SETTINGS.mute, ...s.mute }, email: { ...DEFAULT_SETTINGS.email, jobs: notify.jobs, ...(s.email || {}), summary: !!s.summary && s.summary !== 'off' } }
 }
 
 const AGE_ASKED_FROM = Date.UTC(2026, 10, 19, 16, 0, 0)

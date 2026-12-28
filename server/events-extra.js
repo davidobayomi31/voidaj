@@ -15,6 +15,7 @@ import { cleanCover } from './storage.js'
 import { isTimeZone } from './countries.js'
 import { writeGuard, eitherBlocked } from './guard.js'
 import { refusal } from './privacy.js'
+import { pushAll, mutedHere } from './alerts.js'
 
 const uid = (p) => `${p}-${crypto.randomUUID().slice(0, 8)}`
 const now = () => Date.now()
@@ -180,6 +181,7 @@ export function eventRoutes(app) {
     if (!(await writeGuard(req, res))) return
     const id = uid('ea')
     await q.run('INSERT INTO event_announcements (id, event_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)', id, found.event.id, req.userId, body, now())
+    pushAll("SELECT user_id FROM event_rsvps WHERE event_id = ? AND status IN ('going', 'waitlist') AND user_id <> ?", [found.event.id, req.userId], 'events', { title: found.event.title, body, link: `/event/${found.event.id}`, from: req.userId }, mutedHere('events', found.event.id))
     res.json({ announcement: await announcementOut(await q.get('SELECT * FROM event_announcements WHERE id = ?', id)) })
   })
   app.get('/api/events/:id/announcements', async (req, res) => {

@@ -19,6 +19,7 @@ import { CONTACT_EMAIL } from '../contact.js'
 import { COUNTRIES, flagOf, countryName } from '../countries.js'
 import { VERIFICATION_IS_REAL } from '../verification.js'
 import { IdVerify } from '../components/IdVerify.jsx'
+import { AlertSettings } from '../components/Alerts.jsx'
 import { PauseAccount, DeleteAccount, RecentlyDeleted, Standing } from '../components/AccountCare.jsx'
 import { ReportProblem, VerificationRequest, ArchivedPosts } from '../components/Dec18.jsx'
 import { BlueCheck } from '../components/Badges.jsx'
@@ -664,20 +665,22 @@ function Notifications() {
         <div className="settings-toggles">
           <Toggle label="Messages" sub="New direct messages" checked={n.messages} onChange={(v) => set({ notify: { messages: v } })} />
           <Toggle label="Jobs" sub="New jobs that match what you do, and interest in jobs you post" checked={n.jobs} onChange={(v) => set({ notify: { jobs: v } })} />
-          <Toggle label="Communities" sub="Reports to review in communities you help run" checked={n.community} onChange={(v) => set({ notify: { community: v } })} />
+          <Toggle label="Communities" sub="New posts in your communities, and reports in ones you help run" checked={n.community} onChange={(v) => set({ notify: { community: v } })} />
+          <Toggle label="Events" sub="A reminder the day before an event you’re going to" checked={n.events} onChange={(v) => set({ notify: { events: v } })} />
         </div>
         {note}
-        <Soon>Reminders before events you’re going to.</Soon>
       </Block>
 
       <Block title="How to reach me">
         <div className="settings-toggles">
           <Toggle
             label="Browser notifications" checked={n.push && perm === 'granted'} onChange={setPush} disabled={perm === 'unsupported' || perm === 'denied'}
-            sub={perm === 'denied' ? 'Blocked in your browser’s site settings — allow notifications there first.' : perm === 'unsupported' ? 'This browser doesn’t support notifications.' : 'A pop-up on this device when a job you can do is posted'}
+            sub={perm === 'denied' ? 'Blocked in your browser’s site settings — allow notifications there first.' : perm === 'unsupported' ? 'This browser doesn’t support notifications.' : 'A pop-up for new messages while VOIDAJ is open in another tab'}
           />
         </div>
       </Block>
+
+      <AlertSettings settings={settings} set={set} ui={{ Block, Toggle, Choice }} />
 
       <Block title="Emails" sub="Which emails we send you. Each one also has a link to stop it.">
         <div className="settings-toggles">

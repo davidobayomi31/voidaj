@@ -3,6 +3,7 @@
 // downloads as a spreadsheet. Only accounts marked admin can open it (the
 // server checks; this page just explains if you aren't one).
 import { EnforceDialog, AdminDeleted } from '../components/AdminCare.jsx'
+import { AdminAlerts } from '../components/Alerts.jsx'
 import { AdminHandovers } from '../components/HandOver.jsx'
 import { AdminManage } from '../components/AdminManage.jsx'
 import { AdminPrices, money } from '../components/Plans.jsx'
@@ -73,7 +74,7 @@ const SECTIONS = [
   { id: 'platform', group: 'System', icon: 'trending-up', label: 'Platform Performance', short: 'Platform', blurb: 'Errors, storage and alerts.' },
   { id: 'reports', group: 'System', icon: 'file-text', label: 'Reports & Exports', short: 'Exports', blurb: 'Download the numbers as spreadsheets.', stats: true },
   { id: 'settings', group: 'System', icon: 'settings', label: 'Dashboard Settings', short: 'Settings', blurb: 'Who can see what, the audit log, and company accounts.',
-    tools: [['access', 'Access & audit log'], ['site', 'Site switches'], ['policies', 'Policies'], ['limits', 'Limits'], ['unlocks', 'Referral unlocks'], ['map', 'Map'], ['footer', 'Footer'], ['accounts', 'Company accounts']] },
+    tools: [['access', 'Access & audit log'], ['site', 'Site switches'], ['alerts', 'Notifications'], ['policies', 'Policies'], ['limits', 'Limits'], ['unlocks', 'Referral unlocks'], ['map', 'Map'], ['footer', 'Footer'], ['accounts', 'Company accounts']] },
 ]
 // Old links (?tab=members and so on) still land in the right place.
 const OLD_TABS = { members: ['users', 'members'], usernames: ['users', 'usernames'], analytics: ['users', 'trends'], ids: ['safety', 'ids'], disputes: ['safety', 'disputes'], accounts: ['settings', 'accounts'] }
@@ -236,7 +237,7 @@ function AdminPage() {
         : tab === 'safety' ? (tool === 'tickets' ? <AdminTickets /> : tool === 'deleted' ? <AdminDeleted /> : tool === 'handovers' ? <AdminHandovers /> : tool === 'verify' ? <AdminVerification /> : tool === 'reports' ? <SiteReports /> : tool === 'bans' ? <Bans /> : tool === 'ids' ? <AdminIdChecks /> : tool === 'disputes' ? <AdminDisputes /> : <SafetyStats state={stats} />)
         : tab === 'platform' ? <Platform />
         : tab === 'reports' ? <ReportsExports filters={filters} founder={!!stats.data?.seesMoney} label={stats.data?.period.label} />
-        : tab === 'settings' ? (tool === 'accounts' ? <AdminAccounts /> : tool === 'map' ? <AdminMap /> : tool === 'site' ? <AdminSite /> : tool === 'footer' ? <AdminFooter /> : tool === 'policies' ? <AdminPolicies founder={!!stats.data?.founder} /> : tool === 'limits' ? <AdminLimits /> : tool === 'unlocks' ? <AdminUnlocks /> : <DashboardSettings />)
+        : tab === 'settings' ? (tool === 'accounts' ? <AdminAccounts /> : tool === 'map' ? <AdminMap /> : tool === 'site' ? <AdminSite /> : tool === 'alerts' ? <AdminAlerts /> : tool === 'footer' ? <AdminFooter /> : tool === 'policies' ? <AdminPolicies founder={!!stats.data?.founder} /> : tool === 'limits' ? <AdminLimits /> : tool === 'unlocks' ? <AdminUnlocks /> : <DashboardSettings />)
         : <>
 
       <div className="admin-tools">

@@ -74,6 +74,7 @@ import { Footer } from './components/Footer.jsx'
 import LoadingScreen from './components/LoadingScreen.jsx'
 import * as api from './api.js'
 import { FEATURES } from './features.js'
+import { isQuiet } from './alertKinds.js'
 import { SiteWatch, SiteBanner, MaintenanceOr } from './site.jsx'
 
 const IMMERSIVE = ['/welcome', '/auth']
@@ -199,6 +200,19 @@ function useUnreadMessages() {
 // A small pop-up when a new message arrives while you're elsewhere on the
 // site, and a phone/computer notification if you've turned those on and the
 // tab is in the background.
+// Two soft notes. Browsers keep it silent until someone has tapped the page.
+function ding() {
+  try {
+    const a = new (window.AudioContext || window.webkitAudioContext)()
+    for (const [hz, at] of [[660, 0], [880, 0.12]]) {
+      const o = a.createOscillator(), g = a.createGain()
+      o.frequency.value = hz; o.connect(g).connect(a.destination)
+      g.gain.setValueAtTime(0.0001, a.currentTime + at); g.gain.exponentialRampToValueAtTime(0.12, a.currentTime + at + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + at + 0.25)
+      o.start(a.currentTime + at); o.stop(a.currentTime + at + 0.3)
+    }
+    setTimeout(() => a.close(), 700)
+  } catch { /* no sound on this device */ }
+}
 function MessageAlert() {
   const { user } = useApp()
   const list = useInbox()
@@ -216,9 +230,12 @@ function MessageAlert() {
     if (!fresh) return
     const open = location.pathname === '/chats' && new URLSearchParams(location.search).get('dm') === fresh.other.id
     if (open) return
+    // Quiet hours, or paused: the chat list still counts it.
+    if (isQuiet(user.settings)) return
     setAlert(fresh)
+    if (user.settings?.sound) ding()
     const notify = user.settings?.notify ?? {}
-    if (document.hidden && notify.push && notify.messages !== false && 'Notification' in window && Notification.permission === 'granted') {
+    if (document.hidden && !api.pushSaved() && notify.push && notify.messages !== false && 'Notification' in window && Notification.permission === 'granted') {
       try { new Notification(`New message from ${fresh.other.name}`, { body: fresh.lastMessage || '', tag: `dm-${fresh.other.id}` }) } catch { /* some phones only allow these from a service worker */ }
     }
   }, [list]) // eslint-disable-line react-hooks/exhaustive-deps

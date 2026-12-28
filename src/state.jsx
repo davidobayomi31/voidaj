@@ -155,6 +155,8 @@ export function AppProvider({ children }) {
   // Signing out used to fail silently when offline: the menu closed and the
   // person stayed signed in with no word why.
   const logout = async () => {
+    // This device stops getting notifications meant for this person.
+    await import('./push.js').then((m) => m.turnOff()).catch(() => {})
     try { await api.logout() } catch (e) {
       if (e.status !== 401) { toast(e.message || 'Couldn’t sign out. Try again.', 'x'); return }
     }

@@ -44,7 +44,7 @@ function appleLink(event) {
 
 export default function EventDetail() {
   const { id } = useParams()
-  const { user } = useApp()
+  const { user, saveProfile } = useApp()
   const navigate = useNavigate()
   const demo = useMemo(() => EVENTS.find((e) => e.id === id), [id])
   const [made, setMade] = useState(null)
@@ -171,6 +171,12 @@ export default function EventDetail() {
             <label className="evd-visible">
               <input type="checkbox" checked={visible} onChange={toggleVisible} />
               <span>Show me on the attendee list <em>Off by default — others only see how many people are going.</em></span>
+            </label>
+          )}
+          {going && made && user && (
+            <label className="evd-visible">
+              <input type="checkbox" checked={!(user.settings?.mute?.events || []).includes(event.id)} onChange={(ev) => { const m = user.settings?.mute?.events || []; saveProfile({ settings: { mute: { events: ev.target.checked ? m.filter((x) => x !== event.id) : [...m, event.id] } } }).catch((x) => window.alert(x.message)) }} />
+              <span>Remind me and tell me about updates</span>
             </label>
           )}
         </div>

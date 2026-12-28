@@ -18,3 +18,12 @@
 .handover-check { display: flex; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; font-size: 14px; } .handover-check svg { flex: none; margin-top: 2px; }
 .handover-card { margin-bottom: 14px; padding: 18px; } .handover-card p, .handover-card h3 { margin: 6px 0 12px; overflow-wrap: anywhere; } .handover-note { color: var(--text-dim); }
 .handover-decide { padding: 14px 0; border-top: 1px solid var(--border); } .handover-decide p { margin: 0 0 6px; } .handover-decide ul { margin: 0 0 10px; padding-left: 20px; }
+
+/* Notifications (Alerts.jsx) */
+.alerts-sub { margin: 18px 0 8px; } .alerts-again { flex-wrap: wrap; justify-content: flex-start; }
+.alerts-pause { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; } .alerts-pause > span { margin-right: 4px; }
+.alerts-hours { display: flex; flex-wrap: wrap; gap: 14px; padding: 4px 0 14px; } .alerts-hours label { display: flex; align-items: center; gap: 8px; }
+.alerts-hours input { min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }
+.alerts-kinds { list-style: none; margin: 12px 0; padding: 0; } .alerts-kinds li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 12px 0; border-top: 1px solid var(--border); }
+.alerts-kinds li > span { flex: 1 1 220px; display: grid; min-width: 0; } .alerts-kinds em { font-style: normal; font-size: 13px; color: var(--text-dim); }
+@media (max-width: 640px) { .alerts-kinds li > span { flex-basis: 100%; } }

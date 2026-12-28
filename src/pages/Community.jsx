@@ -12,6 +12,7 @@ import { useSeo, isSampleId } from '../seo.js'
 import { useCommunities, findCommunity, setCommunityCover, refreshCommunities } from '../communities.js'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
+import { MuteToggle } from '../components/Alerts.jsx'
 import { HandOver } from '../components/HandOver.jsx'
 import { Icon } from '../components/Icons.jsx'
 import { Avatar, EventCard, FavoriteButton } from '../components/bits.jsx'
@@ -32,7 +33,7 @@ import { MentionTextarea } from '../components/Mentions.jsx'
 
 export default function Community() {
   const { id } = useParams()
-  const { user, profile, joinCommunity, leaveCommunity } = useApp()
+  const { user, profile, joinCommunity, leaveCommunity, saveProfile } = useApp()
   const [params, setParams] = useSearchParams()
   const tabFromUrl = () => (['chat', 'live', 'events', 'media', 'about', 'members', 'manage'].includes(params.get('tab')) ? params.get('tab') : 'feed')
   const [tab, setTabState] = useState(tabFromUrl)
@@ -226,6 +227,7 @@ export default function Community() {
                 <span className="more-menu card" role="menu" onKeyDown={(e) => { if (e.key === 'Escape') setMore(false) }}>
                   <FavoriteButton label item={{ kind: 'community', id: community.id, title: community.name, subtitle: community.tagline, href: `/community/${community.id}` }} />
                   <button type="button" role="menuitem" onClick={() => { setMore(false); setTab('members') }}><Icon name="users" size={14} /> Members</button>
+                  {joined && <MuteToggle what="communities" id={community.id} user={user} saveProfile={saveProfile} className="" />}
                   {joined && myRole !== 'owner' && <button type="button" role="menuitem" className="danger" onClick={async () => { setMore(false); if (await askConfirm({ title: `Leave ${community.name}?`, body: meta?.needsApproval ? 'New members need approval here, so you’d have to ask again to rejoin.' : 'You can rejoin any time.', confirm: 'Leave', danger: true })) leaveCommunity(community.id) }}><Icon name="log-out" size={14} /> Leave</button>}
                 </span>
               </>
