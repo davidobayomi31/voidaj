@@ -20,6 +20,7 @@ import { BusinessCard } from '../components/BusinessBits.jsx'
 import { SearchFilters } from '../components/SearchFilters.jsx'
 import { filterResults, inUse, readFilters } from '../searchFilters.js'
 import PageTip from '../components/PageTip.jsx'
+import { AskHere } from '../components/Asks.jsx'
 import { Slider } from '../components/Slider.jsx'
 
 const KINDS = [
@@ -103,7 +104,7 @@ function HotThisWeek({ posts }) {
       <div className="xp-hot-card">
         <Link key={p.id} to={`/post/${p.id}`}>
           {firstPhoto(p)
-            ? <span className="xp-hot-photo"><img src={firstPhoto(p)} alt="" /></span>
+            ? <span className="xp-hot-photo"><img className="xp-hot-blur" src={firstPhoto(p)} alt="" aria-hidden="true" /><img src={firstPhoto(p)} alt="" /></span>
             : <span className="xp-hot-photo none" aria-hidden="true"><Icon name="flame" size={44} /></span>}
           <span className="xp-hot-text">
             <span className="xp-hot-label"><Icon name="flame" size={14} /> {thisWeek ? 'Hot this week' : 'Hot right now'}</span>
@@ -372,6 +373,7 @@ export default function Explore() {
           </Link>
         )}
       </header>
+      <AskHere place="explore" />
 
       <div className="explore-search">
         <Icon name="search" size={18} />

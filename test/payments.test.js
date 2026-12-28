@@ -507,7 +507,7 @@ describe('no-shows, reports and reviews', () => {
     await admin.agent.post(`/api/admin/disputes/${d.id}/resolve`).send({ outcome: 'pay_part', amount: '15,000' })
     expect(fake.charges.at(-1)).toMatchObject({ amount: 1500000 + feeFor(1500000) })
     expect((await flowOf(poster, job)).dispute).toMatchObject({ outcome: 'pay_part' })
-    const record = (await admin.agent.get(`/api/admin/jobs/${job.id}/record`)).body
+    const record = (await admin.agent.get(`/api/admin/disputes/${d.id}`)).body
     expect(record.payments.find((p) => p.kind === 'job' && p.status === 'paid').how).toBe('team')
   })
 

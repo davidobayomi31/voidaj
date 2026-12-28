@@ -359,11 +359,6 @@ export function jobSafetyRoutes(app, { loadJob, roleIn, flowFor, payments }) {
       records: { poster: await recordFor(job.poster_id), worker: job.worker_id ? await recordFor(job.worker_id) : null },
     }
   }
-  app.get('/api/admin/jobs/:id/record', requireAuth, admin, async (req, res) => {
-    const r = await jobRecord(String(req.params.id).slice(0, 80))
-    if (!r) return err(res, 404, 'Job not found.')
-    res.json(r)
-  })
   app.get('/api/admin/disputes/:id', requireAuth, admin, async (req, res) => {
     const d = await q.get('SELECT * FROM job_disputes WHERE id = ?', req.params.id)
     if (!d) return err(res, 404, 'Dispute not found.')

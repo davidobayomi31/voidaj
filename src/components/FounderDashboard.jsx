@@ -3,6 +3,7 @@
 // period and place, and compares them with the period before. Money only
 // shows for founders. Where something isn't measured yet the page says
 // so instead of showing a made-up number.
+import { EnforcementLog } from './AdminCare.jsx'
 import { useEffect, useState } from 'react'
 import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
@@ -13,12 +14,6 @@ const naira = (n, currency = 'NGN') => {
 }
 const n0 = (v) => (v == null ? '—' : Number(v).toLocaleString())
 const bytes = (b) => (b == null ? '—' : b > 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} KB`)
-const LABELS = {
-  user_registered: 'Signed up', post_published: 'Posts', spark_created: 'Sparks', take_created: 'Takes', loom_created: 'Looms',
-  stash_created: 'Stashes', community_joined: 'Joined a community', event_registered: 'Event RSVPs', job_inquiry: 'Job inquiries',
-  report_submitted: 'Reports', ad_requested: 'Advert requests', promotion_purchased: 'Promotions', business_viewed: 'Business views',
-  content_viewed: 'Post views', ad_impression: 'Advert views', ad_click: 'Advert taps', map_interaction: 'Map use', server_error: 'Server errors',
-}
 
 // ── Filters: Today, 7, 30, 90 days or a custom range, and a place ──
 export const PERIODS = [{ days: 1, label: 'Today' }, { days: 7, label: '7 days' }, { days: 30, label: '30 days' }, { days: 90, label: '90 days' }]
@@ -384,7 +379,6 @@ export function SafetyStats({ state }) {
         <Panel title="What was reported" icon="shield"><TallyList rows={x.byTarget} /></Panel>
         <Panel title="Fraud flags" icon="alert-triangle"><TallyList rows={x.riskByKind} empty="No open flags." /></Panel>
       </div>
-      <Pending text="Appeals aren’t built yet." />
     </>
   )
 }
@@ -663,10 +657,13 @@ export function Bans() {
   const act = async (fn, msg) => { if (!window.confirm(msg)) return; try { await fn(); load() } catch (e) { window.alert(e.message) } }
   return (
     <div className="fd-grid">
+      <Panel title="Warnings and limits" icon="shield" wide note="Warn, limit or suspend someone from Users & Growth → Members.">
+        <EnforcementLog />
+      </Panel>
       <Panel title={`Suspended · ${data.suspended.length}`} icon="clock" wide note="Suspended people can’t sign in, and their profile, posts, takes and open jobs are hidden. Lifting it brings all of that back.">
         {data.suspended.length ? (
           <ul className="fd-rows">{data.suspended.map((u) => (
-            <li key={u.id}><b>{u.name}</b><span className="meta-dim">{u.handle} · {u.email} · since {day(u.at)}{u.reason ? ` · ${u.reason}` : ''}</span>
+            <li key={u.id}><b>{u.name}</b><span className="meta-dim">{u.handle} · {u.email} · since {day(u.at)}{u.until ? ` until ${day(u.until)}` : ''}{u.reason ? ` · ${u.reason}` : ''}</span>
               <button type="button" className="btn ghost small" onClick={() => act(() => api.adminUnsuspend(u.id), `Lift ${u.name}’s suspension?`)}>Unsuspend</button></li>
           ))}</ul>
         ) : <p className="meta-dim">No one is suspended.</p>}
@@ -690,5 +687,3 @@ export function Bans() {
     </div>
   )
 }
-
-export const trackingLabel = (n) => LABELS[n] || n

@@ -83,20 +83,3 @@ export function ListingCard({ listing, business, onOpen, to }) {
   if (to) return <Link to={to} className="card card-link lst-card">{body}</Link>
   return <button type="button" className="card card-link lst-card" onClick={onOpen}>{body}</button>
 }
-
-// Listings businesses are promoting, for Home and My City.
-export function PromotedListings({ city, title = 'Promoted near you' }) {
-  const [list, setList] = useState(null)
-  useEffect(() => { api.promotedListings(city).then(setList).catch(() => setList([])) }, [city])
-  if (!list?.length) return null
-  return (
-    <section className="section promoted-row">
-      <div className="row-head">
-        <h2>{title}</h2>
-      </div>
-      <div className="lst-strip">
-        {list.map((l) => <ListingCard key={l.id} listing={l} business={l.business} to={`/business/${l.business.id}?listing=${l.id}`} />)}
-      </div>
-    </section>
-  )
-}

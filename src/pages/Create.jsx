@@ -8,6 +8,7 @@ import * as api from '../api.js'
 import { EventForm } from '../components/EventForm.jsx'
 import { PostJobForm } from './Jobs.jsx'
 import { ServiceForm } from './Services.jsx'
+import { AdvertiseForm } from '../components/AdsRail.jsx'
 
 function FormPage({ title, sub, children }) {
   const { user, loading } = useApp()
@@ -32,6 +33,15 @@ export function NewEventPage() {
   return (
     <FormPage title="New event" sub="A meetup, a class, a party. Your draft is saved on this device as you type.">
       <EventForm onCancel={leave} onCreated={(ev) => navigate(`/event/${ev.id}`, { replace: true })} />
+    </FormPage>
+  )
+}
+
+export function NewAdvertPage() {
+  const leave = useLeave('/adverts')
+  return (
+    <FormPage title="New advert" sub="The VOIDAJ team looks at every advert before it goes live.">
+      <AdvertiseForm onClose={leave} />
     </FormPage>
   )
 }

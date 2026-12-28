@@ -184,13 +184,9 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .sidenav .sidenav-links > a.active .snav-ico .icon { color: var(--on-brand); stroke: var(--on-brand); filter: none; }
 .sidenav-links > a.active:not(.sidenav-add), :root[data-mode="dark"] .sidenav-links > a.active:not(.sidenav-add) { background: transparent; box-shadow: none; }
 .ads-rail::before, :root[data-mode="dark"] .ads-rail::before { display: none; }
-.addhub-banner-art { filter: none; }
 .story-ring { background: var(--ink); }
 .story-ring.seen { background: var(--border-strong); }
 .story-ring.none { background: transparent; }
-/* Black heroes stay black in both modes, so their main button is white. */
-.welcome-card, .city-hero { box-shadow: none; border: 1px solid var(--border-soft); }
-.welcome-card .btn.primary, .city-hero .btn.primary { background: #fff; color: #000; }
 
 /* ── Sign in with Google / Apple ── */
 .auth-social { display: grid; gap: 10px; margin: 18px 0 4px; }

@@ -1,6 +1,6 @@
 // Invite & Unlock (David, Dec 23): what bringing friends to VOIDAJ unlocks,
-// where you stand, and what's next. Tiers open at 5, 15, 30 and 50 active
-// friends, or at the matching citizen level (server/unlocks.js).
+// where you stand, and what's next. The second tab of VOIDAJ Journey, where
+// each tier is a level (server/unlocks.js).
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useApp } from '../state.jsx'
@@ -36,7 +36,7 @@ function Ladder({ tiers, d, anyLocked }) {
               <span className="unlock-tier-num">{st.on ? <Icon name="check" size={16} /> : t.tier}</span>
               <span className="unlock-tier-name">
                 <b>{t.name}</b>
-                <em>{t.friends} active friends, or reach {t.name} as a citizen</em>
+                <em>{t.friends} active friends, or reach {t.name} by taking part</em>
               </span>
               <span className={`bd-chip ${st.on ? 'on' : ''}`}>{st.on ? <Icon name="check" size={12} /> : <Icon name="lock" size={12} />} {st.label}</span>
             </div>
@@ -67,14 +67,14 @@ function Progress({ d }) {
           <div className="lv-bar" role="progressbar" aria-label={`Progress to ${d.next.name}`} aria-valuenow={d.next.progress} aria-valuemin={0} aria-valuemax={100}>
             <span style={{ width: `${Math.max(4, d.next.progress)}%` }} />
           </div>
-          <p className="unlock-next"><b>{nextStepText(d)}.</b> Or reach {d.next.name} as a citizen; you’re a {d.citizenLevelName} now. <Link to="/badges">Your level</Link></p>
+          <p className="unlock-next"><b>{nextStepText(d)}.</b> Or reach {d.next.name} by taking part. <Link to="/journey">Your level</Link></p>
         </>
       )}
       {!d.next && <p className="unlock-next"><b>{nextStepText(d)}</b></p>}
       {d.waiting > 0 && (
         <p className="meta-dim unlock-waiting">
           <Icon name="clock" size={13} /> {d.waiting} {d.waiting === 1 ? 'person has' : 'people have'} joined from your link but {d.waiting === 1 ? 'doesn’t' : 'don’t'} count yet.
-          A friend counts once they confirm their email and post or join a community in their first {d.activeDays} days.
+          A friend counts once they confirm their email and join in, like posting or joining a community, in their first {d.activeDays} days.
         </p>
       )}
       {d.everything && <p className="meta-dim"><Icon name="shield" size={13} /> As a VOIDAJ admin you have every unlock, so you can try each one.</p>}
@@ -110,7 +110,7 @@ function CustomTitle({ d }) {
   )
 }
 
-export default function Invite() {
+export default function Invite({ inside = false }) {
   const { user, loading } = useApp()
   const navigate = useNavigate()
   const { data: d } = useUnlocks()
@@ -120,17 +120,17 @@ export default function Invite() {
   const anyLocked = d ? d.anyLocked : !!table?.anyLocked
 
   return (
-    <div className="page unlock-page">
-      <header className="bd-hero">
+    <div className={inside ? 'jn-inside' : 'page unlock-page'}>
+      {!inside && <header className="bd-hero">
         <span className="bd-hero-mark"><Icon name="user-plus" size={30} /></span>
         <h1>Invite friends, unlock more</h1>
         <p className="meta-dim">Bring friends to VOIDAJ to unlock extras. Posting, chat, jobs, events and joining communities are always open to everyone.</p>
-      </header>
+      </header>}
 
       {(d || table) && !anyLocked && (
         <div className="unlock-note" role="note">
           <Icon name="check" size={15} />
-          <span><b>Everything is open to everyone right now</b> while VOIDAJ is new. Your active friends still count, so you keep your place on the ladder, and Community Pillars still get the gold ring.</span>
+          <span><b>Everything is open to everyone right now</b> while VOIDAJ is new. Your active friends still count, so you keep your place on the ladder, and Connectors still get the gold ring.</span>
         </div>
       )}
       {loading && <p className="meta-dim">Loading…</p>}
@@ -161,9 +161,9 @@ export default function Invite() {
         <ul>
           <li><Icon name="link" size={15} /> They sign up from your invite link.</li>
           <li><Icon name="mail" size={15} /> They confirm their email.</li>
-          <li><Icon name="community" size={15} /> They post or join a community within their first 7 days.</li>
+          <li><Icon name="community" size={15} /> They join in within their first {tiers ? (d || table).activeDays : 7} days, like posting or joining a community.</li>
         </ul>
-        <p className="meta-dim">Each tier also opens when you reach the citizen level of the same name, by posting, joining and taking part.</p>
+        <p className="meta-dim">Each one also opens when you reach that level by taking part. <Link to="/journey?tab=earn">What you can do</Link></p>
       </section>
     </div>
   )

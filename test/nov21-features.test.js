@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { app, request, signUp, createCommunity, createPost } from './helpers.js'
 import q from '../server/db.js'
 import { cleanGender } from '../server/index.js'
+import { matchPeople } from '../server/suggestions.js'
 
 describe('gender (Nov 21)', () => {
   it('is optional, saved on the profile and hidden until the owner shows it', async () => {
@@ -92,13 +93,12 @@ describe('suggestions and people like you (Nov 21)', () => {
     await a.agent.patch('/api/auth/me').send({ interests: [tag, 'chess'] })
     await b.agent.patch('/api/auth/me').send({ interests: [tag] })
     await c.agent.patch('/api/auth/me').send({ interests: ['unrelated-thing'] })
-    const res = await a.agent.get('/api/people/matches')
-    expect(res.status).toBe(200)
-    const ids = res.body.people.map((p) => p.id)
+    const people = await matchPeople(await q.get('SELECT * FROM users WHERE id = ?', a.user.id))
+    const ids = people.map((p) => p.id)
     expect(ids).toContain(b.user.id)
     expect(ids).not.toContain(c.user.id)
     expect(ids).not.toContain(a.user.id)
-    expect(res.body.people.find((p) => p.id === b.user.id).why).toMatch(new RegExp(tag))
+    expect(people.find((p) => p.id === b.user.id).why).toMatch(new RegExp(tag))
   })
   it('needs you signed in', async () => {
     expect((await request(app).get('/api/suggestions')).status).toBe(401)

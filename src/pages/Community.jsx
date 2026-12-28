@@ -12,6 +12,8 @@ import { useSeo, isSampleId } from '../seo.js'
 import { useCommunities, findCommunity, setCommunityCover, refreshCommunities } from '../communities.js'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
+import { MuteToggle } from '../components/Alerts.jsx'
+import { HandOver } from '../components/HandOver.jsx'
 import { Icon } from '../components/Icons.jsx'
 import { Avatar, EventCard, FavoriteButton } from '../components/bits.jsx'
 import { LiveTab, LiveBadge } from '../components/Live.jsx'
@@ -31,7 +33,7 @@ import { MentionTextarea } from '../components/Mentions.jsx'
 
 export default function Community() {
   const { id } = useParams()
-  const { user, profile, joinCommunity, leaveCommunity } = useApp()
+  const { user, profile, joinCommunity, leaveCommunity, saveProfile } = useApp()
   const [params, setParams] = useSearchParams()
   const tabFromUrl = () => (['chat', 'live', 'events', 'media', 'about', 'members', 'manage'].includes(params.get('tab')) ? params.get('tab') : 'feed')
   const [tab, setTabState] = useState(tabFromUrl)
@@ -225,6 +227,7 @@ export default function Community() {
                 <span className="more-menu card" role="menu" onKeyDown={(e) => { if (e.key === 'Escape') setMore(false) }}>
                   <FavoriteButton label item={{ kind: 'community', id: community.id, title: community.name, subtitle: community.tagline, href: `/community/${community.id}` }} />
                   <button type="button" role="menuitem" onClick={() => { setMore(false); setTab('members') }}><Icon name="users" size={14} /> Members</button>
+                  {joined && <MuteToggle what="communities" id={community.id} user={user} saveProfile={saveProfile} className="" />}
                   {joined && myRole !== 'owner' && <button type="button" role="menuitem" className="danger" onClick={async () => { setMore(false); if (await askConfirm({ title: `Leave ${community.name}?`, body: meta?.needsApproval ? 'New members need approval here, so you’d have to ask again to rejoin.' : 'You can rejoin any time.', confirm: 'Leave', danger: true })) leaveCommunity(community.id) }}><Icon name="log-out" size={14} /> Leave</button>}
                 </span>
               </>
@@ -494,7 +497,7 @@ function OwnerTools({ community, role, meta, setMeta }) {
     try { setMeta(await api.communitySettings(community.id, { [key]: value })) } catch (e) { alert(e.message) } finally { setBusy(false) }
   }
   const remove = async () => {
-    if (!(await askConfirm({ title: `Delete ${community.name}?`, body: 'Its posts, chat, events and members are removed for everyone. This can’t be undone.', confirm: 'Delete community', danger: true }))) return
+    if (!(await askConfirm({ title: `Delete ${community.name}?`, body: 'Its posts, chat, events and members are removed for everyone. You can get it all back for a while in Settings → Data.', confirm: 'Delete community', danger: true }))) return
     try { await api.deleteCommunity(community.id); await refreshCommunities(); await refreshMe(); navigate('/communities?tab=mine', { replace: true }) } catch (e) { alert(e.message) }
   }
 
@@ -537,10 +540,16 @@ function OwnerTools({ community, role, meta, setMeta }) {
         </div>
       )}
       {role === 'owner' && (
+        <>
         <div className="owner-danger">
-          <span><b>Delete community</b><em>Removes it for everyone. Can’t be undone.</em></span>
+          <span><b>Hand over community</b><em>Give it to someone else. They have to say yes.</em></span>
+          <HandOver kind="community" id={community.id} name={community.name} />
+        </div>
+        <div className="owner-danger">
+          <span><b>Delete community</b><em>Removes it for everyone. You can get it back for a while in Settings → Data.</em></span>
           <button type="button" className="btn danger small" onClick={remove}><Icon name="trash" size={14} /> Delete</button>
         </div>
+        </>
       )}
     </section>
   )

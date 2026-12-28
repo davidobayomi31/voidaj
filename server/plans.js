@@ -168,6 +168,14 @@ export async function roomFor(req, res, id) {
   })
   return false
 }
+// The same question for someone being given one (server/handover.js): null
+// when there's room, otherwise what to say.
+export async function spaceFor(row, id) {
+  const { limitsOn } = await catalogue()
+  const e = ENT[id]
+  const most = limitsOn || e.always ? (await entitlementsFor(row))[id] : OPEN_ROOM[id] ?? Infinity
+  return await used(id, row.id) < most ? null : `You have all ${most} ${most === 1 ? e.one : e.many} your account allows, so there’s no room for this one yet.`
+}
 // How often: "1 every 7 days". Each one made is noted, so deleting it
 // doesn't give another turn.
 const madeKey = (id, userId) => `made:${id}:${userId}`

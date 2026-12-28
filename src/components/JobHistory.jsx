@@ -88,13 +88,13 @@ export function JobHistory({ profile }) {
       {(stats.stale > 0 || (showVerifiedTick() && !profile.idVerified) || !profile.jobSkills?.length) && (
         <ul className="jh-nudges">
           {stats.stale > 0 && (
-            <li><Icon name="clock" size={14} /> {stats.stale} {stats.stale === 1 ? 'application has' : 'applications have'} been waiting {FOLLOW_UP_DAYS}+ days. A short, polite message to the poster is fair game.</li>
+            <li><Icon name="clock" size={14} /> <span>{stats.stale} {stats.stale === 1 ? 'application has' : 'applications have'} been waiting {FOLLOW_UP_DAYS}+ days. A short, polite message to the poster is fair game.</span></li>
           )}
           {showVerifiedTick() && !profile.idVerified && (
-            <li><Icon name="badge-check" size={14} /> Verified pros get priority and can apply to verified-only jobs. <Link to="/jobs">Verify your ID</Link></li>
+            <li><Icon name="badge-check" size={14} /> <span>Verified pros get priority and can apply to verified-only jobs. <Link to="/jobs">Verify your ID</Link></span></li>
           )}
           {!profile.jobSkills?.length && (
-            <li><Icon name="bell" size={14} /> You haven’t told us what work you do, so you won’t be alerted to matching jobs. <Link to="/jobs">Set your skills</Link></li>
+            <li><Icon name="bell" size={14} /> <span>You haven’t told us what work you do, so you won’t be alerted to matching jobs. <Link to="/jobs">Set your skills</Link></span></li>
           )}
         </ul>
       )}

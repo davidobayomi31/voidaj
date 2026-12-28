@@ -3,6 +3,7 @@ import { CatchPage } from './components/Catch.jsx'
 import { Canonical } from './seo.js'
 import { Tour, startTour } from './components/Tour.jsx'
 import { ConfirmHost, askConfirm } from './components/ConfirmHost.jsx'
+import { BACK } from './components/AccountCare.jsx'
 import { createPortal } from 'react-dom'
 import { Snow } from './components/Snow.jsx'
 import { BrowserRouter, Routes, Route, NavLink, Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -20,6 +21,7 @@ import Home from './pages/Home.jsx'
 // one page's code instead of the whole site's before anything shows
 // (the single 900 KB bundle was most of the mobile LCP; Dec 18).
 const Onboarding = lazy(() => import('./pages/Onboarding.jsx'))
+const Handovers = lazy(() => import('./pages/Handovers.jsx'))
 const Community = lazy(() => import('./pages/Community.jsx'))
 const Profile = lazy(() => import('./pages/Profile.jsx'))
 const Thread = lazy(() => import('./pages/Thread.jsx'))
@@ -38,7 +40,7 @@ const EventDetail = lazy(() => import('./pages/EventDetail.jsx'))
 const EventManage = lazy(() => import('./pages/EventManage.jsx'))
 const Tag = lazy(() => import('./pages/Tag.jsx'))
 const Badges = lazy(() => import('./pages/Badges.jsx'))
-const Invite = lazy(() => import('./pages/Invite.jsx'))
+const Journey = lazy(() => import('./pages/Journey.jsx'))
 const Business = lazy(() => import('./pages/Business.jsx'))
 const Businesses = lazy(() => import('./pages/Businesses.jsx'))
 const BusinessNew = lazy(() => import('./pages/BusinessNew.jsx'))
@@ -59,18 +61,21 @@ const Activity = lazy(() => import('./pages/Activity.jsx'))
 const Year = lazy(() => import('./pages/Year.jsx'))
 const Guide = lazy(() => import('./pages/Guide.jsx'))
 const NewEventPage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.NewEventPage })))
+const NewAdvertPage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.NewAdvertPage })))
 const NewJobPage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.NewJobPage })))
 const ServicePage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.ServicePage })))
 const MyTickets = lazy(() => import('./components/Tickets.jsx'))
 const Drafts = lazy(() => import('./pages/Drafts.jsx'))
 const MapPage = lazy(() => import('./pages/MapPage.jsx'))
 const Adverts = lazy(() => import('./pages/Adverts.jsx'))
-import { Toaster } from './components/Toast.jsx'
+import { Toaster, toast } from './components/Toast.jsx'
 import UploadProgress from './components/UploadProgress.jsx'
 import { Footer } from './components/Footer.jsx'
 import LoadingScreen from './components/LoadingScreen.jsx'
 import * as api from './api.js'
 import { FEATURES } from './features.js'
+import { isQuiet } from './alertKinds.js'
+import { SiteWatch, SiteBanner, MaintenanceOr } from './site.jsx'
 
 const IMMERSIVE = ['/welcome', '/auth']
 
@@ -195,6 +200,19 @@ function useUnreadMessages() {
 // A small pop-up when a new message arrives while you're elsewhere on the
 // site, and a phone/computer notification if you've turned those on and the
 // tab is in the background.
+// Two soft notes. Browsers keep it silent until someone has tapped the page.
+function ding() {
+  try {
+    const a = new (window.AudioContext || window.webkitAudioContext)()
+    for (const [hz, at] of [[660, 0], [880, 0.12]]) {
+      const o = a.createOscillator(), g = a.createGain()
+      o.frequency.value = hz; o.connect(g).connect(a.destination)
+      g.gain.setValueAtTime(0.0001, a.currentTime + at); g.gain.exponentialRampToValueAtTime(0.12, a.currentTime + at + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + at + 0.25)
+      o.start(a.currentTime + at); o.stop(a.currentTime + at + 0.3)
+    }
+    setTimeout(() => a.close(), 700)
+  } catch { /* no sound on this device */ }
+}
 function MessageAlert() {
   const { user } = useApp()
   const list = useInbox()
@@ -212,9 +230,12 @@ function MessageAlert() {
     if (!fresh) return
     const open = location.pathname === '/chats' && new URLSearchParams(location.search).get('dm') === fresh.other.id
     if (open) return
+    // Quiet hours, or paused: the chat list still counts it.
+    if (isQuiet(user.settings)) return
     setAlert(fresh)
+    if (user.settings?.sound) ding()
     const notify = user.settings?.notify ?? {}
-    if (document.hidden && notify.push && notify.messages !== false && 'Notification' in window && Notification.permission === 'granted') {
+    if (document.hidden && !api.pushSaved() && notify.push && notify.messages !== false && 'Notification' in window && Notification.permission === 'granted') {
       try { new Notification(`New message from ${fresh.other.name}`, { body: fresh.lastMessage || '', tag: `dm-${fresh.other.id}` }) } catch { /* some phones only allow these from a service worker */ }
     }
   }, [list]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -406,6 +427,24 @@ function HeaderSearch() {
   )
 }
 
+// "Welcome back" after signing in to a paused account. Google and Apple
+// sign-in come back with ?back=.
+function CameBack() {
+  const [params, setParams] = useSearchParams()
+  const back = params.get('back')
+  useEffect(() => {
+    const say = (e) => { if (BACK[e.detail]) toast(BACK[e.detail]) }
+    window.addEventListener('voidaj:back', say)
+    return () => window.removeEventListener('voidaj:back', say)
+  }, [])
+  useEffect(() => {
+    if (!BACK[back]) return
+    toast(BACK[back])
+    setParams((p) => { p.delete('back'); return p }, { replace: true })
+  }, [back]) // eslint-disable-line react-hooks/exhaustive-deps
+  return null
+}
+
 function Header() {
   const { user } = useApp()
   const location = useLocation()
@@ -585,12 +624,15 @@ export default function App() {
     <AppProvider>
       <Snow />
       <StartScreen />
+      <SiteWatch />
       <ConfirmHost />
       <BrowserRouter>
+        <MaintenanceOr>
         <div className="app-shell">
           <SideNav />
           <Header />
           <main className="main">
+            <SiteBanner />
             <BackBar />
             <CanonicalLink />
             <Tour />
@@ -606,6 +648,7 @@ export default function App() {
               <Route path="/space" element={<Navigate to="/home" replace />} />
               <Route path="/explore" element={<Explore />} />
               <Route path="/drafts" element={<Drafts />} />
+              <Route path="/handovers" element={<Handovers />} />
               <Route path="/map" element={<MapPage />} />
               <Route path="/suggestions" element={<Suggestions />} />
               <Route path="/communities" element={<Communities />} />
@@ -613,11 +656,13 @@ export default function App() {
               <Route path="/events/new" element={<NewEventPage />} />
               <Route path="/tickets" element={<MyTickets />} />
               <Route path="/adverts" element={<Adverts />} />
+              <Route path="/adverts/new" element={<NewAdvertPage />} />
               <Route path="/event/:id" element={<EventDetail />} />
               <Route path="/event/:id/manage" element={<EventManage />} />
               <Route path="/tag/:tag" element={<Tag />} />
               <Route path="/badges" element={<Badges />} />
-              <Route path="/invite" element={<Invite />} />
+              <Route path="/journey" element={<Journey />} />
+              <Route path="/invite" element={<Navigate to="/journey?tab=invite" replace />} />
               <Route path="/unlocks" element={<Navigate to="/invite" replace />} />
               <Route path="/businesses" element={<Businesses />} />
               <Route path="/business/new" element={<BusinessNew />} />
@@ -666,6 +711,7 @@ export default function App() {
           </main>
           <Footer />
           <Toaster />
+          <CameBack />
           <UploadProgress />
           <AdsForMembers />
           <AdPopup />
@@ -674,6 +720,7 @@ export default function App() {
           <MessageAlert />
           <AgeGate />
         </div>
+        </MaintenanceOr>
       </BrowserRouter>
     </AppProvider>
   )

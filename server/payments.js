@@ -32,7 +32,7 @@ import { requireAuth } from './auth.js'
 import { baseUrl } from './social.js'
 import * as guard from './guard.js'
 import { noticeEmail } from './email-templates.js'
-import { paymentsStopped, STOPPED } from './pay-safety.js'
+import { paymentsStopped, paySafety, STOPPED } from './pay-safety.js'
 import { accountHash, raiseFlag, eventsFor, logEvent } from './job-safety.js'
 import { STRIPE_COUNTRY, countryFor, priceHint, rulesFor, up } from './pay-rules.js'
 import * as S from './stripe.js'
@@ -63,8 +63,6 @@ export const CONFIRM_MS = 48 * HOUR
 // tries in all.
 const RETRY_AFTER = [24 * HOUR, 48 * HOUR]
 export const MAX_ATTEMPTS = 3
-// A new payout account takes effect this long after it's confirmed.
-export const PAYOUT_DELAY_MS = 24 * HOUR
 const CODE_MS = 30 * 60 * 1000
 const teamEmail = () => env('TEAM_NOTIFY_EMAIL') || env('ADS_NOTIFY_EMAIL') || 'hello@voidaj.com'
 const KIND_LABEL = { job: '', upfront: ' (up-front part)', cancel_fee: ' (cancellation fee)' }
@@ -143,7 +141,7 @@ export const signatureOk = (raw, sig) => {
 // ── What we keep ─────────────────────────────────────────────────────
 export const cardOf = (userId, currency = 'NGN') => (providerOf(currency) === 'stripe' ? S.stripeCardOf(userId) : q.get('SELECT * FROM payment_cards WHERE user_id = ?', userId))
 
-// A payout change that has waited its 24 hours becomes the account payments
+// A payout change that has waited (48 hours, or as founders set it) becomes the account payments
 // go to. Checked whenever the account is looked up, so it doesn't depend on
 // the cron running.
 async function applyChange(c) {
@@ -166,7 +164,7 @@ export async function payoutOf(userId, currency = 'NGN') {
   for (const c of due) await applyChange(c)
   return q.get('SELECT * FROM payout_accounts WHERE user_id = ?', userId)
 }
-// A change that's waiting: for its code, or for its 24 hours.
+// A change that's waiting: for its code, or for the wait after it.
 const pendingChange = (userId) => q.get(`SELECT * FROM payout_changes WHERE user_id = ? AND applied_at IS NULL AND cancelled_at IS NULL
   AND (confirmed_at IS NOT NULL OR code_expires > ?) ORDER BY created_at DESC LIMIT 1`, userId, now())
 
@@ -183,7 +181,7 @@ async function mine(userId) {
       payout: sAccount ? { country: sAccount.country, ready: !!sAccount.ready, submitted: !!sAccount.submitted, bankName: sAccount.bank_name || '', last4: sAccount.last4 || '' } : null,
     } : null,
     paystack: paymentsReady(),
-    enabled: anyPayments(), currencies: allCurrencies(), card: cardOut(card), payout: payoutOut(payout),
+    enabled: anyPayments(), currencies: allCurrencies(), payoutHours: (await paySafety()).payout, card: cardOut(card), payout: payoutOut(payout),
     pendingPayout: change ? { ...payoutOut(change), confirmed: !!change.confirmed_at, effectiveAt: change.effective_at || null } : null,
   }
 }
@@ -588,7 +586,7 @@ export function paymentRoutes(app) {
   // Two steps, so a stolen password isn't enough to redirect someone's pay:
   // the account is checked with the bank and a code goes to the member's
   // email; once the code is in, a first account works straight away, and a
-  // change takes effect 24 hours later (payments keep going to the old one
+  // change takes effect some hours later (payments keep going to the old one
   // meanwhile, and the change can be cancelled).
   app.post('/api/payments/payout', requireAuth, on, async (req, res) => {
     const bankCode = String(req.body?.bankCode || '').trim().slice(0, 20)
@@ -639,7 +637,7 @@ export function paymentRoutes(app) {
       })
     } catch (e) { return err(res, 502, e.message) }
     const existing = await payoutOf(req.userId)
-    const effective = existing ? now() + PAYOUT_DELAY_MS : now()
+    const effective = existing ? now() + (await paySafety()).payout * HOUR : now()
     await q.run('UPDATE payout_changes SET confirmed_at = ?, effective_at = ?, subaccount_code = ?, code_hash = NULL, account_number = NULL WHERE id = ?',
       now(), effective, sub?.subaccount_code, c.id)
     const change = { ...c, subaccount_code: sub?.subaccount_code, effective_at: effective }
@@ -928,7 +926,9 @@ async function chargeback(event, data) {
   const p = ref && await q.get('SELECT * FROM job_payments WHERE reference = ?', String(ref))
   if (!p) {
     // A ticket, plan or advert: nothing to do by itself, so the team is told.
-    const bought = ref && event === 'charge.dispute.create' && await q.get('SELECT label, reference FROM purchases WHERE reference = ?', String(ref))
+    const bought = ref && event === 'charge.dispute.create' && await q.get('SELECT label, reference, user_id FROM purchases WHERE reference = ?', String(ref))
+    // Their bank is asking for the money back, so nothing more is charged.
+    if (bought) await q.run("UPDATE plan_renewals SET status = CASE WHEN status = 'charging' THEN status ELSE 'off' END, stop_after = CASE WHEN status = 'charging' THEN 1 ELSE 0 END WHERE user_id = ?", bought.user_id)
     if (bought) guard.sendMail(teamEmail(), `Chargeback: ${bought.label}`, `A card payment on VOIDAJ was disputed with the bank (reference ${bought.reference}): ${bought.label}.\n\nAnswer it in the Paystack dashboard before its deadline.`).catch(() => {})
     return
   }

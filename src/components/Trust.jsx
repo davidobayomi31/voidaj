@@ -105,6 +105,11 @@ export function ProfileMore({ user, blocked: startBlocked, onChange, children, c
     document.addEventListener('keydown', key)
     return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', key) }
   }, [open])
+  const [muted, setMuted] = useState(user.muted || null)
+  useEffect(() => setMuted(user.muted || null), [user.muted])
+  const mute = async (kind) => {
+    try { setMuted((await api.setMute(user.id, muted === kind ? null : kind)).kind); setOpen(false) } catch (e) { window.alert(e.message) }
+  }
   const [reporting, setReporting] = useState(false)
   const [reported, setReported] = useState(false)
   useEffect(() => { if (!open) setReporting(false) }, [open])
@@ -122,6 +127,11 @@ export function ProfileMore({ user, blocked: startBlocked, onChange, children, c
       {open && (
         <span className="more-menu card" role="menu">
           {children && <span className={`more-actions${canBlock ? '' : ' last'}`} onClick={() => setOpen(false)}>{children}</span>}
+          {canBlock && [['mute', 'Mute', 'Unmute'], ['restrict', 'Restrict', 'Unrestrict']].map(([k, on, off]) => (
+            <button key={k} role="menuitem" type="button" onClick={() => mute(k)} title={k === 'mute' ? 'Hide their posts and notifications' : 'Also hide their takes on your posts from everyone else'}>
+              <Icon name={k === 'mute' ? 'bell' : 'eye'} size={14} /> {muted === k ? off : on} {user.name.split(' ')[0]}
+            </button>
+          ))}
           {canBlock && (
             <button role="menuitem" type="button" onClick={toggle} className={blocked ? '' : 'danger'}>
               <Icon name={blocked ? 'check' : 'x'} size={14} /> {blocked ? `Unblock ${user.name.split(' ')[0]}` : `Block ${user.name.split(' ')[0]}`}

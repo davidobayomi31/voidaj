@@ -25,7 +25,6 @@ const now = () => Date.now()
 const err = (res, code, msg, extra = {}) => res.status(code).json({ error: msg, ...extra })
 const teamEmail = () => (process.env.TEAM_NOTIFY_EMAIL || process.env.ADS_NOTIFY_EMAIL || '').trim() || 'hello@voidaj.com'
 
-export const JOB_STAGES = ['open', 'paused', 'selected', 'in_progress', 'completed', 'cancelled', 'disputed']
 // What a problem report is about.
 export const REPORT_KINDS = ['not_done', 'poor_quality', 'no_show', 'not_paid', 'damage', 'off_platform', 'other']
 

@@ -6,7 +6,7 @@
 // function no persistent disk, so the data had to move somewhere that
 // outlives a single request. Every read below is therefore async.
 import pg from 'pg'
-import { activePlan, infoOf } from './plan-time.js'
+import { activePlan, infoOf, frameOf } from './plan-time.js'
 import { entitlementsFor } from './plans.js'
 import { attachDatabasePool } from '@vercel/functions'
 import crypto from 'crypto'
@@ -14,6 +14,9 @@ import { featuresFor } from './countries.js'
 import { SUPABASE_ROOT_CA } from './supabase-ca.js'
 import { VERIFICATION_IS_REAL } from './verification.js'
 import { samplesShown, realUser } from './samples.js'
+import { canSeePost } from './post-access.js'
+import { allows } from './privacy.js'
+import { LEVELS, journeySettings } from './journey-rules.js'
 
 // pg hands back BIGINT and NUMERIC as strings, to protect values too large
 // for a JS number. Here they are only millisecond timestamps, counts and a
@@ -1559,6 +1562,216 @@ CREATE TABLE IF NOT EXISTS live_people (
   at BIGINT,
   PRIMARY KEY (stream_id, user_id)
 );
+-- Pausing or deleting your own account (server/account-care.js). Both set
+-- suspended_at too, so every list that leaves out suspended people leaves
+-- these out; paused_at says it was their choice, delete_after when it goes.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS paused_at BIGINT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS delete_after BIGINT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_until BIGINT;
+-- Recently deleted: what was removed, as it was, until purge_at. The row
+-- stays afterwards (without the content) as the record of what happened.
+CREATE TABLE IF NOT EXISTS recently_deleted (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  deleted_by TEXT NOT NULL,
+  title TEXT DEFAULT '',
+  data TEXT DEFAULT '',
+  state TEXT NOT NULL DEFAULT 'waiting',
+  deleted_at BIGINT NOT NULL,
+  purge_at BIGINT NOT NULL,
+  closed_at BIGINT,
+  closed_by TEXT
+);
+CREATE INDEX IF NOT EXISTS recently_deleted_owner ON recently_deleted (owner_id, state);
+CREATE INDEX IF NOT EXISTS recently_deleted_due ON recently_deleted (purge_at) WHERE state = 'waiting';
+-- Warnings, feature blocks and suspensions (server/enforcement.js).
+CREATE TABLE IF NOT EXISTS enforcement (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  features TEXT DEFAULT '[]',
+  reason TEXT DEFAULT '',
+  note TEXT DEFAULT '',
+  starts_at BIGINT NOT NULL,
+  ends_at BIGINT,
+  lifted_at BIGINT,
+  lifted_by TEXT,
+  created_by TEXT NOT NULL,
+  email_hash TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS enforcement_user ON enforcement (user_id, starts_at);
+CREATE INDEX IF NOT EXISTS enforcement_email ON enforcement (email_hash) WHERE email_hash <> '';
+-- Handing over a community, business or event (server/handover.js). One open
+-- offer at a time for each; the rest is its history.
+CREATE TABLE IF NOT EXISTS handovers (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  title TEXT DEFAULT '',
+  from_id TEXT NOT NULL,
+  to_id TEXT NOT NULL,
+  note TEXT DEFAULT '',
+  stay INTEGER DEFAULT 0,
+  status TEXT NOT NULL,
+  reasons TEXT DEFAULT '[]',
+  team_note TEXT DEFAULT '',
+  decided_by TEXT,
+  created_at BIGINT NOT NULL,
+  expires_at BIGINT NOT NULL,
+  closed_at BIGINT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS handovers_open ON handovers (kind, item_id) WHERE status IN ('offered', 'review');
+CREATE INDEX IF NOT EXISTS handovers_from ON handovers (from_id, created_at);
+CREATE INDEX IF NOT EXISTS handovers_to ON handovers (to_id, created_at);
+-- Discount codes, renewals people agreed to, and plans the team gave
+-- (Nuel, Dec 24 and 27; server/plan-money.js). A renewal keeps the card's
+-- token from Paystack, never the card, with the words they agreed to.
+CREATE TABLE IF NOT EXISTS discount_codes (
+  id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, percent INTEGER DEFAULT 0, amount BIGINT DEFAULT 0, covers TEXT DEFAULT '[]', plans TEXT DEFAULT '[]',
+  most INTEGER DEFAULT 0, first_only INTEGER DEFAULT 0, starts_at BIGINT, ends_at BIGINT, active INTEGER DEFAULT 1, note TEXT DEFAULT '', by_id TEXT, created_at BIGINT
+);
+CREATE TABLE IF NOT EXISTS code_uses (
+  code_id TEXT NOT NULL, user_id TEXT NOT NULL, purchase_id TEXT, off BIGINT DEFAULT 0, status TEXT NOT NULL, card TEXT, at BIGINT, PRIMARY KEY (code_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS code_uses_purchase ON code_uses (purchase_id);
+CREATE TABLE IF NOT EXISTS plan_renewals (
+  user_id TEXT PRIMARY KEY, plan TEXT NOT NULL, period TEXT NOT NULL, amount BIGINT NOT NULL, currency TEXT NOT NULL,
+  authorization_code TEXT NOT NULL, email TEXT NOT NULL, brand TEXT, last4 TEXT, status TEXT NOT NULL, words TEXT, agreed_at BIGINT NOT NULL,
+  reminded_at BIGINT, next_at BIGINT, tries INTEGER DEFAULT 0, grace_from BIGINT, error TEXT DEFAULT '', reference TEXT, charging_at BIGINT, stop_after INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS plan_gifts (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, plan TEXT NOT NULL, days INTEGER NOT NULL, reason TEXT, by_id TEXT, at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS plan_gifts_user ON plan_gifts (user_id, plan);
+-- How many times an unfinished checkout has been looked up with Paystack.
+ALTER TABLE purchases ADD COLUMN IF NOT EXISTS checks INTEGER DEFAULT 0;
+CREATE INDEX IF NOT EXISTS purchases_pending ON purchases (created_at) WHERE status = 'pending';
+-- VOIDAJ Journey (Nuel, Dec 27; server/journey.js). An invited person the
+-- team should look at before they count, and what was decided; what each
+-- person has earned; and each reward they've been given, with what it was
+-- worth that day, so changing a reward never changes one already given.
+CREATE TABLE IF NOT EXISTS invite_checks (
+  user_id TEXT PRIMARY KEY, inviter_id TEXT NOT NULL, flags TEXT DEFAULT '[]', at BIGINT,
+  decision TEXT, reason TEXT, by_id TEXT, decided_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS invite_checks_inviter ON invite_checks (inviter_id);
+CREATE TABLE IF NOT EXISTS journey_earned (
+  user_id TEXT NOT NULL, achievement_id TEXT NOT NULL, points INTEGER DEFAULT 0, at BIGINT NOT NULL,
+  revoked_at BIGINT, reason TEXT, by_id TEXT, PRIMARY KEY (user_id, achievement_id)
+);
+CREATE TABLE IF NOT EXISTS journey_grants (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, reward_id TEXT NOT NULL, source TEXT NOT NULL,
+  name TEXT NOT NULL, type TEXT NOT NULL, of_id TEXT, amount INTEGER, days INTEGER DEFAULT 0, uses INTEGER DEFAULT 0, worth INTEGER DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'ready', used INTEGER DEFAULT 0, used_on TEXT DEFAULT '[]',
+  at BIGINT NOT NULL, claimed_at BIGINT, until BIGINT, closed_at BIGINT, reason TEXT, by_id TEXT,
+  UNIQUE (user_id, reward_id, source)
+);
+CREATE INDEX IF NOT EXISTS journey_grants_reward ON journey_grants (reward_id, status);
+-- What rewards give right now, worked out from the grants: tools with when
+-- each ends, and the frame they wear. Kept apart from what people paid for.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS perks TEXT DEFAULT '{}';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS journey_at BIGINT DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS journey_told INTEGER;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS journey_hold TEXT DEFAULT '';
+-- Emails founders send to a group, and what happened to each (server/mailings.js).
+CREATE TABLE IF NOT EXISTS mailings (
+  id TEXT PRIMARY KEY,
+  status TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  heading TEXT DEFAULT '',
+  preheader TEXT DEFAULT '',
+  body TEXT NOT NULL,
+  link TEXT DEFAULT '',
+  link_label TEXT DEFAULT '',
+  audience TEXT NOT NULL,
+  trigger_on TEXT DEFAULT '',
+  trigger_days INTEGER DEFAULT 0,
+  send_at BIGINT,
+  created_by TEXT,
+  created_at BIGINT NOT NULL,
+  started_at BIGINT,
+  finished_at BIGINT
+);
+CREATE TABLE IF NOT EXISTS mailing_sends (
+  mailing_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  at BIGINT NOT NULL,
+  sent_at BIGINT,
+  resend_id TEXT,
+  PRIMARY KEY (mailing_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS mailing_sends_resend ON mailing_sends (resend_id);
+CREATE INDEX IF NOT EXISTS mailing_sends_sent ON mailing_sends (sent_at);
+CREATE INDEX IF NOT EXISTS mailing_sends_user ON mailing_sends (user_id);
+-- Questions a few at a time and their answers (server/asks.js).
+CREATE TABLE IF NOT EXISTS ask_questions (
+  id TEXT PRIMARY KEY,
+  place TEXT NOT NULL,
+  words TEXT NOT NULL,
+  many INTEGER DEFAULT 1,
+  options TEXT NOT NULL,
+  after_days INTEGER DEFAULT 0,
+  every_days INTEGER DEFAULT 0,
+  active INTEGER DEFAULT 1,
+  created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ask_answers (
+  user_id TEXT NOT NULL,
+  question_id TEXT NOT NULL,
+  picked TEXT NOT NULL,
+  added TEXT DEFAULT '[]',
+  at BIGINT NOT NULL,
+  PRIMARY KEY (user_id, question_id)
+);
+-- Notices around the site and who agreed to which words (server/site-notes.js).
+CREATE TABLE IF NOT EXISTS site_notes (
+  id TEXT PRIMARY KEY,
+  place TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  title TEXT DEFAULT '',
+  body TEXT NOT NULL,
+  active INTEGER DEFAULT 1,
+  version INTEGER DEFAULT 1,
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT
+);
+CREATE TABLE IF NOT EXISTS note_acks (
+  note_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  user_id TEXT NOT NULL,
+  words TEXT NOT NULL,
+  at BIGINT NOT NULL,
+  PRIMARY KEY (note_id, version, user_id)
+);
+CREATE INDEX IF NOT EXISTS note_acks_user ON note_acks (user_id);
+-- Notifications someone controls (server/alerts.js): devices signed up for
+-- them, when the list was last cleared, and the summary email.
+CREATE TABLE IF NOT EXISTS push_subs (
+  endpoint TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  agent TEXT DEFAULT '',
+  created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS push_subs_user ON push_subs (user_id);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notifications_cleared_at BIGINT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS summary_every TEXT DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS summary_at BIGINT;
+ALTER TABLE event_rsvps ADD COLUMN IF NOT EXISTS reminded_at BIGINT;
+-- Privacy choices (server/privacy.js): '' is open, else 'members' or 'connections'.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_scope TEXT DEFAULT '';
+CREATE TABLE IF NOT EXISTS user_mutes (
+  user_id TEXT NOT NULL,
+  other_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  created_at BIGINT NOT NULL,
+  PRIMARY KEY (user_id, other_id)
+);
 `
 
 // ── Roles ────────────────────────────────────────────────────────────
@@ -1669,22 +1882,17 @@ export const ACTIVE_WINDOW_MS = 5 * 60 * 1000
 export const isActive = (row) => !!row?.last_seen_at && Date.now() - row.last_seen_at < ACTIVE_WINDOW_MS
 
 // ── Citizen levels and badges ────────────────────────────────────────
-// Everyone starts as a New Citizen of VOIDAJ (Nuel, Oct 29: "when this
+// Everyone starts as an Explorer (first called New Citizen) (Nuel, Oct 29: "when this
 // goes what comes next?"). Points come from taking part; each level is a
 // step up the city. The default title follows the level; a title someone
 // wrote themselves is left alone.
 export const DEFAULT_TITLE = 'New citizen of VOIDAJ'
-export const LEVELS = [
-  { level: 0, name: 'New Citizen', at: 0, blurb: 'Just arrived in the city' },
-  { level: 1, name: 'Resident', at: 25, blurb: 'Settling in and taking part' },
-  { level: 2, name: 'Neighbour', at: 80, blurb: 'Known on the block' },
-  { level: 3, name: 'Local Voice', at: 200, blurb: 'People listen when you post' },
-  { level: 4, name: 'Community Pillar', at: 450, blurb: 'Holds communities together' },
-  { level: 5, name: 'City Icon', at: 900, blurb: 'A face of VOIDAJ' },
-]
+// The levels themselves are in server/journey-rules.js: founders can change
+// them (VOIDAJ Journey, Dec 28).
+export { LEVELS }
 export const levelTitle = (n) => `${LEVELS[Math.min(Math.max(n || 0, 0), LEVELS.length - 1)].name} of VOIDAJ`
 
-// City Icon used to be the end of the road: the bar filled and stayed full
+// The top level used to be the end of the road: the bar filled and stayed full
 // for good. Past it the ladder keeps going in numbered tiers, so there is
 // always a next step to climb.
 const PRESTIGE_STEP = 600
@@ -1696,7 +1904,7 @@ function roman(n) {
   return out
 }
 
-// A tier at or beyond the last named level: City Icon, City Icon II, …
+// A tier at or beyond the last named level: Ambassador, Ambassador II, …
 function prestige(tier) {
   const top = LEVELS[LEVELS.length - 1]
   return {
@@ -1705,26 +1913,35 @@ function prestige(tier) {
     tier: tier + 1,
     at: top.at + tier * PRESTIGE_STEP,
     name: tier === 0 ? top.name : `${top.name} ${roman(tier + 1)}`,
-    blurb: tier === 0 ? top.blurb : `A face of VOIDAJ, ${roman(tier + 1)} times over`,
+    blurb: top.blurb,
   }
 }
 
 // Where a points total sits on the ladder, and what comes next. `next` is
 // never null now, so the progress bar always has something to fill toward.
-export function ladderFor(points) {
+// `invites` is how many counted invites they have, the other way up.
+export function ladderFor(points, invites = 0) {
   const top = LEVELS[LEVELS.length - 1]
-  if (points < top.at) {
-    const level = [...LEVELS].reverse().find((l) => points >= l.at)
+  const level = LEVELS.findLast((l) => points >= l.at || (l.invites > 0 && invites >= l.invites)) || LEVELS[0]
+  if (level.level < top.level) {
     const next = LEVELS[level.level + 1]
     return { level: { ...level, tier: 1 }, next: next.level === top.level ? prestige(0) : { ...next, tier: 1 } }
   }
-  const tier = Math.floor((points - top.at) / PRESTIGE_STEP)
-  return { level: prestige(tier), next: prestige(tier + 1) }
+  const tier = Math.max(0, Math.floor((points - top.at) / PRESTIGE_STEP))
+  // Past the top it's points only.
+  return { level: prestige(tier), next: { ...prestige(tier + 1), invites: 0 } }
 }
+// How far along to the next level, by whichever way is closer.
+const part = (have, from, to) => (to > from ? (have - from) / (to - from) : 0)
+export const ladderProgress = (points, invites, level, next) =>
+  Math.round(100 * Math.min(1, Math.max(0, part(points, level.at, next.at), next.invites ? part(invites, level.invites || 0, next.invites) : 0)))
 
 // What each kind of taking part is worth. `verified` is deliberately absent
 // while the badge is self-assigned — it was worth 20 points, which anyone
 // could help themselves to (see server/verification.js).
+// Doing one small thing over and over stops adding up after a while (MOST),
+// so points follow taking part and not spam (Nuel, Dec 27).
+const MOST = { posts: 60, takes: 100, sparksGiven: 100, looms: 20, communities: 15, jobsPosted: 20 }
 const POINTS = { referrals: 10, posts: 5, takes: 2, sparksGiven: 1, sparksGot: 1, looms: 3, communities: 3, communitiesBuilt: 25, eventsHosted: 12, jobsDone: 10, jobsPosted: 4, followers: 1,
   ...(VERIFICATION_IS_REAL ? { verified: 20 } : {}) }
 
@@ -1742,41 +1959,77 @@ export const BADGES = [
   { id: 'top-contributor', name: 'Top Contributor', style: 'silver', how: 'Shared 10 or more posts', test: (s) => s.posts >= 10 },
   { id: 'thinker', name: 'Hot Take', style: 'orange', how: 'Shared 10 or more takes', test: (s) => s.takes >= 10 },
   { id: 'supporter', name: 'Supporter', style: 'red', how: 'Sparked 20 or more posts', test: (s) => s.sparksGiven >= 20 },
-  { id: 'connector', name: 'Connector', style: 'violet', how: 'Joined 3 or more communities', test: (s) => s.communities >= 3 },
+  { id: 'connector', name: 'Joined In', style: 'violet', how: 'Joined 3 or more communities', test: (s) => s.communities >= 3 },
   { id: 'community-builder', name: 'Community Builder', style: 'gold', how: 'Started a community on VOIDAJ', test: (s) => s.communitiesBuilt >= 1 },
   { id: 'event-host', name: 'Event Host', style: 'red', how: 'Hosted an event', test: (s) => s.eventsHosted >= 1 },
   { id: 'weaver', name: 'Weaver', style: 'violet', how: 'Loomed 5 posts across VOIDAJ', test: (s) => s.looms >= 5 },
   { id: 'trusted-hand', name: 'Trusted Hand', style: 'orange', how: 'Got hired for a quick job', test: (s) => s.jobsDone >= 1 },
   { id: 'well-known', name: 'Well Known', style: 'gold', how: 'Reached 25 followers', test: (s) => s.followers >= 25 },
   { id: 'recruiter', name: 'Recruiter', style: 'teal', how: 'Brought an active friend to VOIDAJ', test: (s) => s.referrals >= 1 },
-  { id: 'ambassador', name: 'Ambassador', style: 'gold', how: 'Brought 10 active friends to VOIDAJ', test: (s) => s.referrals >= 10 },
+  { id: 'ambassador', name: 'Crew Builder', style: 'gold', how: 'Brought 10 active friends to VOIDAJ', test: (s) => s.referrals >= 10 },
 ]
 
-// Friends someone brought to VOIDAJ (David, Dec 23). Everyone who signed
-// up from their invite link has `joined`; a friend is `active`, and only
-// then counts towards citizen points and referral unlocks, once they've
-// confirmed their email and posted or joined a community within their
-// first week. That stops a pile of throwaway sign-ups counting.
+// Friends someone brought to VOIDAJ (David, Dec 23). Everyone who signed up
+// from their invite link has `joined`; only an `active` one counts towards
+// levels and unlocks: they've confirmed their email and joined in during
+// their first days, as founders set it (VOIDAJ Journey). One that looks like
+// the inviter's own second account waits as `checking` until the team has
+// looked. That stops a pile of throwaway sign-ups counting.
 // Email confirmation only applies where codes can be sent (the same test
 // as guard.confirmRequired, repeated here because guard.js imports this file).
-export const FRIEND_ACTIVE_DAYS = 7
-const confirmNeeded = () => !!(process.env.RESEND_API_KEY || '').trim() || process.env.REQUIRE_EMAIL_CONFIRM === '1'
+export const confirmNeeded = () => !!(process.env.RESEND_API_KEY || '').trim() || process.env.REQUIRE_EMAIL_CONFIRM === '1'
+const DID = {
+  post: 'EXISTS (SELECT 1 FROM posts x WHERE x.author_id = u.id AND x.hidden = 0 AND x.created_at <= u.created_at + ?)',
+  community: 'EXISTS (SELECT 1 FROM memberships x WHERE x.user_id = u.id AND x.created_at <= u.created_at + ?)',
+  take: 'EXISTS (SELECT 1 FROM comments x JOIN posts p ON p.id = x.post_id WHERE x.author_id = u.id AND p.author_id <> u.id AND x.hidden = 0 AND x.created_at <= u.created_at + ?)',
+  event: "EXISTS (SELECT 1 FROM event_rsvps x WHERE x.user_id = u.id AND x.status = 'going' AND x.created_at <= u.created_at + ?)",
+  job: 'EXISTS (SELECT 1 FROM job_interests x WHERE x.user_id = u.id AND x.created_at <= u.created_at + ?)',
+}
+export async function friendsOf(userId) {
+  const { rules } = await journeySettings(q)
+  const does = rules.does.filter((d) => DID[d])
+  const rows = await q.all(`SELECT u.id, u.email, u.created_at, (u.email_confirmed_at IS NOT NULL OR ?) AS confirmed,
+      ${does.map((d) => `(${DID[d]})::int`).join(' + ') || '0'} AS did, c.flags, c.decision, c.reason, c.at AS checked_at
+    FROM users u LEFT JOIN invite_checks c ON c.user_id = u.id AND c.inviter_id = u.referred_by
+    WHERE u.referred_by = ? AND u.deleted_at IS NULL AND u.suspended_at IS NULL AND COALESCE(u.is_seed, 0) = 0
+    ORDER BY u.created_at DESC`, !confirmNeeded(), ...does.map(() => rules.days * 86400000), userId)
+  const ready = (r) => r.confirmed && r.did >= rules.need
+  // Looked at once, when they'd first count.
+  if (rules.check) for (const r of rows) if (r.flags == null && ready(r)) r.flags = await checkInvite(userId, r, rules)
+  return rows.map((r) => ({ id: r.id, at: r.created_at, flags: json(r.flags || '[]'), decision: r.decision || '', reason: r.reason || '',
+    state: r.decision === 'no' ? 'refused' : !ready(r) ? (Date.now() > r.created_at + rules.days * 86400000 && r.did < rules.need ? 'late' : 'waiting') : r.decision !== 'ok' && json(r.flags || '[]').length ? 'checking' : 'counted' }))
+}
+// The same inbox written another way: name+2@…, and dots in Gmail.
+export const inbox = (email) => {
+  const [name = '', host = ''] = String(email || '').toLowerCase().split('@')
+  const plain = name.split('+')[0]
+  return /^(gmail|googlemail)\.com$/.test(host) ? `${plain.replace(/\./g, '')}@gmail.com` : `${plain}@${host}`
+}
+const LOCAL = "('', '::1', '127.0.0.1', '::ffff:127.0.0.1')"
+async function checkInvite(inviterId, friend, rules) {
+  const flags = []
+  const others = await q.all('SELECT id, email FROM users WHERE id = ? OR (referred_by = ? AND id <> ?)', inviterId, inviterId, friend.id)
+  if (others.some((o) => o.email && inbox(o.email) === inbox(friend.email))) flags.push('inbox')
+  if (await q.get(`SELECT 1 AS x FROM login_events a JOIN login_events b ON b.ip = a.ip AND b.user_agent = a.user_agent
+    WHERE a.user_id = ? AND b.user_id = ? AND a.ip NOT IN ${LOCAL} AND a.user_agent <> '' LIMIT 1`, friend.id, inviterId)) flags.push('device')
+  const { n } = await q.get(`SELECT COUNT(DISTINCT u.id)::int AS n FROM login_events a JOIN login_events b ON b.ip = a.ip JOIN users u ON u.id = b.user_id
+    WHERE a.user_id = ? AND a.ip NOT IN ${LOCAL} AND u.referred_by = ? AND ABS(u.created_at - ?) < 86400000`, friend.id, inviterId, friend.created_at)
+  if (n >= rules.burst) flags.push('burst')
+  const value = JSON.stringify(flags)
+  await q.run('INSERT INTO invite_checks (user_id, inviter_id, flags, at) VALUES (?, ?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET inviter_id = excluded.inviter_id, flags = excluded.flags', friend.id, inviterId, value, Date.now())
+  return value
+}
 export async function friendCounts(userId) {
-  const week = FRIEND_ACTIVE_DAYS * 24 * 60 * 60 * 1000
-  const row = await q.get(`SELECT COUNT(*)::int AS joined,
-      COUNT(*) FILTER (WHERE (u.email_confirmed_at IS NOT NULL OR ?) AND (
-        EXISTS (SELECT 1 FROM posts p WHERE p.author_id = u.id AND p.hidden = 0 AND p.created_at <= u.created_at + ?)
-        OR EXISTS (SELECT 1 FROM memberships m WHERE m.user_id = u.id AND m.created_at <= u.created_at + ?)))::int AS active
-    FROM users u
-    WHERE u.referred_by = ? AND u.deleted_at IS NULL AND u.suspended_at IS NULL AND COALESCE(u.is_seed, 0) = 0`,
-  !confirmNeeded(), week, week, userId)
-  return { joined: row?.joined ?? 0, active: row?.active ?? 0 }
+  const all = await friendsOf(userId)
+  const n = (state) => all.filter((f) => f.state === state).length
+  return { joined: all.length, active: n('counted'), checking: n('checking') }
 }
 
 export async function journey(row) {
   const id = row.id
+  const { achievements, rules } = await journeySettings(q) // the levels too
   const n = (sql, ...a) => q.get(sql, ...a).then((r) => r?.n ?? 0)
-  const [posts, takes, sparksGiven, sparksGot, looms, communities, communitiesBuilt, eventsHosted, jobsDone, jobsPosted, followers, referrals, custom] = await Promise.all([
+  const [posts, takes, sparksGiven, sparksGot, looms, communities, communitiesBuilt, eventsHosted, jobsDone, jobsPosted, followers, referrals, custom, got] = await Promise.all([
     n('SELECT COUNT(*)::int AS n FROM posts WHERE author_id = ? AND hidden = 0 AND loom_of IS NULL', id),
     n('SELECT COUNT(*)::int AS n FROM comments WHERE author_id = ? AND hidden = 0', id),
     n('SELECT COUNT(*)::int AS n FROM post_sparks WHERE user_id = ?', id),
@@ -1790,25 +2043,33 @@ export async function journey(row) {
     n('SELECT COUNT(*)::int AS n FROM follows WHERE followee_id = ?', id),
     friendCounts(id).then((f) => f.active), // active friends only (Dec 23)
     q.all('SELECT * FROM custom_badges WHERE owner_id = ? ORDER BY created_at DESC', id),
+    q.all('SELECT * FROM journey_earned WHERE user_id = ? AND revoked_at IS NULL ORDER BY at', id),
   ])
+  const earnedPoints = got.reduce((sum, g) => sum + g.points, 0)
   // Your place in the queue of real members, counting deleted accounts too,
   // so a number is never handed out twice.
   const memberNo = row.is_seed ? 0 : await n(
     'SELECT COUNT(*)::int AS n FROM users u, (SELECT created_at, id FROM users WHERE id = ?) me WHERE COALESCE(u.is_seed, 0) = 0 AND (u.created_at < me.created_at OR (u.created_at = me.created_at AND u.id <= me.id))', id)
   const stats = { posts, takes, sparksGiven, sparksGot, looms, communities, communitiesBuilt, eventsHosted, jobsDone, jobsPosted, followers, referrals,
     verified: !!row.id_verified, memberNo, joinedYear: new Date(row.created_at || Date.now()).getFullYear() }
-  const points = Object.entries(POINTS).reduce((sum, [k, w]) => sum + (k === 'verified' ? (stats.verified ? w : 0) : (stats[k] || 0) * w), 0)
-  const { level, next } = ladderFor(points)
+  const points = Object.entries(POINTS).reduce((sum, [k, w]) => sum + (k === 'verified' ? (stats.verified ? w : 0) : Math.min(stats[k] || 0, MOST[k] ?? Infinity) * w), 0) + earnedPoints
+  const { level, next } = ladderFor(points, referrals)
   if ((row.citizen_level ?? 0) !== level.level) {
     await q.run('UPDATE users SET citizen_level = ? WHERE id = ?', level.level, id)
   }
   const hidden = new Set(json(row.hidden_badges))
   const earned = BADGES.filter((b) => b.test(stats)).map(({ test, ...b }) => ({ ...b, earned: true, hidden: hidden.has(b.id),
     ...(b.id === 'origin' ? { how: `Founding member #${memberNo} of the first ${ORIGIN_LIMIT.toLocaleString('en')}` } : {}) }))
+  // Each Journey achievement is a badge too (server/journey.js).
+  for (const g of got) {
+    const a = achievements.find((x) => x.id === g.achievement_id)
+    if (a) earned.push({ id: `j-${a.id}`, name: a.name, style: a.style, how: a.how, journey: a.group, earned: true, hidden: hidden.has(`j-${a.id}`) })
+  }
   return {
     points, level: { ...level, title: levelTitle(level.level) }, next,
     toNext: Math.max(0, next.at - points),
-    progress: Math.min(100, Math.round(((points - level.at) / (next.at - level.at)) * 100)),
+    invitesToNext: next.invites ? Math.max(0, next.invites - referrals) : null,
+    progress: ladderProgress(points, referrals, level, next), inviteDays: rules.days,
     levels: LEVELS, stats,
     badges: earned,
     canMakeBadge: custom.length < (await entitlementsFor(row)).badges,
@@ -1818,11 +2079,17 @@ export async function journey(row) {
 }
 
 // Pure — no database access — so it stays synchronous.
-export function publicUser(row) {
+// Someone who keeps their profile to members or connections is only a name,
+// a username and a photo wherever the reader isn't known; their own page
+// asks for the rest with `full` once it has checked (server/privacy.js).
+const hideMore = (row) => ({ ...row, privacy: 'hidden', bio: '', interests: '[]', goals: '[]', skills: '[]', portfolio: '[]', socials: '[]', cover: '', gender_public: 0, works_at: '' })
+export function publicUser(row, { full = false } = {}) {
   if (!row) return null
+  if (row.profile_scope && !full) return publicUser(hideMore(row), { full: true })
   const { gives } = infoOf(row)
+  const { online } = readSettings(row).show
   return {
-    active: isActive(row), lastSeenAt: row.last_seen_at ?? null,
+    active: online && isActive(row), lastSeenAt: online ? row.last_seen_at ?? null : null,
     id: row.id, name: row.name, handle: row.handle,
     // Built-in sample accounts, so their pages can ask search engines not to list them.
     ...(row.is_seed ? { sample: true } : {}),
@@ -1830,9 +2097,10 @@ export function publicUser(row) {
     citizenLevel: row.citizen_level ?? 0,
     // Referral unlocks (server/unlocks.js): the custom title Resident
     // unlocks (only settable once unlocked), and a gold ring round the
-    // photo for Community Pillars.
+    // photo for Connectors.
     customTitle: row.custom_title || '', worksAt: row.works_at || '',
-    ...((row.unlock_tier ?? 0) >= 4 ? { ring: 'gold' } : {}),
+    // A frame from a Journey reward, or the gold ring that comes with Connector.
+    ...(frameOf(row) ? { ring: frameOf(row) } : (row.unlock_tier ?? 0) >= 4 ? { ring: 'gold' } : {}),
     ...visibleLocation(row), color: row.color, bio: row.bio,
     interests: json(row.interests), goals: json(row.goals), skills: json(row.skills),
     portfolio: json(row.portfolio),
@@ -1863,11 +2131,25 @@ export const DEFAULT_SETTINGS = {
   // When true you are left out of the Find people directory on Quick Jobs and
   // your work skills stay yours alone. Job history has always been private.
   workPrivate: false,
+  // Hear about new levels, achievements and rewards (VOIDAJ Journey).
+  journeyNews: true,
   // Others don't see your Activity tab unless you switch it on (Nuel, Nov 27).
   activityPublic: false,
+  // Who can see and reach you (server/privacy.js). `profile` is 'everyone',
+  // 'members' or 'connections'; the rest 'everyone', 'connections' or 'nobody'.
+  who: { profile: 'everyone', connect: 'everyone', invites: 'everyone', tags: 'everyone', takes: 'everyone', looms: 'everyone' },
+  show: { online: true, receipts: true, connections: true, communities: true, search: true, suggested: true, personal: true, localAds: true },
   notify: { messages: true, jobs: true, community: true, events: true, push: true },
+  // Emails you can switch off. News is off until someone asks for it; what an
+  // account can't do without (codes, receipts, warnings) isn't listed here.
+  email: { jobs: true, posts: true, news: false },
   // What Notifications leaves out (a plan tool, src/noticeKinds.js).
   noticeFilter: { off: [], from: 'everyone', communities: [] },
+  // Phone notifications by kind (only what they chose themselves), quiet
+  // hours, a pause, the summary email, a sound, and what they've muted
+  // (server/alerts.js).
+  push: {}, quiet: { on: false, from: '22:00', to: '07:00' }, pauseUntil: 0, summary: 'off', sound: false,
+  mute: { communities: [], events: [] },
   reduceMotion: false,
   largeText: false,
   language: 'en',
@@ -1876,7 +2158,10 @@ export const DEFAULT_SETTINGS = {
 }
 export function readSettings(row) {
   const s = json(row?.settings, {})
-  return { ...DEFAULT_SETTINGS, ...s, notify: { ...DEFAULT_SETTINGS.notify, ...(s.notify || {}) } }
+  const notify = { ...DEFAULT_SETTINGS.notify, ...(s.notify || {}) }
+  // Job emails had no switch of their own until Dec 28: switching jobs off
+  // stopped them, and still does until the email switch is touched.
+  return { ...DEFAULT_SETTINGS, ...s, notify, who: { ...DEFAULT_SETTINGS.who, ...s.who }, show: { ...DEFAULT_SETTINGS.show, ...s.show }, mute: { ...DEFAULT_SETTINGS.mute, ...s.mute }, email: { ...DEFAULT_SETTINGS.email, jobs: notify.jobs, ...(s.email || {}), summary: !!s.summary && s.summary !== 'off' } }
 }
 
 const AGE_ASKED_FROM = Date.UTC(2026, 10, 19, 16, 0, 0)
@@ -1885,14 +2170,15 @@ const num = (v) => Number(v) || 0
 // The full "me" object the frontend keeps as the current user.
 export async function selfUser(row) {
   if (!row) return null
-  const [communities, connections, following, followers] = await Promise.all([
+  const [communities, connections, following, followers, credits] = await Promise.all([
     q.all('SELECT community_id AS id, role FROM memberships WHERE user_id = ?', row.id),
     q.all(`SELECT c.other_id FROM connections c JOIN users u ON u.id = c.other_id WHERE c.user_id = ? AND u.deleted_at IS NULL AND ${realUser('u')}`, row.id),
     q.all(`SELECT f.followee_id FROM follows f JOIN users u ON u.id = f.followee_id WHERE f.follower_id = ? AND u.deleted_at IS NULL AND ${realUser('u')}`, row.id),
     q.get(`SELECT COUNT(*)::int AS n FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ? AND u.deleted_at IS NULL AND ${realUser('u')}`, row.id),
+    q.all("SELECT type, SUM(uses - used)::int AS n FROM journey_grants WHERE user_id = ? AND status = 'active' AND used < uses AND (until IS NULL OR until > ?) GROUP BY type", row.id, Date.now()),
   ])
   return {
-    ...publicUser(row),
+    ...publicUser(row, { full: true }),
     city: row.city, area: row.area,
     privacy: row.privacy === 'neighborhood' ? 'exact' : row.privacy,
     onboarded: !!row.onboarded,
@@ -1923,6 +2209,8 @@ export async function selfUser(row) {
     plan: activePlan(row).plan, planUntil: activePlan(row).until,
     // What the composer and the digital card need to know about the plan.
     chatLook: infoOf(row).gives.chatStyles ? row.chat_style || '' : '', planGives: infoOf(row).gives,
+    // Single-use Journey rewards they've claimed, by kind (server/journey.js).
+    credits: Object.fromEntries(credits.map((c) => [c.type, c.n])),
   }
 }
 
@@ -1972,10 +2260,14 @@ export async function pollOf(row, viewerId) {
   return { mine, total: votes.reduce((n, v) => n + v.n, 0), options: options.map((text, i) => ({ text, votes: open ? votes.find((v) => v.choice === i)?.n || 0 : null })) }
 }
 
+// A take by someone the post's author restricted is only seen by the two of
+// them (server/privacy.js). Takes the viewer's id twice.
+export const TAKE_SHOWN = (c) => `(${c}.author_id = ? OR NOT EXISTS (SELECT 1 FROM posts rp JOIN user_mutes rm ON rm.user_id = rp.author_id AND rm.kind = 'restrict'
+  WHERE rp.id = ${c}.post_id AND rm.other_id = ${c}.author_id AND rp.author_id <> ?))`
 export async function serializePost(row, viewerId, { nested = false } = {}) {
   const [authorRow, countRow, score, mine, sparks, loomRow, original, seenRow] = await Promise.all([
     getUserById(row.author_id),
-    q.get('SELECT COUNT(*) AS n FROM comments WHERE post_id = ? AND hidden = 0', row.id),
+    q.get(`SELECT COUNT(*) AS n FROM comments WHERE post_id = ? AND hidden = 0 AND ${TAKE_SHOWN('comments')}`, row.id, viewerId || '', viewerId || ''),
     scoreOf('post', row.id),
     myVote(viewerId, 'post', row.id),
     sparksFor(row, viewerId),
@@ -1991,7 +2283,7 @@ export async function serializePost(row, viewerId, { nested = false } = {}) {
     id: row.id, communityId: row.community_id, title: row.title, body: row.body,
     audience: row.audience || 'community', city: row.city || '',
     editedAt: row.edited_at ? Number(row.edited_at) : null,
-    location: row.location || '', category: row.category || null, takesOff: !!row.takes_off,
+    location: row.location || '', category: row.category || null, takesOff: !!row.takes_off || !(await allows(authorRow, viewerId, 'takes')), loomOff: row.author_id !== viewerId && readSettings(authorRow).who.looms === 'nobody',
     ...(row.poll ? { poll: await pollOf(row, viewerId) } : {}),
     community: community ? { id: community.id, name: community.name, accent: community.accent, cover: community.cover || '' } : null,
     media: json(row.media), pinned: !!row.pinned, hidden: !!row.hidden, author,
@@ -1999,7 +2291,7 @@ export async function serializePost(row, viewerId, { nested = false } = {}) {
     myVote: mine,
     commentCount: countRow.n, createdAt: row.created_at, ago: timeAgo(row.created_at),
     sparks, loomCount: loomRow.n, views: Number(seenRow?.n || 0),
-    loomOf: original && !original.hidden && original.audience !== 'followers' ? await serializePost(original, viewerId, { nested: true }) : row.loom_of ? { missing: true } : null,
+    loomOf: original && !original.hidden && original.audience !== 'followers' && await canSeePost(original, viewerId) ? await serializePost(original, viewerId, { nested: true }) : row.loom_of ? { missing: true } : null,
   }
 }
 
@@ -2024,7 +2316,7 @@ export async function threadForPost(postId, viewerId) {
   // A removed or deleted account's takes aren't shown at all: it's as if
   // they were never there (replies under them move up a level).
   const rows = await q.all(`SELECT c.* FROM comments c JOIN users u ON u.id = c.author_id
-    WHERE c.post_id = ? AND u.deleted_at IS NULL ORDER BY c.created_at ASC`, postId)
+    WHERE c.post_id = ? AND u.deleted_at IS NULL AND ${TAKE_SHOWN('c')} ORDER BY c.created_at ASC`, postId, viewerId || '', viewerId || '')
   const blocked = viewerId
     ? new Set((await q.all('SELECT blocked_id AS id FROM user_blocks WHERE blocker_id = ? UNION SELECT blocker_id AS id FROM user_blocks WHERE blocked_id = ?', viewerId, viewerId)).map((r) => r.id))
     : new Set()

@@ -101,7 +101,7 @@ function CommentNode({ comment, depth, closed, onReplied, onRefresh }) {
                 )}
                 <ReportButton targetType="comment" targetId={comment.id} />
                 {user && comment.author?.id === user.id && (
-                  <button className="link-btn" onClick={() => { if (window.confirm('Delete this take?')) api.deleteComment(comment.id).then(() => onRefresh?.()).catch((err) => setSendError(err.message || 'Couldn’t delete that. Try again.')) }}>
+                  <button className="link-btn" onClick={() => { if (window.confirm('Delete this take? You can get it back for a few days in Settings → Data.')) api.deleteComment(comment.id).then(() => onRefresh?.()).catch((err) => setSendError(err.message || 'Couldn’t delete that. Try again.')) }}>
                     <Icon name="trash" size={13} /> Delete
                   </button>
                 )}

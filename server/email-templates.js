@@ -11,7 +11,7 @@ const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, 
 
 // The page around every email. `preheader` is the grey preview line a
 // mail app shows next to the subject.
-function layout({ preheader, body }) {
+function layout({ preheader, body, off }) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -32,7 +32,7 @@ ${body}
       </td></tr>
       <tr><td style="padding:20px 4px 0;font-family:${FONT};font-size:12px;line-height:18px;color:#7a7a85;">
         You got this email because someone used this address on VOIDAJ.<br>
-        Questions? Write to <a href="mailto:hello@voidaj.com" style="color:#7a7a85;">hello@voidaj.com</a>.
+        Questions? Write to <a href="mailto:hello@voidaj.com" style="color:#7a7a85;">hello@voidaj.com</a>.${off ? `<br><a href="${esc(off)}" style="color:#7a7a85;">Stop emails like this</a>` : ''}
       </td></tr>
     </table>
   </td></tr>
@@ -97,7 +97,8 @@ ${codeBlock(code)}
 // box (a reason, a name). Used for the advert emails.
 const firstName = (name) => String(name || '').trim().split(/\s+/)[0] || 'there'
 
-export function noticeEmail({ subject, name, heading, paragraphs, callout, preheader }) {
+// `off` is the link that stops this kind of email, where there is one.
+export function noticeEmail({ subject, name, heading, paragraphs, callout, preheader, off, button }) {
   const first = firstName(name)
   const p = (t, extra = '') => `        <p style="margin:0 0 16px;font-size:15px;line-height:23px;color:#44444d;${extra}">${esc(t)}</p>`
   const box = callout
@@ -106,10 +107,11 @@ export function noticeEmail({ subject, name, heading, paragraphs, callout, prehe
   const body = `        <p style="margin:0 0 12px;font-size:22px;line-height:28px;font-weight:700;">${esc(heading)}</p>
         <p style="margin:0 0 16px;font-size:15px;line-height:23px;color:#44444d;">Hi ${esc(first)},</p>
 ${paragraphs.map((t) => p(t)).join('\n')}
-${box}
+${box}${button ? `
+        <p style="margin:8px 0 24px;"><a href="${esc(button.url)}" style="display:inline-block;background:#111114;color:#ffffff;border-radius:999px;padding:12px 28px;font-size:15px;line-height:20px;font-weight:700;text-decoration:none;">${esc(button.label)}</a></p>` : ''}
         <p style="margin:8px 0 0;font-size:15px;line-height:23px;color:#44444d;">The VOIDAJ team</p>`
-  const text = `Hi ${first},\n\n${paragraphs.join('\n\n')}${callout ? `\n\n${callout.label}: ${callout.text}` : ''}\n\nThe VOIDAJ team · hello@voidaj.com`
-  return { subject, text, html: layout({ preheader: preheader || heading, body }) }
+  const text = `Hi ${first},\n\n${paragraphs.join('\n\n')}${callout ? `\n\n${callout.label}: ${callout.text}` : ''}${button ? `\n\n${button.label}: ${button.url}` : ''}\n\nThe VOIDAJ team · hello@voidaj.com${off ? `\n\nStop emails like this: ${off}` : ''}`
+  return { subject, text, html: layout({ preheader: preheader || heading, body, off }) }
 }
 
 // Sent to the advertiser when their request comes in.

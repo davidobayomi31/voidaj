@@ -13,7 +13,9 @@ import { requireAuth } from './auth.js'
 import { cleanCategory } from './categories.js'
 import { cleanCover } from './storage.js'
 import { isTimeZone } from './countries.js'
-import { writeGuard } from './guard.js'
+import { writeGuard, eitherBlocked } from './guard.js'
+import { refusal } from './privacy.js'
+import { pushAll, mutedHere } from './alerts.js'
 
 const uid = (p) => `${p}-${crypto.randomUUID().slice(0, 8)}`
 const now = () => Date.now()
@@ -153,6 +155,8 @@ export function eventRoutes(app) {
     const person = await findByHandle(req.body?.handle)
     if (!person) return err(res, 404, 'No one has that username.')
     if (person.id === found.event.creator_id) return err(res, 400, 'They already run this event.')
+    const no = await refusal(person, req.userId, 'invites')
+    if (no) return err(res, 403, no)
     await q.run(`INSERT INTO event_hosts (event_id, user_id, role, added_at) VALUES (?, ?, ?, ?)
       ON CONFLICT (event_id, user_id) DO UPDATE SET role = EXCLUDED.role`, found.event.id, person.id, role, now())
     await joinEventCircle(found.event.id, person.id)
@@ -177,6 +181,7 @@ export function eventRoutes(app) {
     if (!(await writeGuard(req, res))) return
     const id = uid('ea')
     await q.run('INSERT INTO event_announcements (id, event_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)', id, found.event.id, req.userId, body, now())
+    pushAll("SELECT user_id FROM event_rsvps WHERE event_id = ? AND status IN ('going', 'waitlist') AND user_id <> ?", [found.event.id, req.userId], 'events', { title: found.event.title, body, link: `/event/${found.event.id}`, from: req.userId }, mutedHere('events', found.event.id))
     res.json({ announcement: await announcementOut(await q.get('SELECT * FROM event_announcements WHERE id = ?', id)) })
   })
   app.get('/api/events/:id/announcements', async (req, res) => {
@@ -225,6 +230,8 @@ export function eventRoutes(app) {
     if (!found) return
     const person = await findByHandle(req.body?.handle)
     if (!person) return err(res, 404, 'No one has that username.')
+    const no = await eitherBlocked(req.userId, person.id) ? `You can’t invite ${person.name}.` : await refusal(person, req.userId, 'invites')
+    if (no) return err(res, 403, no)
     const cur = await q.get('SELECT status FROM event_rsvps WHERE event_id = ? AND user_id = ?', found.event.id, person.id)
     if (cur && ['going', 'waitlist'].includes(cur.status)) return err(res, 400, `${person.name} is already going.`)
     if (cur) await q.run("UPDATE event_rsvps SET status = 'invited' WHERE event_id = ? AND user_id = ?", found.event.id, person.id)

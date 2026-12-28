@@ -6,6 +6,7 @@ import { app, request, signUp } from './helpers.js'
 import q from '../server/db.js'
 import { feeFor, parseAmount } from '../server/payments.js'
 import { stripeFee, stripeSignatureOk } from '../server/stripe.js'
+import { siteState } from '../server/site-switches.js'
 
 const WH = 'whsec_test_fake'
 const fake = { calls: [], sessions: {}, intents: {}, accounts: {}, charge: 'ok', n: 0 }
@@ -200,6 +201,20 @@ describe('stripe jobs', () => {
       expect(count('/payment_intents')).toBe(before)
     } finally { await q.run("DELETE FROM site_settings WHERE id = 'pay'") }
     expect((await j.poster.agent.post(`/api/jobs/${j.job.id}/payment/charge`).send({})).body.payment.status).toBe('paid')
+  })
+  it('the bank switch covers Stripe, and maintenance lets its webhooks in', async () => {
+    const w = await signUp('Worker Cedar')
+    const site = async (value) => {
+      await q.run("INSERT INTO site_settings (id, value) VALUES ('site', ?) ON CONFLICT (id) DO UPDATE SET value = EXCLUDED.value", JSON.stringify(value))
+      await siteState(true)
+    }
+    try {
+      await site({ off: { payouts: {} } })
+      expect((await w.agent.post('/api/payments/stripe/account').send({ country: 'CA' })).body.code).toBe('switched_off')
+      await site({ mode: 'maintenance' })
+      expect((await hook({ type: 'ping', data: { object: {} } })).status).toBe(200)
+      expect((await w.agent.post('/api/payments/stripe/account').send({ country: 'CA' })).body.code).toBe('maintenance')
+    } finally { await q.run("DELETE FROM site_settings WHERE id = 'site'"); await siteState(true) }
   })
   it('ignores a payment of the wrong amount', async () => {
     const j = await started('100')

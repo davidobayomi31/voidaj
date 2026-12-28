@@ -155,6 +155,8 @@ export function AppProvider({ children }) {
   // Signing out used to fail silently when offline: the menu closed and the
   // person stayed signed in with no word why.
   const logout = async () => {
+    // This device stops getting notifications meant for this person.
+    await import('./push.js').then((m) => m.turnOff()).catch(() => {})
     try { await api.logout() } catch (e) {
       if (e.status !== 401) { toast(e.message || 'Couldn’t sign out. Try again.', 'x'); return }
     }
@@ -169,7 +171,10 @@ export function AppProvider({ children }) {
   // `name` is for the little confirmation message (components/Toast.jsx).
   const connect = async (id, name) => {
     const was = (user?.connections || []).includes(id)
-    const u = await api.connect(id); setUser(u)
+    // Someone can choose who connects with them (server/privacy.js).
+    const u = await api.connect(id).catch((e) => { toast(e.message, 'x') })
+    if (!u) return
+    setUser(u)
     const first = String(name || '').split(' ')[0]
     if (first) toast(was ? `Removed ${first} from your connections` : `Invitation sent to ${first}`, was ? 'x' : 'send')
   }
