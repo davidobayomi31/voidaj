@@ -650,6 +650,17 @@ export default function Profile() {
           </div>
         </div>
 
+        {person?.businesses?.length > 0 && (
+          <div className="pf-business" aria-label="Businesses">
+            {person.businesses.slice(0, 3).map((b) => (
+              <Link key={b.id} to={`/business/${b.id}`}>
+                {b.logo ? <img src={b.logo} alt="" loading="lazy" /> : <Icon name="store" size={16} />}
+                <span><em>{isMe ? 'Your business' : 'Runs a business'}</em><b>{b.name}</b></span><Icon name="chevron-right" size={16} />
+              </Link>
+            ))}
+          </div>
+        )}
+
         {/* Nuel, Dec 2: Connections sit apart from Posts · Followers · Following. */}
         <div className="pf2-counts">
           <div className="pf2-stats three">
@@ -671,7 +682,7 @@ export default function Profile() {
           ) : (
             <>
               {/* Nuel, Dec 2: Follow and Connect as two separate buttons, and
-                  the ••• menu (Message, Send profile, Save, Block) moved up
+                  the ••• menu (Send profile, Save, Block) moved up
                   to the corner of the card. */}
               <button type="button" className={`btn ${following ? 'ghost' : 'primary'}`} onClick={doFollow}>
                 <Icon name={following ? 'check' : 'user-plus'} size={15} /> {following ? 'Following' : 'Follow'}
@@ -680,12 +691,11 @@ export default function Profile() {
                 title={connected ? 'Remove from your connections' : 'Add to your connections — the people you pick out'}>
                 <Icon name={connected ? 'user-check' : 'users'} size={15} /> {connected ? 'Connected' : 'Connect'}
               </button>
+              {/* Its own button, not inside the ••• menu (Nuel, Dec 26). */}
+              <Link className="btn ghost" to={me ? `/chats?dm=${user.id}&from=profile` : '/auth'}><Icon name="message-circle" size={15} /> Message</Link>
               {me && <BellButton userId={user.id} name={user.name} />}
               <span className="pf2-corner">
                 <ProfileMore user={user} blocked={user.blockedByMe} canBlock={!!me}>
-                  <Link role="menuitem" to={me ? `/chats?dm=${user.id}&from=profile` : '/auth'}>
-                    <Icon name="message-circle" size={14} /> Message
-                  </Link>
                   <Link role="menuitem" to={me ? `/chats?share=${user.id}` : '/auth'}>
                     <Icon name="send" size={14} /> Send profile to…
                   </Link>

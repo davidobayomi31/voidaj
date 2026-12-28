@@ -99,6 +99,20 @@ describe('live rooms', () => {
     expect((await other.agent.get(`/api/communities/${community.id}/live`)).body.stream).toBeNull()
   })
 
+  it('has a chat for the people in it, which goes when the room ends', async () => {
+    const { stream } = (await start(host)).body
+    const said = await post(guest, `${stream.id}/say`, { body: '  Hello   there ' })
+    expect(said.status).toBe(200)
+    expect(said.body.said).toMatchObject([{ body: 'Hello there', user: { id: guest.user.id } }])
+    expect((await host.agent.get(`/api/live/${stream.id}`)).body.said).toHaveLength(1)
+    expect((await post(guest, `${stream.id}/say`, { body: ' ' })).status).toBe(400)
+    await post(guest, `${stream.id}/hand`, { up: true })
+    await post(host, `${stream.id}/people/${guest.user.id}`, { action: 'remove' })
+    expect((await post(guest, `${stream.id}/say`, { body: 'Again' })).status).toBe(403)
+    await post(host, `${stream.id}/stop`)
+    expect(await q.all('SELECT * FROM live_said WHERE stream_id = ?', stream.id)).toEqual([])
+  })
+
   it('ends when the host or staff say so, when the host is gone, or after two hours', async () => {
     const ended = async (id) => (await q.get('SELECT ended_at FROM live_streams WHERE id = ?', id)).ended_at != null
     let { stream } = (await start(host)).body

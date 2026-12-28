@@ -1,24 +1,31 @@
 // Community page — independent identity (accent color, glyph, rules) over
-// a shared layout: discussions (real posts + votes), events, members.
+// a shared layout, from Nuel's mock-up (Dec 25): cover and square badge, what
+// it is, Joined / Invite / Share / •••, then Feed, Chat, Live, Events, Media
+// and About.
+import { pausePlace, removePlace } from '../components/AdminManage.jsx'
 import { useParams, Link, useSearchParams, useNavigate } from 'react-router-dom'
 import { askConfirm } from '../components/ConfirmHost.jsx'
 import { ModerationPanel } from './Moderation.jsx'
 import { useEffect, useRef, useState } from 'react'
-import { USERS, EVENTS, CHARTER } from '../data/seed.js'
+import { EVENTS, CHARTER } from '../data/seed.js'
 import { useSeo, isSampleId } from '../seo.js'
 import { useCommunities, findCommunity, setCommunityCover, refreshCommunities } from '../communities.js'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon } from '../components/Icons.jsx'
-import { Avatar, EventCard, PostCard, FavoriteButton } from '../components/bits.jsx'
+import { Avatar, EventCard, FavoriteButton } from '../components/bits.jsx'
 import { LiveTab, LiveBadge } from '../components/Live.jsx'
 import { CommunityChat } from '../components/CommunityChat.jsx'
 import { RatingWidget, RatingSummary } from '../components/Rating.jsx'
-import { MediaButtons, MediaTray, compressPhoto } from '../components/Media.jsx'
+import { MediaButtons, MediaTray, MediaView, compressPhoto } from '../components/Media.jsx'
 import { EventForm } from '../components/EventForm.jsx'
 import { tagOf } from '../categories.js'
 import { CategoryTag } from '../components/Categories.jsx'
 import { ForwardButton } from '../components/ForwardButton.jsx'
+import { ShareLinkButton } from '../components/ShareLinkButton.jsx'
+import { FeedPost } from '../components/Feed.jsx'
+import { SaveForLater, sendPost, useDraft } from '../components/Drafts.jsx'
+import { PollEditor } from '../components/Poll.jsx'
 import { PostOptions, noOptions, photosFor } from '../components/PostOptions.jsx'
 import { MentionTextarea } from '../components/Mentions.jsx'
 
@@ -26,11 +33,11 @@ export default function Community() {
   const { id } = useParams()
   const { user, profile, joinCommunity, leaveCommunity } = useApp()
   const [params, setParams] = useSearchParams()
-  const tabFromUrl = () => (['chat', 'live', 'events', 'members', 'manage'].includes(params.get('tab')) ? params.get('tab') : 'discussions')
+  const tabFromUrl = () => (['chat', 'live', 'events', 'media', 'about', 'members', 'manage'].includes(params.get('tab')) ? params.get('tab') : 'feed')
   const [tab, setTabState] = useState(tabFromUrl)
   useEffect(() => setTabState(tabFromUrl()), [params]) // eslint-disable-line
   // Keep the open tab in the URL so Manage (and the rest) can be linked to.
-  const setTab = (t) => setParams(t === 'discussions' ? {} : { tab: t }, { replace: true })
+  const setTab = (t) => setParams(t === 'feed' ? {} : { tab: t }, { replace: true })
   // The open tab slides into view in the sideways tab row, so it is never
   // cut off at the edge (Nuel's video, Dec 19). Sideways only: scrolling
   // the row up or down is what made the tabs vanish.
@@ -43,8 +50,15 @@ export default function Community() {
     row.scrollTo({ left: Math.max(0, left), behavior: 'smooth' })
   }, [tab])
   const [posts, setPosts] = useState([])
-  const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
+  const [poll, setPoll] = useState(null) // the choices, while writing one
+  const [show, setShow] = useState('all')
+  const [order, setOrder] = useState('latest')
+  const [people, setPeople] = useState({ members: [], limited: false })
+  const [more, setMore] = useState(false)
+  const [writing, setWriting] = useState(false)
+  const [extra, setExtra] = useState(false)
+  const [preparing, setPreparing] = useState(false)
   const [media, setMedia] = useState([])
   const [opts, setOpts] = useState(noOptions)
   const [posting, setPosting] = useState(false)
@@ -52,13 +66,22 @@ export default function Community() {
   const [meta, setMeta] = useState(null)
   const [madeEvents, setMadeEvents] = useState([])
   const [creator, setCreator] = useState(null)
+  const [paused, setPaused] = useState('')
+  const [timing, setTiming] = useState(false)
+  const { draft, problem: draftProblem, done } = useDraft((d) => {
+    setBody(d.body); setMedia(d.media); setPoll(d.poll.length ? [...d.poll, '', ''].slice(0, Math.max(2, d.poll.length)) : null)
+    setOpts({ location: d.location, category: d.category || '', takesOff: d.takesOff }); setExtra(!!(d.location || d.category || d.takesOff)); setWriting(true)
+  })
 
   const { loaded } = useCommunities()
   const community = findCommunity(id)
   const known = !!community
+  // Not in the list: suspended by the team, or just an old link.
+  useEffect(() => { setPaused(''); if (loaded && !known) api.getCommunity(id).catch((e) => { if (e.status === 403) setPaused(e.message) }) }, [id, known, loaded])
   useSeo(community ? { title: community.name, description: community.tagline || community.description, noindex: isSampleId(community.id) || !!creator?.sample } : {})
 
   useEffect(() => { if (known) api.listPosts({ community: id }).then(setPosts).catch(() => setPosts([])) }, [id, known])
+  useEffect(() => { if (known) api.communityMembers(id).then(setPeople).catch(() => setPeople({ members: [], limited: false })) }, [id, known, profile.communities.length])
   useEffect(() => { if (known) api.getCommunityLive(id).then((d) => setLive(d.stream)).catch(() => {}) }, [id, known])
   useEffect(() => { if (known) api.getCommunity(id).then(setMeta).catch(() => {}) }, [id, known])
   useEffect(() => { api.listEvents({ community: id }).then(setMadeEvents).catch(() => setMadeEvents([])) }, [id])
@@ -67,6 +90,7 @@ export default function Community() {
   }, [meta?.createdBy])
 
   if (!community) {
+    if (loaded && paused) return <div className="page"><div className="card ghost-card left" style={{ marginTop: 40 }}><Icon name="clock" size={22} /><p><strong>This community isn’t open right now.</strong><br />{paused} <Link to="/communities?tab=discover">Find communities</Link>.</p></div></div>
     if (!loaded) return <div className="page"><p className="meta-dim" style={{ marginTop: 40 }}>Loading…</p></div>
     // An old link used to drop people on Home with no word why.
     return (
@@ -84,118 +108,196 @@ export default function Community() {
   const myRole = user?.roles?.[community.id]
   const events = [...EVENTS.filter((e) => e.communityId === community.id), ...madeEvents]
     .sort((a, b) => a.date.localeCompare(b.date))
-  const members = USERS.filter((u) => community.memberIds.includes(u.id))
-  const moderators = USERS.filter((u) => community.moderators.includes(u.id))
+  const members = people.members
+  const roles = { owner: 'Owner', admin: 'Admin', moderator: 'Moderator' }
+  const roleFor = (uid) => roles[members.find((u) => u.id === uid)?.role]
+  const moderators = members.filter((u) => roles[u.role])
   if (creator && !moderators.some((u) => u.id === creator.id)) moderators.unshift(creator)
+  const tabs = [['feed', 'Feed'], ['chat', 'Chat'], ['live', 'Live'], ['events', 'Events'], ['media', 'Media'], ['about', 'About'], ...(tab === 'members' ? [['members', 'Members']] : []), ...(isMod ? [['manage', 'Manage']] : [])]
 
   const canPost = joined && (!meta?.staffPosts || isMod)
+  // On a phone this is the About tab; on a computer it sits beside the posts.
+  const about = (
+    <div className="cm-about-cards">
+      {meta && <RatingWidget community={meta} onRated={setMeta} />}
+
+      {community.description && <div className="card side-card">
+        <div className="side-card-head"><Icon name="book" size={15} /> About</div>
+        <p className="card-desc">{community.description}</p>
+      </div>}
+
+      <div className="card side-card">
+        <div className="side-card-head"><Icon name="shield" size={15} /> Community rules</div>
+        <ol className="rule-list">
+          {community.rules.map((r) => <li key={r}>{r}</li>)}
+        </ol>
+        <ModRules community={meta} isMod={isMod} onSaved={setMeta} />
+        <div className="charter-note">
+          <Icon name="shield" size={13} />
+          <span>Independent culture, shared Charter: {CHARTER[0].toLowerCase()}</span>
+        </div>
+      </div>
+
+      <div className="card side-card">
+        <div className="side-card-head"><Icon name="sparkle" size={15} /> Moderators</div>
+        <div className="connection-list">
+          {moderators.map((u) => (
+            <Link key={u.id} to={`/profile/${u.id}`} className="connection-row">
+              <Avatar user={u} size={30} />
+              <div>
+                <div className="connection-name">{u.name}</div>
+                <div className="meta-dim">{u.title}</div>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+
+  const choices = (poll || []).map((x) => x.trim()).filter(Boolean)
+  const ready = poll ? body.trim() && choices.length > 1 : body.trim() || media.length
+  const hasPicture = (p) => p.media?.some((m) => m.kind === 'image' || m.kind === 'video')
+  const heat = (p) => (p.sparks?.total || 0) + p.commentCount * 2 + (p.loomCount || 0) * 3
+  const FILTERS = { all: () => true, media: hasPicture, polls: (p) => !!p.poll, team: (p) => !!roleFor(p.author.id) }
+  const feed = posts.filter(FILTERS[show]).sort((a, b) => Number(b.pinned) - Number(a.pinned) || (order === 'top' ? heat(b) - heat(a) : 0) || b.createdAt - a.createdAt)
+  const pictures = posts.flatMap((p) => (p.media || []).filter((m) => m.kind === 'image' || m.kind === 'video').map((m, i) => ({ ...m, key: `${p.id}-${i}`, post: p.id })))
+  const payload = () => ({ communityId: community.id, title: '', body, media, ...(poll ? { poll: choices } : {}), ...opts })
+  const clearBox = () => { setBody(''); setMedia([]); setPoll(null); setOpts(noOptions); setWriting(false); setExtra(false); done() }
   const submitPost = async (e) => {
     e.preventDefault()
-    if (!title.trim() || posting) return
+    if (!ready || posting || timing) return
     setPosting(true)
     try {
-      const post = await api.createPost({ communityId: community.id, title, body, media, ...opts })
-      setPosts((p) => [post, ...p]); setTitle(''); setBody(''); setMedia([]); setOpts(noOptions)
+      const post = await sendPost(payload(), draft)
+      setPosts((p) => [post, ...p]); clearBox()
     } catch (err) { alert(err.message) }
     setPosting(false)
   }
 
   return (
     <div className="page community-page" style={{ '--accent': community.accent }}>
-      <section className={`community-banner ${community.cover ? 'has-cover' : ''}`}>
-        <div className="community-banner-art" aria-hidden="true" />
-        {community.cover && <img className="community-cover" src={community.cover} alt="" />}
-        {isMod && <CoverEdit community={community} />}
-        <div className="community-banner-content">
-          <div className="community-glyph large"><Icon name={community.icon} size={30} /></div>
-          <div className="community-banner-text">
+      {/* Admins can act on any community, not only their own (Nuel, Dec 27). */}
+      {user?.isAdmin && community.userMade !== false && myRole !== 'owner' && <AdminBar community={community} />}
+      <section className={`card cm-top ${community.cover ? 'has-cover' : ''}`}>
+        <div className="cm-cover">
+          {community.cover ? <img src={community.cover} alt="" /> : <span aria-hidden="true" />}
+          {isMod && <CoverEdit community={community} />}
+        </div>
+        <div className="cm-id">
+          <CommunityBadge community={community} meta={meta} setMeta={setMeta} canEdit={isMod} />
+          <div>
             <h1>{community.name}</h1>
-            {community.ended && <p className="ended-note"><Icon name="clock" size={13} /> This community has ended. It no longer shows in lists.</p>}
-            <p className="community-tagline">{community.tagline}</p>
-            <div className="meta-row">
-              <CategoryTag id={tagOf(meta?.category ? meta : community)} short={false} />
-              <span className={`scope-badge ${community.scope}`}>
-                <Icon name={community.scope === 'global' ? 'globe' : 'map-pin'} size={12} />
-                {community.scope === 'global' ? 'Global community' : community.city}
-              </span>
-              <span className="meta-dim"><Icon name="users" size={13} /> {community.memberCount.toLocaleString()} {community.memberCount === 1 ? 'member' : 'members'}</span>
-              {meta && <RatingSummary rating={meta.rating} />}
-              {live && <LiveBadge />}
-              {isMod && <button className="mod-badge-link" onClick={() => setTab('manage')}><Icon name="shield" size={12} /> {myRole === 'owner' ? 'You own this' : myRole === 'admin' ? 'You’re an admin here' : 'You moderate this'}</button>}
-            </div>
+            <p className="cm-kind">
+              <Icon name={community.scope === 'global' ? 'globe' : 'map-pin'} size={13} /> {meta?.needsApproval ? 'Private' : 'Public'} community{community.scope === 'global' ? '' : ` in ${community.city}`} · <button type="button" onClick={() => setTab('members')}>{community.memberCount.toLocaleString()} {community.memberCount === 1 ? 'member' : 'members'}</button>
+            </p>
           </div>
-          <div className="community-banner-actions">
-            <FavoriteButton label item={{ kind: 'community', id: community.id, title: community.name, subtitle: community.tagline, href: `/community/${community.id}` }} />
-            {joined ? (
-              <>
-                <span className="joined-note"><Icon name="check" size={14} /> You’re a member</span>
-                {myRole !== 'owner' && <button className="btn ghost small" onClick={async () => { if (await askConfirm({ title: `Leave ${community.name}?`, body: meta?.needsApproval ? 'New members need approval here, so you’d have to ask again to rejoin.' : 'You can rejoin any time.', confirm: 'Leave', danger: true })) leaveCommunity(community.id) }}>Leave</button>}
-              </>
+        </div>
+        {community.suspended && <p className="ended-note"><Icon name="shield" size={13} /> Suspended. Only admins can see it. {community.suspendedReason}</p>}
+        {community.ended && <p className="ended-note"><Icon name="clock" size={13} /> This community has ended. It no longer shows in lists.</p>}
+        <p className="cm-about">{community.tagline || community.description}</p>
+        <div className="cm-tags">
+          <CategoryTag id={tagOf(meta?.category ? meta : community)} short={false} />
+          {meta && <RatingSummary rating={meta.rating} />}
+          {live && <button type="button" className="cm-live-link" onClick={() => setTab('live')}><LiveBadge /></button>}
+          {isMod && <button className="mod-badge-link" onClick={() => setTab('manage')}><Icon name="shield" size={12} /> {myRole === 'owner' ? 'You own this' : myRole === 'admin' ? 'You’re an admin here' : 'You moderate this'}</button>}
+        </div>
+        <div className="cm-actions">
+          {joined ? <button type="button" className="btn ghost" title={myRole === 'owner' ? 'You own this community' : 'You’re a member'} aria-haspopup="menu" onClick={() => setMore((x) => !x)}><Icon name="check" size={15} /> Joined</button>
+            : meta?.requested ? (
+              <button className="btn ghost" title="Tap to cancel your request" onClick={async () => { if (await askConfirm({ title: 'Cancel your request?', body: `You can ask to join ${community.name} again later.`, confirm: 'Cancel request', cancel: 'Keep it' })) { await leaveCommunity(community.id).catch(() => {}); api.getCommunity(id).then(setMeta).catch(() => {}) } }}>
+                <Icon name="clock" size={14} /> Requested
+              </button>
             ) : (
-              meta?.requested ? (
-                <button className="btn ghost" title="Tap to cancel your request" onClick={async () => { if (await askConfirm({ title: 'Cancel your request?', body: `You can ask to join ${community.name} again later.`, confirm: 'Cancel request', cancel: 'Keep it' })) { await leaveCommunity(community.id).catch(() => {}); api.getCommunity(id).then(setMeta).catch(() => {}) } }}>
-                  <Icon name="clock" size={14} /> Requested
-                </button>
-              ) : (
-                <button className="btn primary" onClick={async () => {
-                  if (!user) { window.location.href = '/auth'; return }
-                  if (meta?.needsApproval) { const r = await api.joinCommunity(community.id).catch((e) => { alert(e.message); return null }); if (r?.community) setMeta(r.community); return }
-                  joinCommunity(community.id)
-                }}>{meta?.needsApproval ? 'Ask to join' : 'Join community'}</button>
-              )
+              <button className="btn primary" onClick={async () => {
+                if (!user) { window.location.href = '/auth'; return }
+                if (meta?.needsApproval) { const r = await api.joinCommunity(community.id).catch((e) => { alert(e.message); return null }); if (r?.community) setMeta(r.community); return }
+                joinCommunity(community.id)
+              }}>{meta?.needsApproval ? 'Ask to join' : 'Join community'}</button>
             )}
-            <ForwardButton path={`/community/${community.id}`} title={community.name} className="btn ghost" label="Send" />
-          </div>
+          <ForwardButton path={`/community/${community.id}`} title={community.name} className="btn ghost" label="Invite" />
+          <ShareLinkButton path={`/community/${community.id}`} title={community.name} text={`Join ${community.name} on VOIDAJ`} className="btn ghost" />
+          <span className="more-wrap cm-more">
+            <button type="button" className="btn ghost icon-only" aria-label="More" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore((x) => !x)}><Icon name="more" size={16} /></button>
+            {more && (
+              <>
+                <span className="cm-more-away" onClick={() => setMore(false)} aria-hidden="true" />
+                <span className="more-menu card" role="menu" onKeyDown={(e) => { if (e.key === 'Escape') setMore(false) }}>
+                  <FavoriteButton label item={{ kind: 'community', id: community.id, title: community.name, subtitle: community.tagline, href: `/community/${community.id}` }} />
+                  <button type="button" role="menuitem" onClick={() => { setMore(false); setTab('members') }}><Icon name="users" size={14} /> Members</button>
+                  {joined && myRole !== 'owner' && <button type="button" role="menuitem" className="danger" onClick={async () => { setMore(false); if (await askConfirm({ title: `Leave ${community.name}?`, body: meta?.needsApproval ? 'New members need approval here, so you’d have to ask again to rejoin.' : 'You can rejoin any time.', confirm: 'Leave', danger: true })) leaveCommunity(community.id) }}><Icon name="log-out" size={14} /> Leave</button>}
+                </span>
+              </>
+            )}
+          </span>
         </div>
       </section>
 
-      <div className={`community-body ${tab === 'manage' ? 'managing' : ''}`}>
+      <div className={`community-body ${['manage', 'about'].includes(tab) ? 'managing' : ''}`}>
         <div className="community-main">
           <div className="tabs" role="tablist" ref={tabsRef}>
-            {['discussions', 'chat', 'events', 'live', 'members', ...(isMod ? ['manage'] : [])].map((t) => (
-              <button
-                key={t} role="tab" aria-selected={tab === t}
-                className={`tab ${tab === t ? 'active' : ''}`}
-                onClick={() => setTab(t)}
-              >
-                {t === 'discussions' && <><Icon name="chat" size={15} /> Discussions ({posts.length})</>}
-                {t === 'chat' && <><Icon name="message-circle" size={15} /> Chat</>}
-                {t === 'events' && <><Icon name="calendar" size={15} /> Events ({events.length})</>}
-                {t === 'live' && <><Icon name="radio" size={15} /> Live {live && <span className="live-dot" />}</>}
-                {t === 'members' && <><Icon name="users" size={15} /> Members</>}
-                {t === 'manage' && <><Icon name="shield" size={15} /> Manage</>}
+            {tabs.map(([t, label]) => (
+              <button key={t} role="tab" aria-selected={tab === t} className={`tab ${tab === t ? 'active' : ''}`} onClick={() => setTab(t)}>
+                {label}{t === 'live' && live && <span className="live-dot" />}
               </button>
             ))}
           </div>
 
-          {tab === 'discussions' && (
+          {tab === 'feed' && (
             <div className="stack">
               {canPost ? (
-                <form className="card composer-full" onSubmit={submitPost}>
-                  <input className="composer-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={`Start a discussion in ${community.name}…`} aria-label="Post title" />
-                  {(title || body || media.length > 0) && (
-                    <MentionTextarea className="composer-body" value={body} onChange={(e) => setBody(e.target.value)} placeholder="Add details (optional)…" rows={3} />
-                  )}
-                  <MediaTray media={media} setMedia={setMedia} large max={photosFor(user)} />
-                  {(title || body || media.length > 0) && <PostOptions value={opts} onChange={setOpts} />}
-                  <div className="composer-foot">
-                    <span className="composer-foot-left">
-                      <MediaButtons media={media} setMedia={setMedia} max={photosFor(user)} />
-                      <span className="meta-dim">Posting as {user.name}</span>
-                    </span>
-                    <button className="btn primary small" disabled={!title.trim() || posting}>Post</button>
+                <form className={`card cm-composer ${writing || body || media.length || poll ? 'open' : ''}`} onSubmit={submitPost}>
+                  <div className="cm-composer-top">
+                    <Avatar user={user} size={38} />
+                    <MentionTextarea className="composer-body" value={body} onFocus={() => setWriting(true)} onChange={(e) => setBody(e.target.value)} placeholder={poll ? 'Ask your question…' : 'Share with the community…'} aria-label={poll ? 'Your question' : 'Share something with the community'} rows={writing || body ? 3 : 1} maxLength={4000} />
                   </div>
+                  {poll && <PollEditor value={poll} onChange={setPoll} />}
+                  <MediaTray media={media} setMedia={setMedia} large max={photosFor(user)} />
+                  {extra && <PostOptions value={opts} onChange={setOpts} start />}
+                  <div className="cm-composer-row">
+                    <MediaButtons labelled more={extra} media={media} setMedia={setMedia} max={photosFor(user)} onBusy={setPreparing}>
+                      <button type="button" aria-pressed={!!poll} onClick={() => { setPoll((p) => (p ? null : ['', ''])); setWriting(true) }}><Icon name="chart" size={17} /> Poll</button>
+                      <button type="button" aria-expanded={extra} onClick={() => setExtra((x) => !x)}><Icon name="more" size={17} /> More</button>
+                    </MediaButtons>
+                  </div>
+                  <SaveForLater show={!!(writing || body || media.length || poll)} payload={payload} ready={!!(body.trim() || media.length || choices.length) && !preparing} draft={draft} busy={posting} problem={draftProblem} onPicking={setTiming} onSaved={clearBox} />
+                  {(writing || body || media.length > 0 || poll) && (
+                    <div className="composer-foot">
+                      <span className="meta-dim">Posting as {user.name}</span>
+                      <button className="btn primary small" disabled={!ready || posting || preparing || timing}>{posting ? 'Posting…' : preparing ? 'Preparing…' : 'Post'}</button>
+                    </div>
+                  )}
                 </form>
               ) : (
                 <div className="card sign-in-nudge">
-                  <span className="meta-dim">{joined ? 'Only the people who run this community post here. You can share your take on any post.' : user ? 'Join this community to start a discussion.' : 'Sign in and join to post here.'}</span>
+                  <span className="meta-dim">{joined ? 'Only the people who run this community post here. You can share your take on any post.' : user ? 'Join this community to post in it.' : 'Sign in and join to post here.'}</span>
                   {!user && <Link to="/auth" className="btn primary small">Sign in</Link>}
                 </div>
               )}
-              {posts.length === 0 && <p className="meta-dim empty-note">No discussions yet — start the first one.</p>}
-              {posts.map((p) => <PostCard key={p.id} post={p} community={community} />)}
+              {posts.length > 0 && (
+                <div className="cm-sort">
+                  <select value={show} onChange={(e) => setShow(e.target.value)} aria-label="Which posts">
+                    <option value="all">All posts</option><option value="media">Photos and videos</option><option value="polls">Polls</option><option value="team">From the team</option>
+                  </select>
+                  <select value={order} onChange={(e) => setOrder(e.target.value)} aria-label="Order"><option value="latest">Latest</option><option value="top">Most popular</option></select>
+                </div>
+              )}
+              {posts.length === 0 ? <p className="meta-dim empty-note">No posts yet. Start the first one.</p> : feed.length === 0 && <p className="meta-dim empty-note">Nothing like that here yet.</p>}
+              {feed.map((p) => <FeedPost key={p.id} post={p} role={roleFor(p.author.id)} />)}
             </div>
           )}
+
+          {tab === 'media' && (pictures.length ? (
+            <div className="cm-media">
+              {pictures.map((m) => (
+                <Link key={m.key} to={`/post/${m.post}`} aria-label={m.kind === 'video' ? 'Open the post with this video' : 'Open the post with this photo'}>
+                  {m.kind === 'video' ? <>{m.poster ? <img src={m.poster} alt="" loading="lazy" /> : <video src={`${m.src}#t=0.1`} preload="metadata" muted playsInline />}<Icon name="video" size={15} /></> : <img src={m.src} alt="" loading="lazy" />}
+                </Link>
+              ))}
+            </div>
+          ) : <p className="meta-dim empty-note">Photos and videos from posts show up here.</p>)}
+
+          {tab === 'about' && about}
 
           {tab === 'events' && (
             <div className="stack">
@@ -216,7 +318,7 @@ export default function Community() {
 
           {tab === 'chat' && <CommunityChat community={{ ...community, ...(meta || {}) }} isMember={joined} />}
 
-          {tab === 'live' && <LiveTab community={community} isMember={joined} />}
+          {tab === 'live' && <LiveTab community={{ ...community, category: meta?.category }} isMember={joined} />}
 
           {tab === 'manage' && (isMod
             ? <><OwnerTools community={community} role={myRole} meta={meta} setMeta={setMeta} /><ModerationPanel communityId={community.id} /></>
@@ -228,56 +330,41 @@ export default function Community() {
                 <Link key={u.id} to={`/profile/${u.id}`} className="card member-tile">
                   <Avatar user={u} size={44} />
                   <div>
-                    <div className="connection-name">{u.name} {community.moderators.includes(u.id) && <span className="mod-badge">Mod</span>}</div>
+                    <div className="connection-name">{u.name} {roles[u.role] && <span className="cm-role">{roles[u.role]}</span>}</div>
                     <div className="meta-dim">{u.title}</div>
                   </div>
                 </Link>
               ))}
-              <div className="card member-tile ghost">
-                <Icon name="users" size={20} />
-                <div className="meta-dim">+ {(community.memberCount - members.length).toLocaleString()} more members in this demo city</div>
-              </div>
+              {people.limited ? <p className="meta-dim empty-note">Only members can see everyone who’s here.</p>
+                : community.memberCount > members.length && <p className="meta-dim empty-note">And {(community.memberCount - members.length).toLocaleString()} more.</p>}
             </div>
           )}
         </div>
 
-        <aside className="community-side">
-          {meta && <RatingWidget community={meta} onRated={setMeta} />}
-
-          <div className="card side-card">
-            <div className="side-card-head"><Icon name="book" size={15} /> About</div>
-            <p className="card-desc">{community.description}</p>
-          </div>
-
-          <div className="card side-card">
-            <div className="side-card-head"><Icon name="shield" size={15} /> Community rules</div>
-            <ol className="rule-list">
-              {community.rules.map((r) => <li key={r}>{r}</li>)}
-            </ol>
-            <ModRules community={meta} isMod={isMod} onSaved={setMeta} />
-            <div className="charter-note">
-              <Icon name="shield" size={13} />
-              <span>Independent culture, shared Charter: {CHARTER[0].toLowerCase()}</span>
-            </div>
-          </div>
-
-          <div className="card side-card">
-            <div className="side-card-head"><Icon name="sparkle" size={15} /> Moderators</div>
-            <div className="connection-list">
-              {moderators.map((u) => (
-                <Link key={u.id} to={`/profile/${u.id}`} className="connection-row">
-                  <Avatar user={u} size={30} />
-                  <div>
-                    <div className="connection-name">{u.name}</div>
-                    <div className="meta-dim">{u.title}</div>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </div>
-        </aside>
+        {!['about', 'manage'].includes(tab) && <aside className="community-side">{about}</aside>}
       </div>
     </div>
+  )
+}
+
+// The square picture over the cover: their own, or the community's symbol.
+function CommunityBadge({ community, meta, setMeta, canEdit }) {
+  const [busy, setBusy] = useState(false)
+  const pick = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setBusy(true)
+    try { setMeta(await api.setCommunityPhoto(community.id, await api.uploadImage((await compressPhoto(file)).src, 'community'))) } catch (err) { alert(err.message) }
+    setBusy(false)
+  }
+  const face = meta?.photo ? <img src={meta.photo} alt="" /> : <Icon name={community.icon} size={34} />
+  if (!canEdit) return <span className="cm-badge" aria-hidden="true">{face}</span>
+  return (
+    <label className="cm-badge can-edit" title="Change the community picture">
+      {face}<span><Icon name={busy ? 'clock' : 'camera'} size={13} /></span>
+      <input type="file" aria-label="Change the community picture" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" className="sr-only" onChange={pick} disabled={busy} />
+    </label>
   )
 }
 
@@ -369,6 +456,19 @@ function ModRules({ community, isMod, onSaved }) {
 // Join requests, the "approve new members" switch and Delete community
 // (Nuel, Dec 5). Any staff member answers requests; the switch is for the
 // owner and admins; only the owner can delete.
+function AdminBar({ community }) {
+  const navigate = useNavigate()
+  const { refreshMe } = useApp()
+  const run = async (fn, after) => { try { if (await fn('communities', community)) await after() } catch (e) { alert(e.message) } }
+  return (
+    <div className="card cm-admin-bar" role="group" aria-label="VOIDAJ team tools">
+      <span className="meta-dim"><Icon name="shield" size={14} /> VOIDAJ team</span>
+      <button type="button" className="btn ghost small" onClick={() => run(pausePlace, refreshCommunities)}>{community.suspended ? 'Put back' : 'Suspend'}</button>
+      <button type="button" className="btn danger small" onClick={() => run(removePlace, async () => { await refreshCommunities(); await refreshMe(); navigate('/communities', { replace: true }) })}><Icon name="trash" size={14} /> Delete community</button>
+    </div>
+  )
+}
+
 function OwnerTools({ community, role, meta, setMeta }) {
   const { refreshMe } = useApp()
   const navigate = useNavigate()

@@ -39,7 +39,9 @@ export function AppProvider({ children }) {
   const [accent, setAccentState] = useState(readAccent)
   // The city being looked at: the member's own, until they tap another
   // one on the My City map. The ads rail and My City's lists follow it.
-  const [placeOverride, setPlace] = useState(null)
+  // Kept for the visit, so a refresh doesn't send you home (Nuel, Dec 25).
+  const [placeOverride, setPlaceState] = useState(() => { try { return sessionStorage.getItem('voidaj-place') || null } catch { return null } })
+  const setPlace = (p) => { setPlaceState(p); try { p ? sessionStorage.setItem('voidaj-place', p) : sessionStorage.removeItem('voidaj-place') } catch { /* private mode */ } }
   // Ads rail: 'local' (this city's businesses) or 'universal' (everywhere).
   const [adScope, setAdScopeState] = useState(() => { try { return localStorage.getItem('voidaj-ad-scope') === 'universal' ? 'universal' : 'local' } catch { return 'local' } })
   const setAdScope = (s) => { setAdScopeState(s); try { localStorage.setItem('voidaj-ad-scope', s) } catch {} }
@@ -156,6 +158,7 @@ export function AppProvider({ children }) {
     try { await api.logout() } catch (e) {
       if (e.status !== 401) { toast(e.message || 'Couldn’t sign out. Try again.', 'x'); return }
     }
+    setPlace(null)
     setUser(null)
   }
   const refreshMe = async () => { const u = await api.me(); setUser(u); return u }

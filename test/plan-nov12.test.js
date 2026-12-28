@@ -100,14 +100,16 @@ describe('outside Nigeria', () => {
     const res = await agent.post('/api/auth/register')
       .send({ name: 'Kofi', email: `kofi-${unique()}@example.com`, password: 'password1', birthDate: '1999-05-05', country: 'GH' })
     expect(res.body.user.country).toBe('GH')
-    expect(res.body.user.features.idVerification).toBe(false)
-    expect((await agent.post('/api/verification').send({ docType: 'passport' })).status).toBe(403)
+    // ID checks are open to every country (David, Dec 27).
+    expect(res.body.user.features.idVerification).toBeUndefined()
+    expect((await agent.post('/api/verification').send({ docType: 'passport' })).body.error).toMatch(/liveness/)
     const saved = await agent.patch('/api/auth/me').send({ country: 'GB', phone: '07700 900123' })
     expect(saved.body.user.country).toBe('GB')
     expect(saved.body.user.phone).toBe('+447700900123')
     expect((await agent.patch('/api/auth/me').send({ country: 'XX' })).status).toBe(400)
     expect(featureOn('paidAds', 'NG')).toBe(true)
-    expect(featureOn('paidAds', 'GB')).toBe(false)
+    // Open everywhere since Dec 27, priced in the account's own currency.
+    expect(featureOn('paidAds', 'GB')).toBe(true)
   })
 
   it('gives jobs a currency and events a time zone', async () => {

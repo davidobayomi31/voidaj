@@ -16,8 +16,9 @@ import { VERIFICATION_IS_REAL } from '../verification.js'
 import { LegalPage, Section } from '../components/LegalPage.jsx'
 
 export const TERMS_EFFECTIVE = '28 November 2026'
-// The last time any wording changed (Dec 23: section 7, the face video).
-const TERMS_UPDATED = '23 December 2026'
+// The last time any wording changed (Dec 27: promotion in 12, downtime and
+// data loss in 14; Dec 23: section 7, the face video).
+const TERMS_UPDATED = '27 December 2026'
 const Mail = () => <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
 
 export default function Terms() {
@@ -85,7 +86,7 @@ export default function Terms() {
         <p>Location access, contact access, sensitive information and other optional permissions will be handled according to the relevant feature, applicable law and required consent.</p>
       </Section>
 
-      <Section title="7. Verification and Trust">
+      <Section id="verification" title="7. Verification and Trust">
         <p>VOIDAJ may offer identity, profile, service or other verification processes.</p>
         <p>Verification indicates only the checks expressly described by VOIDAJ. It does not guarantee that a person is trustworthy, qualified, safe, financially reliable or certain to fulfil an agreement.</p>
         <p>Users must not falsify verification documents, misuse verification badges or claim checks they have not completed.</p>
@@ -102,7 +103,7 @@ export default function Terms() {
         <p>Users may block or report other accounts where those features are available.</p>
       </Section>
 
-      <Section title="9. Services, Jobs, Listings and Opportunities">
+      <Section id="payments" title="9. Services, Jobs, Listings and Opportunities">
         <p>Users who publish job offers, service listings, advertisements or other opportunities must provide accurate information and comply with applicable law.</p>
         <p>Users must independently assess qualifications, prices, terms, safety and the reliability of other parties before entering an agreement.</p>
         <p>Unless expressly stated otherwise, VOIDAJ facilitates discovery and connections but does not itself employ, supervise or guarantee the performance of users offering services or opportunities.</p>
@@ -125,11 +126,12 @@ export default function Terms() {
 
       <Section title="12. Advertising and Commercial Activity">
         <p>VOIDAJ may display advertising, sponsored content or promotional listings. Such content should be identified appropriately.</p>
+        <p>Paying for an advert, a promotion or a bump up buys more visibility. It does not guarantee views, sales, enquiries or any other result.</p>
         <p>Users must not engage in deceptive advertising, undisclosed commercial practices where disclosure is required, or unlawful promotional activities.</p>
         <p>Any fees, paid features, payment arrangements and applicable cancellation or refund terms will be disclosed before users commit to them.</p>
       </Section>
 
-      <Section title="13. Moderation, Reports and Enforcement">
+      <Section id="enforcement" title="13. Moderation, Reports and Enforcement">
         <p>Users may report content or behaviour that violates these Terms.</p>
         <p>VOIDAJ may review reports, remove or restrict content, limit features, suspend accounts or terminate access when reasonably necessary to enforce its rules, protect users, maintain security or comply with law.</p>
         <p>Where appropriate, users will receive notice and an opportunity to appeal. Immediate restrictions may be necessary in urgent safety or security situations.</p>
@@ -137,7 +139,8 @@ export default function Terms() {
       </Section>
 
       <Section title="14. Platform Availability and Third Parties">
-        <p>VOIDAJ will make reasonable efforts to maintain a secure and reliable service but cannot guarantee uninterrupted access or error-free operation.</p>
+        <p>VOIDAJ will make reasonable efforts to maintain a secure and reliable service but cannot guarantee uninterrupted access or error-free operation. VOIDAJ may be unavailable at times for maintenance, updates, faults, or problems with networks and providers it relies on.</p>
+        <p>VOIDAJ takes reasonable steps to protect what you store, but content can be lost or damaged. Keep your own copies of anything important. You can download your data at any time from Settings → Data.</p>
         <p>The platform may link to third-party websites, services or payment providers. Their services may be governed by separate terms and privacy policies.</p>
         <p>Nothing in these Terms excludes rights or liabilities that cannot lawfully be excluded.</p>
       </Section>

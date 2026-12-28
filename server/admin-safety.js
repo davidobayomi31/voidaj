@@ -14,6 +14,8 @@
 // Hidden by a suspension, so lifting it only brings back what it hid
 // (posts and takes a moderator removed stay removed).
 export const HIDDEN_BY_SUSPENSION = 2
+// 3 is archived (dec18.js); 4 is hidden because its community is suspended.
+export const HIDDEN_WITH_COMMUNITY = 4
 
 export async function isBannedEmail(q, email) {
   if (!email) return false
@@ -22,6 +24,7 @@ export async function isBannedEmail(q, email) {
 
 export function adminSafetyRoutes(app, { q, requireAuth, requireAdmin, err, audit, eraseAccount, removeOwnedContent, publicUser, getUserById }) {
   const now = () => Date.now()
+  const why = (req) => { const r = String(req.body?.reason || '').trim().slice(0, 200); return r ? `: ${r}` : '' }
   const target = async (req, res) => {
     const row = await getUserById(req.params.id)
     if (!row || row.deleted_at) { err(res, 404, 'Account not found.'); return null }
@@ -107,7 +110,45 @@ export function adminSafetyRoutes(app, { q, requireAuth, requireAdmin, err, audi
     if (!e) return err(res, 404, 'Event not found.')
     // Lists only show events that haven't passed their "keep up" time.
     await q.run('UPDATE events SET expires_at = ?, removed_at = ? WHERE id = ?', now() - 1, now(), e.id)
-    await audit(q, req, 'event.removed', `${e.id}: ${e.title}`)
+    await audit(q, req, 'event.removed', `${e.id}: ${e.title}${why(req)}`)
     res.json({ ok: true })
   })
+
+  // Every community and event, for Admin → Communities & Events → Manage
+  // (Nuel, Dec 27: couldn't delete a community that wasn't theirs).
+  app.get('/api/admin/manage/:kind', requireAuth, requireAdmin, async (req, res) => {
+    const like = `%${String(req.query.q || '').trim().toLowerCase().slice(0, 60).replace(/[%_\\]/g, '\\$&')}%`
+    if (req.params.kind === 'communities') {
+      const rows = await q.all(`SELECT c.id, c.name, c.city, c.created_at, c.suspended_at, c.suspended_reason, u.name AS owner, u.id AS owner_id,
+        (SELECT COUNT(*)::int FROM memberships m WHERE m.community_id = c.id) AS people
+        FROM communities c LEFT JOIN users u ON u.id = c.created_by WHERE c.created_by IS NOT NULL AND LOWER(c.name) LIKE ? ORDER BY c.created_at DESC LIMIT 200`, like)
+      return res.json({ items: rows.map((r) => ({ id: r.id, name: r.name, city: r.city || '', owner: r.owner || '', ownerId: r.owner_id, people: r.people, at: Number(r.created_at) || null, suspended: !!r.suspended_at, reason: r.suspended_reason || '' })) })
+    }
+    if (req.params.kind === 'events') {
+      const rows = await q.all(`SELECT e.id, e.title, e.city, e.date, e.created_at, e.suspended_at, e.suspended_reason, e.removed_at, u.name AS owner, u.id AS owner_id,
+        (SELECT COUNT(*)::int FROM event_rsvps r WHERE r.event_id = e.id AND r.status = 'going') AS people
+        FROM events e LEFT JOIN users u ON u.id = e.creator_id WHERE LOWER(e.title) LIKE ? ORDER BY e.created_at DESC LIMIT 200`, like)
+      return res.json({ items: rows.map((r) => ({ id: r.id, name: r.title, city: r.city || '', date: r.date, owner: r.owner || '', ownerId: r.owner_id, people: r.people, at: Number(r.created_at) || null, suspended: !!r.suspended_at, reason: r.suspended_reason || '', removed: !!r.removed_at })) })
+    }
+    err(res, 404, 'Unknown list.')
+  })
+
+  // Suspend (reversible) or put back a community or an event. A community's
+  // posts are hidden with it, and only those come back.
+  for (const [kind, table, label] of [['communities', 'communities', 'name'], ['events', 'events', 'title']]) {
+    app.post(`/api/admin/${kind}/:id/suspend`, requireAuth, requireAdmin, async (req, res) => {
+      const row = await q.get(`SELECT id, ${label} AS label FROM ${table} WHERE id = ?`, req.params.id)
+      if (!row) return err(res, 404, 'It isn’t there any more.')
+      const on = req.body?.on !== false
+      const reason = String(req.body?.reason || '').trim().slice(0, 200)
+      if (on && !reason) return err(res, 400, 'Say why, so the owner and the audit log have a reason.')
+      await q.run(`UPDATE ${table} SET suspended_at = ?, suspended_reason = ? WHERE id = ?`, on ? now() : null, on ? reason : null, row.id)
+      if (kind === 'communities') {
+        if (on) await q.run('UPDATE posts SET hidden = ? WHERE community_id = ? AND COALESCE(hidden, 0) = 0', HIDDEN_WITH_COMMUNITY, row.id)
+        else await q.run('UPDATE posts SET hidden = 0 WHERE community_id = ? AND hidden = ?', row.id, HIDDEN_WITH_COMMUNITY)
+      }
+      await audit(q, req, `${kind === 'events' ? 'event' : 'community'}.${on ? 'suspended' : 'unsuspended'}`, `${row.label} (${row.id})${on ? why(req) : ''}`)
+      res.json({ ok: true, suspended: on })
+    })
+  }
 }

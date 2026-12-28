@@ -33,7 +33,7 @@ Respond with ONLY a JSON object, no prose around it, in this exact shape:
 Any array may be empty. If nothing fits, return empty arrays and a helpful message inviting them to tell you more.`
 
 async function buildCatalog(viewerId) {
-  const communities = (await q.all(`SELECT * FROM communities c WHERE ${realCommunity('c')}`)).map((c) => ({
+  const communities = (await q.all(`SELECT * FROM communities c WHERE c.suspended_at IS NULL AND ${realCommunity('c')}`)).map((c) => ({
     id: c.id, name: c.name, scope: c.scope, city: c.city, tagline: c.tagline,
     tags: JSON.parse(c.tags),
   }))
@@ -92,7 +92,7 @@ async function ruleFallback(message, self, viewerId) {
 
   const becauseOf = (shared) => `Matches your interest in ${shared.map(tagLabel).join(', ')}`
 
-  const commRows = (await q.all(`SELECT * FROM communities c WHERE ${realCommunity('c')}`))
+  const commRows = (await q.all(`SELECT * FROM communities c WHERE c.suspended_at IS NULL AND ${realCommunity('c')}`))
     .filter((c) => !self.communities.includes(c.id))
   const communities = await Promise.all(rank(commRows, (c) => JSON.parse(c.tags))
     .map(async ({ r, shared }) => ({ item: await serializeCommunity(r, viewerId), because: becauseOf(shared) })))

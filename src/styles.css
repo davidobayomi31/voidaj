@@ -562,19 +562,6 @@ span.meta-dim:where(:has(> b, > strong, > em, > a, > button, > code):not(:has(> 
   padding: 26px 24px 34px;
   border-top: 1px solid var(--border);
 }
-.footer-mark { display: grid; place-items: center; width: 48px; height: 48px; color: var(--text); flex-shrink: 0; }
-.footer-text { flex: 1; min-width: 220px; }
-.footer-brand {
-  font-family: var(--font-display); font-weight: 800; font-size: 16px;
-  letter-spacing: -0.02em; text-transform: uppercase;
-}
-.footer-brand em {
-  font-family: var(--font-mono); font-style: normal; font-weight: 400;
-  font-size: 11px; color: var(--text-dim); letter-spacing: 0.04em;
-  text-transform: uppercase; margin-left: 4px; white-space: nowrap;
-}
-.footer-line { color: var(--text-dim); font-size: 13px; margin-top: 3px; }
-
 /* ── Responsive ── */
 @media (max-width: 980px) {
   .space-grid, .community-body { grid-template-columns: 1fr; }

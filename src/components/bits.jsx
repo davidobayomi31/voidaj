@@ -205,6 +205,13 @@ export function PersonCard({ user: person, shared = [], source, because }) {
   )
 }
 
+// An event's picture. "Show it all" keeps a poster whole, over a blurred copy
+// of itself, instead of cutting its edges off (Nuel, Dec 25).
+export function EventPhoto({ src, fit, lazy }) {
+  if (fit !== 'contain') return <img src={src} alt="" loading={lazy ? 'lazy' : undefined} />
+  return <><img className="ev-fit-back" src={src} alt="" aria-hidden="true" loading={lazy ? 'lazy' : undefined} /><img className="ev-fit-all" src={src} alt="" loading={lazy ? 'lazy' : undefined} /></>
+}
+
 export function EventCard({ event, shared = [], source, because }) {
   const community = findCommunity(event.communityId)
   const d = new Date(event.date + 'T00:00:00')
@@ -212,7 +219,7 @@ export function EventCard({ event, shared = [], source, because }) {
   const month = d.toLocaleDateString('en-GB', { month: 'short' })
   return (
     <div className="card event-card card-link">
-      {(event.cover ?? community?.cover) && <img className="event-card-photo" src={event.cover ?? community.cover} alt="" loading="lazy" />}
+      {(event.cover ?? community?.cover) && <img className="event-card-photo" src={event.cover ?? community.cover} alt="" loading="lazy" style={event.cover && event.coverFit === 'contain' ? { objectFit: 'contain' } : undefined} />}
       <div className="event-head">
         <div className="date-block" style={{ '--accent': community?.accent ?? 'var(--gold)' }}>
           <span className="date-day">{day}</span>
@@ -258,8 +265,8 @@ export function PostCard({ post, community, because }) {
               {comm && <> · in <Link to={`/community/${comm.id}`} style={{ color: comm.accent }}>{comm.name}</Link></>}
             </div>
           </div>
-          <Link to={`/post/${post.id}`} className="post-title stretched">{post.title}</Link>
-          {post.body && <p className="card-desc">{post.body}</p>}
+          <Link to={`/post/${post.id}`} className="post-title stretched">{post.title || post.body?.slice(0, 90) || 'Photo'}</Link>
+          {post.title && post.body && <p className="card-desc">{post.body}</p>}
           <MediaView media={post.media} compact />
           <Trace because={because} />
           <div className="post-stats">

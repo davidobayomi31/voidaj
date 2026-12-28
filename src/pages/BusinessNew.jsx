@@ -51,7 +51,7 @@ export default function BusinessNew() {
   const meta = useBusinessMeta()
   const navigate = useNavigate()
   const [form, setForm] = useState(null)
-  const [style, setStyle] = useState(null) // { can, listings }: the Business Pro extras
+  const [style, setStyle] = useState(null) // { can, listings }: the Prime extras
   const [isBusiness, setIsBusiness] = useState(true)
   const [uploading, setUploading] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -149,7 +149,7 @@ export default function BusinessNew() {
             </section>
             <section className="card biz-sec" role="group" aria-labelledby="biz-sec-6">
               <h2 className="biz-sec-title" id="biz-sec-6"><Icon name="star" size={15} /> Page style</h2>
-              {!style?.can ? <p className="meta-dim">Pick your page’s colour and pin a listing to the top with the Business Pro plan. <Link to="/settings/plan">See plans</Link></p> : (
+              {!style?.can ? <p className="meta-dim">Pick your page’s colour and pin a listing to the top with the Prime plan. <Link to="/settings/plan">See plans</Link></p> : (
                 <>
                   <LookPicker label="Page colour" value={form.style} onChange={(v) => setForm((f) => ({ ...f, style: v }))} />
                   <label className="field"><span>Pinned listing</span>

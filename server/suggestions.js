@@ -65,8 +65,8 @@ export function suggestionRoutes(app) {
     const [people, joined, comms, evs, jobs] = await Promise.all([
       matchPeople(me, { limit: 6 }),
       q.all('SELECT community_id FROM memberships WHERE user_id = ?', me.id),
-      q.all(`SELECT * FROM communities c WHERE (c.expires_at IS NULL OR c.expires_at > ?) AND ${realCommunity('c')}`, now),
-      q.all('SELECT * FROM events WHERE (expires_at IS NULL OR expires_at > ?) ORDER BY date LIMIT 200', now),
+      q.all(`SELECT * FROM communities c WHERE (c.expires_at IS NULL OR c.expires_at > ?) AND c.suspended_at IS NULL AND ${realCommunity('c')}`, now),
+      q.all('SELECT * FROM events WHERE (expires_at IS NULL OR expires_at > ?) AND suspended_at IS NULL ORDER BY date LIMIT 200', now),
       q.all(`SELECT * FROM jobs WHERE status = 'open' AND poster_id <> ? AND ${notBySample('poster_id')} ORDER BY created_at DESC LIMIT 200`, me.id),
     ])
     const inCommunity = new Set(joined.map((r) => r.community_id))

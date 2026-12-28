@@ -1237,6 +1237,14 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_at BIGINT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_reason TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_by TEXT;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS removed_at BIGINT;
+-- Paused by the VOIDAJ team (Nuel, Dec 27), for communities and events.
+ALTER TABLE events ADD COLUMN IF NOT EXISTS suspended_at BIGINT;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS suspended_reason TEXT;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS cover_fit TEXT DEFAULT '';
+ALTER TABLE communities ADD COLUMN IF NOT EXISTS suspended_at BIGINT;
+ALTER TABLE communities ADD COLUMN IF NOT EXISTS suspended_reason TEXT;
+-- When the team was last told a check is waiting (server/id-checks.js).
+ALTER TABLE id_checks ADD COLUMN IF NOT EXISTS reminded_at BIGINT;
 -- Forgot password (Dec 3): a separate emailed code.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_code TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_code_expires BIGINT;
@@ -1322,6 +1330,81 @@ CREATE TABLE IF NOT EXISTS message_reactions (
   created_at BIGINT,
   PRIMARY KEY (kind, message_id, user_id)
 );
+-- Advert sizes and the pop-up (server/ad-sizes.js).
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS size TEXT DEFAULT '';
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS details TEXT DEFAULT '';
+CREATE TABLE IF NOT EXISTS site_settings (
+  id TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+-- Where towns and areas are, for the map (server/map.js). Looked up once;
+-- lat is NULL when it couldn't be found.
+CREATE TABLE IF NOT EXISTS geo_spots (
+  key TEXT PRIMARY KEY,
+  lat DOUBLE PRECISION,
+  lon DOUBLE PRECISION,
+  at BIGINT
+);
+-- Purchases waiting for a founder to look (server/pay-safety.js).
+CREATE TABLE IF NOT EXISTS payment_holds (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  item_id TEXT DEFAULT '',
+  amount BIGINT NOT NULL,
+  label TEXT DEFAULT '',
+  reason TEXT DEFAULT '',
+  status TEXT DEFAULT 'waiting',
+  decided_by TEXT,
+  decided_at BIGINT,
+  created_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS payment_holds_user ON payment_holds (user_id, created_at);
+-- Polls on posts (server/polls.js): the choices sit on the post, one vote each.
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS poll TEXT DEFAULT '';
+ALTER TABLE communities ADD COLUMN IF NOT EXISTS photo TEXT DEFAULT '';
+-- What people type in a live room. Gone when the room ends.
+CREATE TABLE IF NOT EXISTS live_said (
+  id TEXT PRIMARY KEY,
+  stream_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  body TEXT NOT NULL,
+  at BIGINT
+);
+CREATE INDEX IF NOT EXISTS live_said_room ON live_said (stream_id, at);
+-- Saved drafts and scheduled posts (server/drafts.js). state: draft,
+-- scheduled, or posting for the moment it's going up.
+CREATE TABLE IF NOT EXISTS post_drafts (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'draft',
+  data TEXT NOT NULL,
+  publish_at BIGINT,
+  problem TEXT DEFAULT '',
+  created_at BIGINT,
+  updated_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS post_drafts_user ON post_drafts (user_id);
+CREATE INDEX IF NOT EXISTS post_drafts_due ON post_drafts (publish_at) WHERE state = 'scheduled';
+
+CREATE TABLE IF NOT EXISTS poll_votes (
+  post_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  choice INTEGER NOT NULL,
+  created_at BIGINT,
+  PRIMARY KEY (post_id, user_id)
+);
+-- Deleting messages (server/chat-extras.js): for everyone (the words and
+-- pictures go, a "deleted" line stays), or only from your own view.
+ALTER TABLE dm_messages ADD COLUMN IF NOT EXISTS deleted_at BIGINT;
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS deleted_at BIGINT;
+CREATE TABLE IF NOT EXISTS message_hidden (
+  kind TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  PRIMARY KEY (kind, message_id, user_id)
+);
+ALTER TABLE statuses ADD COLUMN IF NOT EXISTS video TEXT DEFAULT '';
 CREATE TABLE IF NOT EXISTS chat_prefs (
   user_id TEXT NOT NULL,
   kind TEXT NOT NULL,
@@ -1330,6 +1413,8 @@ CREATE TABLE IF NOT EXISTS chat_prefs (
   archived_at BIGINT,
   PRIMARY KEY (user_id, kind, chat_id)
 );
+-- When you deleted the chat: anything older is gone from your view.
+ALTER TABLE chat_prefs ADD COLUMN IF NOT EXISTS cleared_at BIGINT;
 -- Prices, plans and purchases (server/pricing.js). Amounts are in kobo;
 -- ticket_percent is in hundredths of a percent.
 CREATE TABLE IF NOT EXISTS prices (
@@ -1364,6 +1449,11 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_noticed INTEGER DEFAULT 0;
 -- whether they've said they won't renew.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_queue TEXT DEFAULT '[]';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_cancelled INTEGER DEFAULT 0;
+-- What they paid for it in, and where the card was from (server/pricing.js).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_currency TEXT DEFAULT '';
+ALTER TABLE purchases ADD COLUMN IF NOT EXISTS card_country TEXT DEFAULT '';
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS currency TEXT DEFAULT 'NGN';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS chat_style TEXT DEFAULT '';
 -- The look a paid plan lets them pick for their digital card and profile,
 -- and for a business page, with one listing pinned to the top.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS card_style TEXT DEFAULT '';
@@ -1730,7 +1820,7 @@ export function publicUser(row) {
     // The badge or level they chose to show on their photo (PUT /api/me/photo-badge).
     photoBadge: json(row.photo_badge || 'null', null),
     // A paid plan's Plus badge (server/pricing.js). Not a verification.
-    ...(activePlan(row).plan ? { plus: activePlan(row).plan, plusName: infoOf(row).name } : {}),
+    ...(activePlan(row).plan && gives.planBadge ? { plus: activePlan(row).plan, plusName: infoOf(row).name } : {}),
     ...(row.card_style && gives.cardStyles ? { look: row.card_style } : {}),
     ...((row.profile_style ?? row.card_style) && gives.profileStyles ? { profileLook: row.profile_style ?? row.card_style } : {}),
     ...(row.decor && gives.decor ? { decor: row.decor } : {}),
@@ -1749,6 +1839,8 @@ export const DEFAULT_SETTINGS = {
   // Others don't see your Activity tab unless you switch it on (Nuel, Nov 27).
   activityPublic: false,
   notify: { messages: true, jobs: true, community: true, events: true, push: true },
+  // What Notifications leaves out (a plan tool, src/noticeKinds.js).
+  noticeFilter: { off: [], from: 'everyone', communities: [] },
   reduceMotion: false,
   largeText: false,
   language: 'en',
@@ -1768,9 +1860,9 @@ export async function selfUser(row) {
   if (!row) return null
   const [communities, connections, following, followers] = await Promise.all([
     q.all('SELECT community_id AS id, role FROM memberships WHERE user_id = ?', row.id),
-    q.all('SELECT c.other_id FROM connections c JOIN users u ON u.id = c.other_id WHERE c.user_id = ? AND u.deleted_at IS NULL', row.id),
-    q.all('SELECT followee_id FROM follows WHERE follower_id = ?', row.id),
-    q.get('SELECT COUNT(*)::int AS n FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ? AND u.deleted_at IS NULL', row.id),
+    q.all(`SELECT c.other_id FROM connections c JOIN users u ON u.id = c.other_id WHERE c.user_id = ? AND u.deleted_at IS NULL AND ${realUser('u')}`, row.id),
+    q.all(`SELECT f.followee_id FROM follows f JOIN users u ON u.id = f.followee_id WHERE f.follower_id = ? AND u.deleted_at IS NULL AND ${realUser('u')}`, row.id),
+    q.get(`SELECT COUNT(*)::int AS n FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ? AND u.deleted_at IS NULL AND ${realUser('u')}`, row.id),
   ])
   return {
     ...publicUser(row),
@@ -1803,7 +1895,7 @@ export async function selfUser(row) {
     emailConfirmed: !!row.email_confirmed_at || !!row.is_seed,
     plan: activePlan(row).plan, planUntil: activePlan(row).until,
     // What the composer and the digital card need to know about the plan.
-    planGives: infoOf(row).gives,
+    chatLook: infoOf(row).gives.chatStyles ? row.chat_style || '' : '', planGives: infoOf(row).gives,
   }
 }
 
@@ -1842,6 +1934,17 @@ async function sparksFor(row, viewerId) {
   return { total, byKind, mine: mine?.kind || null }
 }
 
+// A poll's choices with their votes. You see the numbers once you've voted,
+// or if it's your own.
+export async function pollOf(row, viewerId) {
+  const options = json(row.poll)
+  if (!options.length) return null
+  const votes = await q.all('SELECT choice, COUNT(*)::int AS n, BOOL_OR(user_id = ?) AS mine FROM poll_votes WHERE post_id = ? GROUP BY choice', viewerId || '', row.id)
+  const mine = votes.find((v) => v.mine)?.choice ?? null
+  const open = mine !== null || viewerId === row.author_id
+  return { mine, total: votes.reduce((n, v) => n + v.n, 0), options: options.map((text, i) => ({ text, votes: open ? votes.find((v) => v.choice === i)?.n || 0 : null })) }
+}
+
 export async function serializePost(row, viewerId, { nested = false } = {}) {
   const [authorRow, countRow, score, mine, sparks, loomRow, original, seenRow] = await Promise.all([
     getUserById(row.author_id),
@@ -1862,6 +1965,7 @@ export async function serializePost(row, viewerId, { nested = false } = {}) {
     audience: row.audience || 'community', city: row.city || '',
     editedAt: row.edited_at ? Number(row.edited_at) : null,
     location: row.location || '', category: row.category || null, takesOff: !!row.takes_off,
+    ...(row.poll ? { poll: await pollOf(row, viewerId) } : {}),
     community: community ? { id: community.id, name: community.name, accent: community.accent, cover: community.cover || '' } : null,
     media: json(row.media), pinned: !!row.pinned, hidden: !!row.hidden, author,
     score: row.base_score + score,
@@ -1940,10 +2044,11 @@ export async function serializeCommunity(row, viewerId) {
   return {
     expiresAt: row.expires_at == null ? null : Number(row.expires_at), ended: row.expires_at != null && Number(row.expires_at) <= Date.now(),
     id: row.id, name: row.name, tagline: row.tagline, description: row.description,
-    scope: row.scope, city: row.city, accent: row.accent, icon: row.icon, cover: row.cover || '',
+    scope: row.scope, city: row.city, accent: row.accent, icon: row.icon, cover: row.cover || '', photo: row.photo || '',
     tags: json(row.tags), rules: json(row.rules), modRules: json(row.mod_rules), memberCount: realMembers ? Number(realMembers.n) : row.member_count, userMade: !!row.created_by,
     category: row.category || null, country: row.country || 'NG',
     createdBy: row.created_by ?? null,
+    ...(row.suspended_at ? { suspended: true, suspendedReason: row.suspended_reason || '' } : {}),
     trending: !!row.trending,
     joined: !!membership, role: membership?.role ?? null,
     chatOff: !!row.chat_off, staffPosts: !!row.staff_posts, chatPreview: !row.needs_approval && !row.preview_off && !row.chat_off,
@@ -1976,7 +2081,7 @@ export async function serializeJob(row, viewerId) {
   const poster = publicUser(posterRow) || { id: row.poster_id, name: 'Unknown', color: '#888' }
   return {
     id: row.id, title: row.title, category: row.category, description: row.description,
-    area: row.area, city: row.city, budget: row.budget, verifiedOnly: !!row.verified_only, membersToo: Number(row.verified_only) === 2,
+    area: row.area, city: row.city, budget: row.budget, verifiedOnly: !!row.verified_only,
     verified: !!row.verified || !!posterRow?.id_verified,
     timing: row.timing || 'Flexible', remote: !!row.remote, openToOffers: row.open_to_offers !== 0,
     kind: row.kind === 'service' ? 'service' : 'job', opportunity: row.opportunity || 'paid',
@@ -1990,6 +2095,15 @@ export async function serializeJob(row, viewerId) {
   }
 }
 
+// Which messages someone still sees: not ones they deleted for themselves,
+// nor anything from before they deleted the chat.
+export const SEEN_DM = `created_at > COALESCE((SELECT p.cleared_at FROM chat_prefs p WHERE p.user_id = ? AND p.kind = 'dm' AND p.chat_id = CASE WHEN from_id = ? THEN to_id ELSE from_id END), 0)
+  AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.kind = 'dm' AND h.message_id = dm_messages.id AND h.user_id = ?)`
+export const SEEN_GROUP = `created_at > COALESCE((SELECT p.cleared_at FROM chat_prefs p WHERE p.user_id = ? AND p.kind = 'group' AND p.chat_id = chat_messages.chat_id), 0)
+  AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.kind = 'group' AND h.message_id = chat_messages.id AND h.user_id = ?)`
+// What a chat list shows for the newest message.
+export const lastLine = (m) => (m?.deleted_at ? 'Message deleted' : m?.body || mediaLabel(m?.media))
+
 // ── Chats (group chats, distinct from public Communities) ─────────────
 export async function serializeChat(row, viewerId) {
   const [countRow, memberRow, last] = await Promise.all([
@@ -1997,13 +2111,13 @@ export async function serializeChat(row, viewerId) {
     viewerId
       ? q.get('SELECT 1 FROM chat_members WHERE chat_id = ? AND user_id = ?', row.id, viewerId)
       : Promise.resolve(null),
-    q.get('SELECT body, media, created_at FROM chat_messages WHERE chat_id = ? ORDER BY created_at DESC LIMIT 1', row.id),
+    q.get(`SELECT body, media, created_at, deleted_at FROM chat_messages WHERE chat_id = ? AND ${SEEN_GROUP} ORDER BY created_at DESC LIMIT 1`, row.id, viewerId || '', viewerId || ''),
   ])
   return {
     id: row.id, name: row.name, description: row.description, communityId: row.community_id, eventId: row.event_id || null,
     accent: row.accent, memberCount: countRow.n, joined: !!memberRow, createdAt: row.created_at,
     // What's said in a room is only for the people in it.
-    lastMessage: last && memberRow ? (last.body || mediaLabel(last.media)) : null, lastAt: last?.created_at ?? row.created_at,
+    lastMessage: last && memberRow ? lastLine(last) : null, lastAt: last?.created_at ?? row.created_at,
   }
 }
 
@@ -2039,7 +2153,8 @@ export function serializeEvent(row) {
   return {
     id: row.id, communityId: row.community_id, creatorId: row.creator_id,
     title: row.title, date: row.date, time: row.time, venue: row.venue,
-    description: row.description, attending: row.attending, cover: row.cover || '',
+    description: row.description, attending: row.attending, cover: row.cover || '', coverFit: row.cover_fit === 'contain' ? 'contain' : 'cover',
+    ...(row.suspended_at ? { suspended: true, suspendedReason: row.suspended_reason || '' } : {}),
     audience: row.audience || 'community', city: row.city || '',
     category: row.category || null, format: row.format || 'in-person', capacity: row.capacity ?? null,
     country: row.country || 'NG', timezone: row.timezone || 'Africa/Lagos', inviteOnly: !!row.invite_only,
@@ -2054,7 +2169,7 @@ export function serializeAd(row) {
   return {
     id: row.id, businessName: row.business_name, tagline: row.tagline,
     ctaLabel: row.cta_label, accent: row.accent, emoji: row.emoji,
-    city: row.city || 'Lagos', reach: row.reach || 'local', country: row.country || '', region: row.region || '', days: row.days || null,
+    city: row.city || 'Lagos', reach: row.reach || 'local', country: row.country || '', region: row.region || '', days: row.days || null, size: row.size || '', details: row.details || '',
     logo: row.logo || '', cover: row.cover || '', video: row.video || '', link: row.link || '', status: row.status || 'live',
     active: !!row.active, ownerId: row.owner_id, createdAt: row.created_at, endsAt: row.ends_at ? Number(row.ends_at) : null,
   }

@@ -14,7 +14,7 @@
 import crypto from 'crypto'
 import q, { publicUser, getUserById, transaction } from './db.js'
 import { requireAuth } from './auth.js'
-import { featureOn } from './countries.js'
+import { onCron } from './payments.js'
 import * as guard from './guard.js'
 import { twoStepPassed } from './dec18.js'
 
@@ -41,12 +41,21 @@ export function unseal(stored) {
   } catch { return null }
 }
 
-// Retention: a check nobody reviewed within 14 days is closed and its
-// photos deleted, so IDs never pile up. The member can send it again.
-export const RETENTION_MS = 14 * 24 * 3600 * 1000
-export const expireOldChecks = () => q.run(`UPDATE id_checks SET status = 'expired', document = NULL, selfie = NULL, legal_name = NULL,
-  reason = 'Not reviewed in time, so what you sent was deleted. Please send it again.', reviewed_at = ?
-  WHERE status = 'pending' AND created_at < ?`, now(), now() - RETENTION_MS)
+// A check waits until someone reviews it, however long that takes (David,
+// Dec 27; it used to be deleted after 14 days). So nobody is left hanging,
+// the team is emailed once a day while anything has waited over a day.
+const REMIND_AFTER = 24 * 3600 * 1000
+export async function remindAboutChecks() {
+  const w = await q.get(`SELECT COUNT(*)::int AS n, MIN(created_at) AS oldest, MAX(COALESCE(reminded_at, 0)) AS told FROM id_checks WHERE status = 'pending'`)
+  if (!w.n || Number(w.oldest) > now() - REMIND_AFTER || Number(w.told) > now() - REMIND_AFTER) return 0
+  await q.run("UPDATE id_checks SET reminded_at = ? WHERE status = 'pending'", now())
+  const days = Math.floor((now() - Number(w.oldest)) / (24 * 3600 * 1000))
+  await guard.sendMail(teamEmail(), `${w.n} ID ${w.n === 1 ? 'check is' : 'checks are'} waiting on VOIDAJ`,
+    `${w.n} ${w.n === 1 ? 'person is' : 'people are'} waiting for their ID check. The oldest was sent ${days} ${days === 1 ? 'day' : 'days'} ago.\n\nReview them in Admin → Safety → ID checks.`).catch(() => {})
+  return w.n
+}
+onCron(remindAboutChecks)
+const teamEmail = () => (process.env.TEAM_NOTIFY_EMAIL || process.env.ADS_NOTIFY_EMAIL || '').trim() || 'hello@voidaj.com'
 const err = (res, code, msg) => res.status(code).json({ error: msg })
 
 export const DOC_TYPES = {
@@ -88,13 +97,11 @@ const requireAdmin = (req, res) => {
 
 export function idCheckRoutes(app) {
   app.get('/api/verification', requireAuth, async (req, res) => {
-    await expireOldChecks()
     res.json({ check: mine(await latestCheck(req.userId)), verified: !!req.userRow.id_verified, docTypes: DOC_TYPES })
   })
 
   app.post('/api/verification', requireAuth, guard.requireConfirmed, async (req, res) => {
     const u = req.userRow
-    if (!featureOn('idVerification', u.country)) return err(res, 403, 'ID verification isn’t available in your country yet.')
     if (u.id_verified) return err(res, 400, 'You’re already verified.')
     if (!(await guard.writeGuard(req, res))) return
     const last = await latestCheck(u.id)
@@ -121,7 +128,6 @@ export function idCheckRoutes(app) {
   // Waiting checks first, photos included only for waiting ones.
   app.get('/api/admin/verifications', requireAuth, async (req, res) => {
     if (!requireAdmin(req, res)) return
-    await expireOldChecks()
     const rows = await q.all(`SELECT * FROM id_checks ORDER BY (status = 'pending') DESC,
       CASE WHEN status = 'pending' THEN created_at END ASC, created_at DESC LIMIT 100`)
     res.json({
