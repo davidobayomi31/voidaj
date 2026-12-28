@@ -1,6 +1,6 @@
 // The pictures Nuel sent on Dec 28 at 2:13 to 2:15 PM.
 import { test, expect, quickAccount, unique } from './helpers.js'
-import { overflowProblems, overlapProblems } from '../scripts/layout-check.mjs'
+import { overflowProblems, overlapProblems, squeezedProblems } from '../scripts/layout-check.mjs'
 
 const shot = (page, name, info) => page.screenshot({ path: `${process.env.SHOTS || 'test-results'}/${name}-${info.project.name}.png` })
 const clean = async (page) => expect([...await page.evaluate(overflowProblems), ...await page.evaluate(overlapProblems, {})]).toEqual([])
@@ -76,4 +76,17 @@ test('the chat list shows badges and verification', async ({ page, browser, base
   await clean(page)
   await shot(page, 'chat-badges', info)
   await them.context.close()
+})
+
+test('a long area name leaves room for the other privacy choices', async ({ page }, info) => {
+  await quickAccount(page)
+  if (info.project.name === 'desktop') await page.setViewportSize({ width: 1280, height: 800 })
+  expect((await page.request.patch('/api/auth/me', { data: { area: 'Abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq', city: 'Jos' } })).ok()).toBeTruthy()
+  await page.goto('/settings/privacy')
+  await expect(page.getByText(/Abcdefghij/).first()).toBeVisible()
+  for (const choice of await page.locator('.settings-choice').all()) expect((await choice.boundingBox()).width).toBeGreaterThanOrEqual(149)
+  expect(await page.evaluate(squeezedProblems, {})).toEqual([])
+  await clean(page)
+  await page.locator('.settings-choices').nth(1).scrollIntoViewIfNeeded()
+  await shot(page, 'privacy-long', info)
 })
