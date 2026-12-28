@@ -126,7 +126,7 @@ export function overlapProblems({ words = true } = {}) {
 
 // Runs in the page. Anything past the screen's edges, or sticking out of the
 // form, sheet or card around it.
-export function overflowProblems() {
+export function overflowProblems({ words = true } = {}) {
   const vw = document.documentElement.clientWidth
   const out = []
   const name = (el) => {
@@ -134,7 +134,7 @@ export function overflowProblems() {
     if (el.id) s += `#${el.id}`
     const cls = [...el.classList].slice(0, 3).join('.')
     if (cls) s += `.${cls}`
-    const label = el.getAttribute('aria-label') || el.getAttribute('placeholder') || (el.innerText || '').trim().slice(0, 30)
+    const label = words && (el.getAttribute('aria-label') || el.getAttribute('placeholder') || (el.innerText || '').trim().slice(0, 30))
     return label ? `${s} "${label.replace(/\s+/g, ' ')}"` : s
   }
   const shown = (el) => {
@@ -212,7 +212,7 @@ export function overflowProblems() {
 // Runs in the page. Words squeezed into a column a letter or two wide, one
 // under the other (Nuel, Dec 28: a long price did it to a job's title), or
 // into no width at all.
-export function squeezedProblems() {
+export function squeezedProblems({ words = true } = {}) {
   const out = new Set()
   const seen = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
   for (let t = seen.nextNode(); t; t = seen.nextNode()) {
@@ -226,7 +226,7 @@ export function squeezedProblems() {
     const r = range.getBoundingClientRect()
     if (!r.height) continue
     const size = parseFloat(cs.fontSize) || 14
-    if (r.width < size * 2.5 && r.height > size * 4) out.add(`"${text.slice(0, 40)}" is squeezed ${Math.round(r.width)}px wide and ${Math.round(r.height)}px tall`)
+    if (r.width < size * 2.5 && r.height > size * 4) out.add(`${words ? `"${text.slice(0, 40)}"` : `text in ${el.tagName.toLowerCase()}${[...el.classList].slice(0, 3).map((c) => `.${c}`).join('')}`} is squeezed ${Math.round(r.width)}px wide and ${Math.round(r.height)}px tall`)
   }
   return [...out]
 }

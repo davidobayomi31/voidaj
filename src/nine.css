@@ -129,3 +129,6 @@
 .pf2-hero { overflow: clip; }
 .poll button > b { flex: none; white-space: nowrap; } /* "100" and "%" were on two lines */
 .community-card-title { flex: 1; min-width: 0; overflow-wrap: anywhere; } .community-card-title .meta-row { flex-wrap: wrap; }
+
+/* The badge on someone's photo in the chat list (Nuel, Dec 28). */
+.dm-face-wrap { position: relative; flex: none; display: inline-flex; }

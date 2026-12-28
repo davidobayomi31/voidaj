@@ -710,8 +710,11 @@ button.ad2 { font: inherit; text-align: left; width: 100%; }
 .xp-head-tile.pop { background: linear-gradient(135deg, #F43F5E, #EC4899); }
 .xp-hot-card { position: relative; border: 1px solid var(--border); border-radius: 22px; background: var(--surface); overflow: hidden; }
 .xp-hot-card a { height: 240px; display: flex; color: var(--text); text-decoration: none; animation: xp-hot-in .35s ease; }
-.xp-hot-photo { flex: 0 0 42%; min-width: 0; overflow: hidden; }
-.xp-hot-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.xp-hot-photo { position: relative; flex: 0 0 42%; min-width: 0; overflow: hidden; }
+/* The whole picture, with a blurred copy filling the sides: posters lost
+   their first and last lines (Nuel, Dec 28: "should fit?"). */
+.xp-hot-photo img { position: relative; width: 100%; height: 100%; object-fit: contain; display: block; }
+.xp-hot-photo img.xp-hot-blur { position: absolute; inset: 0; object-fit: cover; filter: blur(18px) brightness(.6); transform: scale(1.15); }
 .xp-hot-photo.none { display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #F97316, #EF4444); }
 .xp-hot-text { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 20px 28px 40px; }
 .xp-hot-label { display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; color: #EA580C; }
@@ -726,8 +729,8 @@ button.ad2 { font: inherit; text-align: left; width: 100%; }
 @keyframes xp-hot-in { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .xp-hot-card a { animation: none; } }
 @media (max-width: 640px) {
-  .xp-hot-card a { height: 300px; flex-direction: column; }
-  .xp-hot-photo { flex: 0 0 140px; }
+  .xp-hot-card a { height: 350px; flex-direction: column; }
+  .xp-hot-photo { flex: 0 0 200px; }
   .xp-hot-text { justify-content: flex-start; gap: 6px; padding: 12px 16px 34px; }
   .xp-rank { font-size: 32px; }
   .xp-hot-title { gap: 10px; }

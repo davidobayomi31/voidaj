@@ -26,6 +26,7 @@ import { ChatInfo } from '../components/ChatInfo.jsx'
 import { askConfirm } from '../components/ConfirmHost.jsx'
 import { GroupPeople } from '../components/GroupPeople.jsx'
 import { NameBadges } from '../components/Badges.jsx'
+import { BadgeArt } from './Badges.jsx'
 import { findCommunity } from '../communities.js'
 import { toast } from '../components/Toast.jsx'
 import { Overlay } from '../components/Overlay.jsx'
@@ -108,6 +109,17 @@ function Face({ user, size = 44, group }) {
   return (
     <span className="dm-face" style={{ width: size, height: size, fontSize: size * 0.36, '--c': user?.color || user?.accent || '#8a8177' }}>
       {group ? <Icon name="users" size={Math.round(size * 0.42)} /> : user?.photo ? <img className="dm-face-photo" src={user.photo} alt="" loading="lazy" /> : initials(user?.name)}
+    </span>
+  )
+}
+
+// A face in the list, with the badge they chose to show on their photo.
+function InboxFace({ user }) {
+  const badge = user?.photoBadge?.kind === 'badge' ? user.photoBadge : null
+  return (
+    <span className="dm-face-wrap">
+      <Face user={user} size={56} />
+      {badge && <span className="avatar-badge" title={badge.name}><BadgeArt badge={badge} size={21} /></span>}
     </span>
   )
 }
@@ -331,7 +343,7 @@ function NewMessage({ profile, onPick, onClose }) {
     <button key={u.id} className="dm-person" onClick={() => onPick(u.id)}>
       <Face user={u} size={44} />
       <span className="dm-person-text">
-        <strong>{u.name}</strong>
+        <strong>{u.name}<NameBadges user={u} /></strong>
         <span className="dm-muted">{u.handle || u.title}</span>
       </span>
     </button>
@@ -698,9 +710,9 @@ export default function Chats() {
                 )}
                 {dmRows.map((c) => (
                   <button key={c.other.id} className={`dm-item ${activeDm === c.other.id ? 'active' : ''} ${c.unread ? 'unread' : ''}`} onClick={() => openDm(c.other.id)}>
-                    <Face user={c.other} size={56} />
+                    <InboxFace user={c.other} />
                     <span className="dm-item-text">
-                      <span className="dm-item-name">{c.other.name}{c.blocked ? <span className="dm-request">Blocked</span> : c.request && <span className="dm-request">Request</span>}{c.muted && <span className="dm-request dm-quiet">Muted</span>}</span>
+                      <span className="dm-item-name">{c.other.name}<NameBadges user={c.other} />{c.blocked ? <span className="dm-request">Blocked</span> : c.request && <span className="dm-request">Request</span>}{c.muted && <span className="dm-request dm-quiet">Muted</span>}</span>
                       <OriginChip context={c.context} />
                       <span className="dm-item-preview">
                         <span className="dm-item-last">{c.lastMessage}</span>
@@ -720,9 +732,9 @@ export default function Chats() {
                       <p className="dm-list-label">People</p>
                       {more.map((u) => (
                         <button key={u.id} className="dm-item" onClick={() => { setSearch(''); openDm(u.id) }}>
-                          <Face user={u} size={56} />
+                          <InboxFace user={u} />
                           <span className="dm-item-text">
-                            <span className="dm-item-name">{u.name}</span>
+                            <span className="dm-item-name">{u.name}<NameBadges user={u} /></span>
                             <span className="dm-item-preview"><span className="dm-item-last">{u.handle || u.title || 'Send a message'}</span></span>
                           </span>
                         </button>

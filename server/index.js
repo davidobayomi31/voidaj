@@ -2723,12 +2723,13 @@ app.post('/api/reports/:id/resolve', requireAuth, async (req, res) => {
 app.get('/api/jobs', async (req, res) => {
   const { category, matchMine } = req.query
   let rows
+  // Jobs only: a service is someone offering the same work, not hiring (Nuel, Dec 28).
   if (matchMine === '1' && req.userId) {
     const mySkills = parseJson(req.userRow.job_skills)
     if (!mySkills.length) rows = []
     else {
       const placeholders = mySkills.map(() => '?').join(',')
-      rows = await q.all(`SELECT * FROM jobs WHERE status = 'open' AND ${notBySample('poster_id')} AND category IN (${placeholders}) ORDER BY ${bumpedFirst()}`, ...mySkills)
+      rows = await q.all(`SELECT * FROM jobs WHERE status = 'open' AND ${notBySample('poster_id')} AND category IN (${placeholders}) AND COALESCE(kind, 'job') <> 'service' ORDER BY ${bumpedFirst()}`, ...mySkills)
     }
   } else if (category) {
     rows = await q.all(`SELECT * FROM jobs WHERE status = 'open' AND ${notBySample('poster_id')} AND category = ? ORDER BY ${bumpedFirst()}`, category)

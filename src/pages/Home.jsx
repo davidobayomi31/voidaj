@@ -411,7 +411,8 @@ export default function Home() {
       })
   }, [tab, user?.id, loading, fresh, retry])
   useEffect(() => { api.listPosts().then(setPosts).catch(() => setPosts([])) }, [user])
-  useEffect(() => { api.listJobs().then(setJobs).catch(() => setJobs([])) }, [user])
+  // Services aren't jobs, and the row says “Jobs near you” (Nuel, Dec 28).
+  useEffect(() => { api.listJobs().then((l) => setJobs(l.filter((j) => j.kind !== 'service'))).catch(() => setJobs([])) }, [user])
   useEffect(() => {
     const today = new Date().toISOString().slice(0, 10)
     api.listEvents().then((list) => setMadeEvents(list.filter((e) => e.date >= today))).catch(() => {})

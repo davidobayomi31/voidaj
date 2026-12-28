@@ -691,7 +691,7 @@ export default function Jobs() {
 
           {!term && filter === 'all' && <CategoryTiles category={category} onPick={pickCategory} />}
 
-          {matched.length > 0 && !term && filter === 'all' && (
+          {matched.length > 0 && !term && filter === 'all' && kind !== 'service' && (
             <section className="section">
               <SectionHead icon="bell" title="Matches for you" sub="Jobs in the kinds of work you said you do"
                 action={matched.length > MATCH_PREVIEW
