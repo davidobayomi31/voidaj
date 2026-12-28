@@ -11,7 +11,7 @@ const UA = 'VOIDAJ/1.0 (+https://voidaj.com)'
 let last = 0
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
-async function lookup(text) {
+export async function lookup(text) {
   const gap = 1100 - (Date.now() - last)
   if (gap > 0) await wait(gap)
   last = Date.now()
@@ -19,7 +19,7 @@ async function lookup(text) {
   const res = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'en' }, signal: AbortSignal.timeout(4000) })
   if (!res.ok) return null
   const [hit] = await res.json()
-  return hit ? { lat: Number(hit.lat), lon: Number(hit.lon) } : null
+  return hit ? { lat: Number(hit.lat), lon: Number(hit.lon), name: String(hit.display_name || '').split(',').slice(0, 2).join(',').slice(0, 80), box: (hit.boundingbox || []).map(Number) } : null
 }
 
 // What to search for: the venue, then just its last part ("Yaba"), each

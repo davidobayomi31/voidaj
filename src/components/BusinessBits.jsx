@@ -4,9 +4,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon } from './Icons.jsx'
+import { currencySymbol } from '../countries.js'
 import * as api from '../api.js'
 
-export const naira = (n) => (n == null ? '' : `₦${Number(n).toLocaleString('en-NG')}`)
+export const naira = (n, currency = 'NGN') => (n == null ? '' : `${currencySymbol(currency)}${Number(n).toLocaleString('en-NG')}`)
 
 export const LISTING_KIND = {
   property: { label: 'Property', plural: 'Properties', icon: 'home' },
@@ -74,7 +75,7 @@ export function ListingCard({ listing, business, onOpen, to }) {
       <span className="lst-text">
         {business && <span className="lst-biz">{business.name} <Verified on={business.verified} size={12} /></span>}
         <b>{listing.title}</b>
-        {listing.price != null && <span className="lst-price">{naira(listing.price)}</span>}
+        {listing.price != null && <span className="lst-price">{naira(listing.price, listing.currency)}</span>}
         {listing.area && <span className="lst-area"><Icon name="map-pin" size={12} /> {listing.area}</span>}
       </span>
     </>

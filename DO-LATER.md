@@ -71,3 +71,13 @@ Nuel sent 14 payment screens (see NUEL-FEEDBACK-OCT24-27.md, section J). Setting
 - In-app badge purchases
 - Transaction history: all, payments, payouts
 
+## Audio posts
+
+From Nuel's message on Dec 26 ("Can we let people upload AUDIO also", to help music careers), confirmed by David on Dec 27 and set aside for later. **Not built yet.** Today the post box can only record a voice clip of up to 3 minutes.
+
+- Upload an audio file from the phone or computer in the post box.
+- A clearer Audio button next to photo and video.
+- A title for the track, and a proper player in the feed.
+- Let people attach someone's audio to their own post, only if its owner allows it.
+- Later still: a recording studio with trimming, editing and mixing.
+- To decide first: the longest length and file size, and what happens when someone uploads music they don't own.

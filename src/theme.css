@@ -271,7 +271,6 @@ select:focus, textarea:focus { outline: none; border-color: var(--brand) !import
 
 /* ── Footer ── */
 .footer { border-top: 1px solid var(--border-soft); background: var(--surface); }
-.footer-brand em { color: var(--brand); }
 
 /* ── Admin ── */
 .admin-stat:first-child { background: var(--night); border-color: transparent; }
@@ -472,5 +471,3 @@ select:focus, textarea:focus { outline: none; border-color: var(--brand) !import
 .explore-search input { background: none !important; border: 0 !important; box-shadow: none !important; }
 
 /* Footer: the wordmark, then the line beneath it */
-.footer-mark { width: auto; height: auto; }
-.footer { gap: 8px 18px; }

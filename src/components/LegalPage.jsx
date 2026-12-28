@@ -10,12 +10,12 @@ import { useLocation } from 'react-router-dom'
 // their own narrow column instead (see src/plan-nov12.css).
 // Footer links like /terms#charter land on that part of the page.
 export function LegalPage({ title, updated, children }) {
-  const { hash } = useLocation()
+  const { hash, key } = useLocation()
   useEffect(() => {
     if (!hash) return
     const el = document.getElementById(decodeURIComponent(hash.slice(1)))
     el?.scrollIntoView?.({ block: 'start' })
-  }, [hash])
+  }, [hash, key])
   return (
     <div className="page legal-page">
       <header className="page-head legal-head">
@@ -27,9 +27,9 @@ export function LegalPage({ title, updated, children }) {
   )
 }
 
-export function Section({ title, children }) {
+export function Section({ id, title, children }) {
   return (
-    <section className="legal-section">
+    <section id={id} className="legal-section">
       <h2>{title}</h2>
       {children}
     </section>

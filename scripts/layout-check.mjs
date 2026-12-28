@@ -46,6 +46,8 @@ export function overlapProblems({ words = true } = {}) {
   // Faded out, hidden, or for screen readers only. Place names on the map and
   // the turning globe (.yr-pins) cross each other as they move.
   const visible = (el) => {
+    // Inside a closed <details>: it has a place on the page but isn't drawn.
+    if (el.closest?.('details:not([open])') && !el.closest('summary')) return false
     for (let p = el; p && p !== document.documentElement; p = p.parentElement) {
       const cs = getComputedStyle(p)
       if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.1) return false

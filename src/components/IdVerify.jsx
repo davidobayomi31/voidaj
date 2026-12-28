@@ -2,7 +2,6 @@
 // photos), checked by a person on the VOIDAJ team (server/id-checks.js). Used in
 // Settings → Verification and the Quick Jobs "Get verified" window.
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import * as api from '../api.js'
 import { useApp } from '../state.jsx'
 import { Icon } from './Icons.jsx'
@@ -108,10 +107,6 @@ export function IdVerify({ onDone }) {
 
   useEffect(() => { api.myVerification().then(setState).catch((e) => setError(e.message)) }, [])
 
-  if (user?.features?.idVerification === false && !user?.idVerified) {
-    // Nuel, Dec 6: "I wanna change my account to Nigeria how do I go about it?"
-    return <p className="meta-dim">ID verification isn’t available in your country yet. Wrong country? Change it in <Link to="/settings/preferences">Settings → Preferences → Location</Link>.</p>
-  }
   if (user?.idVerified || state?.verified) {
     return <p className="settings-ok"><Icon name="badge-check" size={16} /> You’re ID checked. The VOIDAJ team confirmed you’re a real person.</p>
   }

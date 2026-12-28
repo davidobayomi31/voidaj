@@ -77,7 +77,7 @@ export function AdminTickets() {
       {error && <p className="auth-error">{error}</p>}
       {!data ? <p className="meta-dim">Loading…</p> : !data.tickets.length ? <p className="meta-dim">{status === 'open' ? 'No open reports. Nice.' : 'Nothing marked fixed yet.'}</p> : data.tickets.map((t) => (
         <div key={t.id} className="card admin-dispute">
-          <b>{t.kind === 'problem' ? 'Problem' : t.kind === 'idea' ? 'Idea' : 'Question'} · {t.user ? <Link to={`/profile/${t.user.id}`}>{t.user.name}</Link> : 'Signed out'} <span className="meta-dim">{when(t.createdAt)}</span></b>
+          <b>{TICKET_KIND[t.kind] || 'Question'} · {t.user ? <Link to={`/profile/${t.user.id}`}>{t.user.name}</Link> : 'Signed out'} <span className="meta-dim">{when(t.createdAt)}</span></b>
           <p style={{ whiteSpace: 'pre-wrap' }}>{t.body}</p>
           {t.media.length > 0 && <MediaView media={t.media} />}
           {t.page && <em className="meta-dim">From: {t.page}</em>}
@@ -178,6 +178,7 @@ export function AdminPolicies({ founder }) {
     </div>
   )
 }
+const TICKET_KIND = { problem: 'Problem', idea: 'Idea', question: 'Question', payment: 'Payment or refund', data: 'Personal data', appeal: 'Appeal' }
 export function AdminLimits() {
   const [list, setList] = useState(null)
   useEffect(() => { api.adminLimits().then(setList).catch(() => setList([])) }, [])
@@ -191,8 +192,8 @@ export function AdminLimits() {
 }
 
 // ── Members: Report a problem, with photos or a voice note ──
-export function ReportProblem() {
-  const [form, setForm] = useState({ kind: 'problem', body: '' })
+export function ReportProblem({ start = 'problem' }) {
+  const [form, setForm] = useState({ kind: start, body: '' })
   const [media, setMedia] = useState([])
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState('')
@@ -216,6 +217,9 @@ export function ReportProblem() {
             <option value="problem">Something isn’t working</option>
             <option value="question">I have a question</option>
             <option value="idea">I have an idea</option>
+            <option value="payment">A payment or a refund</option>
+            <option value="data">My personal data or privacy</option>
+            <option value="appeal">I disagree with a decision about my account or a post</option>
           </select>
         </label>
         <label className="settings-field"><span className="settings-label">Details</span>

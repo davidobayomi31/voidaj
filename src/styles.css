@@ -562,19 +562,6 @@ span.meta-dim:where(:has(> b, > strong, > em, > a, > button, > code):not(:has(> 
   padding: 26px 24px 34px;
   border-top: 1px solid var(--border);
 }
-.footer-mark { display: grid; place-items: center; width: 48px; height: 48px; color: var(--text); flex-shrink: 0; }
-.footer-text { flex: 1; min-width: 220px; }
-.footer-brand {
-  font-family: var(--font-display); font-weight: 800; font-size: 16px;
-  letter-spacing: -0.02em; text-transform: uppercase;
-}
-.footer-brand em {
-  font-family: var(--font-mono); font-style: normal; font-weight: 400;
-  font-size: 11px; color: var(--text-dim); letter-spacing: 0.04em;
-  text-transform: uppercase; margin-left: 4px; white-space: nowrap;
-}
-.footer-line { color: var(--text-dim); font-size: 13px; margin-top: 3px; }
-
 /* ── Responsive ── */
 @media (max-width: 980px) {
   .space-grid, .community-body { grid-template-columns: 1fr; }
@@ -785,28 +772,6 @@ a.post-stat:hover { color: var(--text); }
   padding: 3px 9px; border-radius: var(--radius-sm);
 }
 .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--brand); animation: pulse 1.2s infinite; }
-.live-start-form { display: flex; gap: 8px; margin-top: 6px; width: 100%; max-width: 420px; }
-.live-start-form input {
-  flex: 1; background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
-  color: var(--text); padding: 9px 12px; font-size: 13.5px;
-}
-.live-card { padding: 0; overflow: hidden; }
-.live-video {
-  position: relative; aspect-ratio: 16/9; background: #000000;
-  display: flex; align-items: center; justify-content: center;
-}
-.live-video-el { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
-.live-placeholder {
-  display: flex; flex-direction: column; align-items: center; gap: 8px;
-  color: var(--text-dim); font-size: 12.5px; text-align: center; padding: 0 30px;
-}
-.live-placeholder .icon { color: var(--brand); }
-.live-video .live-badge { position: absolute; top: 12px; left: 12px; }
-.live-viewers {
-  position: absolute; top: 12px; right: 12px; display: inline-flex; align-items: center; gap: 5px;
-  background: rgba(0,0,0,0.55); color: #fff; font-size: 11.5px; padding: 3px 9px; border-radius: var(--radius-sm);
-}
-.live-meta { display: flex; align-items: center; gap: 10px; padding: 14px 16px; }
 .live-row { display: flex; gap: 14px; overflow-x: auto; overflow-y: hidden; padding-bottom: 4px; }
 .live-row-card { min-width: 220px; border-top: 2px solid var(--accent, var(--brand)); flex-shrink: 0; }
 .live-thumb {

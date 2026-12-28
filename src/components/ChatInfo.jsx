@@ -21,7 +21,7 @@ const TABS = [
 const day = (t) => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return u } }
 
-export function ChatInfo({ other, group, meId, vanishLabel, blocked, onBlock, onPeople, onClose, prefs, onPrefs }) {
+export function ChatInfo({ other, group, meId, vanishLabel, blocked, onBlock, onPeople, onClose, prefs, onPrefs, onDelete }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [tab, setTab] = useState('media')
@@ -112,6 +112,7 @@ export function ChatInfo({ other, group, meId, vanishLabel, blocked, onBlock, on
             <div key={v.id} className="ci-voice"><MediaView media={[v]} /><span className="dm-muted">{when(v)}</span></div>
           ))}
 
+          {onDelete && <div className="ci-safety"><button type="button" className="btn ghost small ci-delete" onClick={() => onDelete().catch((e) => setError(e.message))}><Icon name="trash" size={14} /> Delete chat</button></div>}
           {!group && (
             <div className="ci-safety">
               <button type="button" className="btn ghost small" onClick={block}>{blocked ? 'Unblock' : 'Block'}</button>

@@ -8,6 +8,7 @@ import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon } from '../components/Icons.jsx'
 import { naira, useBusinessMeta } from '../components/BusinessBits.jsx'
+import { priceText } from '../countries.js'
 
 const num = (n) => Number(n).toLocaleString('en-NG')
 
@@ -53,7 +54,7 @@ export default function Promote() {
           {done.listing && (
             <div className="promo-listing">
               {done.listing.image && <img src={done.listing.image} alt="" />}
-              <div><b>{done.listing.title}</b><span>{[naira(done.listing.price), done.listing.area].filter(Boolean).join(' · ')}</span><span className="biz-promoted inline">Promoted</span></div>
+              <div><b>{done.listing.title}</b><span>{[naira(done.listing.price, done.listing.currency), done.listing.area].filter(Boolean).join(' · ')}</span><span className="biz-promoted inline">Promoted</span></div>
             </div>
           )}
           <div className="promo-numbers">
@@ -102,7 +103,7 @@ export default function Promote() {
             {listing && (
               <div className="promo-listing">
                 {listing.image && <img src={listing.image} alt="" />}
-                <div><b>{listing.title}</b><span>{[naira(listing.price), listing.area].filter(Boolean).join(' · ')}</span></div>
+                <div><b>{listing.title}</b><span>{[naira(listing.price, listing.currency), listing.area].filter(Boolean).join(' · ')}</span></div>
               </div>
             )}
 
@@ -117,9 +118,10 @@ export default function Promote() {
               </select>
             </label>
             <div className="field"><span><Icon name="calendar" size={14} /> Duration</span><Chips k="days" options={meta.promotion.days} label={(d) => `${d} Days`} /></div>
-            {offer && <p className="promo-beta"><Icon name="wallet" size={14} /> {!price ? <span><b>Free</b> for now.</span> : free ? <span><b>Free</b> with your plan this month.</span> : <span><b>{naira(price / 100)}</b> for {form.days} days, paid once through Paystack.</span>}</p>}
+            {offer && <p className="promo-beta"><Icon name="wallet" size={14} /> {!price ? <span><b>Free</b> for now.</span> : free ? <span><b>Free</b> with your plan this month.</span> : <span><b>{priceText(price, offer.currency)}</b> for {form.days} days, paid once through Paystack.</span>}</p>}
+            <p className="meta-dim">Promoting shows it to more people. It doesn’t guarantee sales or enquiries.</p>
             {error && <div className="auth-error"><Icon name="info" size={14} /> {error}</div>}
-            <button className="btn primary large full" onClick={submit} disabled={busy || !offer || !listing || listing.promoted}>{busy ? 'One moment…' : <>{free ? 'Start promotion' : `Pay ${naira(price / 100)}`} <Icon name="arrow" size={16} /></>}</button>
+            <button className="btn primary large full" onClick={submit} disabled={busy || !offer || !listing || listing.promoted}>{busy ? 'One moment…' : <>{free ? 'Start promotion' : `Pay ${priceText(price, offer.currency)}`} <Icon name="arrow" size={16} /></>}</button>
           </>
         )}
       </section>

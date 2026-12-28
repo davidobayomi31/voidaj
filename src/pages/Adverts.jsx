@@ -50,9 +50,9 @@ export default function Adverts() {
             return (
               <section key={a.id} className="card adv-row">
                 <div><b>{a.businessName}</b><span className={`cat-tag plain adv-${a.status}`}>{label}</span></div>
-                <p className="meta-dim">{a.days || 30} days · {adWhere(a)}{a.price ? ` · ${money(a.price)}${a.paid ? ' paid' : ''}` : ''}</p>
+                <p className="meta-dim">{a.days || 30} days · {adWhere(a)}{a.price ? ` · ${money(a.price, a.currency)}${a.paid ? ' paid' : ''}` : ''}</p>
                 {text && <p>{text}</p>}
-                {a.status === 'approved' && a.price > 0 && <button type="button" className="btn primary small" disabled={busy === a.id} onClick={() => pay(a)}>{busy === a.id ? 'One moment…' : `Pay ${money(a.price)}`}</button>}
+                {a.status === 'approved' && a.price > 0 && <button type="button" className="btn primary small" disabled={busy === a.id} onClick={() => pay(a)}>{busy === a.id ? 'One moment…' : `Pay ${money(a.price, a.currency)}`}</button>}
               </section>
             )
           })}

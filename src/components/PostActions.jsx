@@ -46,6 +46,7 @@ function EditPostDialog({ post, onClose, onSaved }) {
   )
 }
 
+const day = (t) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 export function PostActions({ post, onDeleted, onHidden, onEdited, size = 15 }) {
   const { user } = useApp()
   const [open, setOpen] = useState(false)
@@ -53,9 +54,16 @@ export function PostActions({ post, onDeleted, onHidden, onEdited, size = 15 }) 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(false)
+  // Above the early return: hooks must run on every render, signed in or not.
+  const [renewed, setRenewed] = useState(null)
   if (!user) return null
   const mine = post.author?.id === user.id
 
+  const renew = async () => {
+    setBusy(true); setError('')
+    try { setRenewed((await api.renewPost(post.id)).activeUntil) } catch (e) { setError(e.message) }
+    setBusy(false)
+  }
   const close = () => { setOpen(false); setConfirm(false); setError('') }
   const del = async () => {
     setBusy(true); setError('')
@@ -77,6 +85,10 @@ export function PostActions({ post, onDeleted, onHidden, onEdited, size = 15 }) 
           {mine && !post.loomOf && !confirm && (
             <button type="button" className="report-reason" onClick={() => { setOpen(false); setEditing(true) }}><Icon name="edit" size={14} /> Edit post</button>
           )}
+          {/* Keep Active: a public post leaves the feed after a while. */}
+          {mine && !confirm && post.activeUntil && !post.archived && (renewed
+            ? <div className="report-menu-head" role="status">Stays up until {day(renewed)}.</div>
+            : user.planGives?.renewPosts && <button type="button" className="report-reason" disabled={busy} onClick={renew}><Icon name="clock" size={14} /> {busy ? 'Renewing…' : 'Keep it up longer'}</button>)}
           {mine ? (confirm ? (
             <>
               <div className="report-menu-head">Delete this post for everyone? This can’t be undone.</div>

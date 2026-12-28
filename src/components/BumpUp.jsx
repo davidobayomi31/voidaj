@@ -15,7 +15,7 @@ export function BumpUp({ id, kind, until, open, onDone }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const paid = usePaid('bump', onDone)
-  useEffect(() => { api.prices().then((d) => setPrice(d.prices[`bump_${kind}`] || null)).catch(() => {}) }, [kind])
+  useEffect(() => { api.prices().then((d) => setPrice(d.prices[`bump_${kind}`] ? { amount: d.prices[`bump_${kind}`], currency: d.currency, days: d.bumpDays?.[kind] ?? 30 } : null)).catch(() => {}) }, [kind])
   const buy = async () => {
     setBusy(true); setError('')
     try { const { url } = await api.bumpListing(id); window.location.assign(url) } catch (e) { setError(e.message); setBusy(false) }
@@ -28,8 +28,8 @@ export function BumpUp({ id, kind, until, open, onDone }) {
       {(canBuy || until) && (
         <div className="bump-row">
           <span><b>{until ? `Bumped up until ${day(until)}` : 'Bump it up'}</b>
-            <em>{until ? `It shows above other ${kind}s.${canBuy ? ' Bump it again to go back to the very top and add 30 days.' : ''}` : `Your ${kind} shows above the others for 30 days. You pay once.`}</em></span>
-          {canBuy && <button type="button" className="btn primary small" disabled={busy} onClick={buy}><Icon name="arrow-up" size={14} /> {busy ? 'One moment…' : `${until ? 'Bump again' : 'Bump up'} for ${money(price)}`}</button>}
+            <em>{until ? `It shows above other ${kind}s.${canBuy ? ` Bump it again to go back to the very top and add ${price.days} days.` : ''}` : `Your ${kind} shows above the others${price ? ` for ${price.days} days` : ''}. You pay once. More people see it, but replies aren’t guaranteed.`}</em></span>
+          {canBuy && <button type="button" className="btn primary small" disabled={busy} onClick={buy}><Icon name="arrow-up" size={14} /> {busy ? 'One moment…' : `${until ? 'Bump again' : 'Bump up'} for ${money(price.amount, price.currency)}`}</button>}
         </div>
       )}
       {error && <p className="auth-error" role="alert">{error}</p>}

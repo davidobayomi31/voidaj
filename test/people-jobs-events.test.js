@@ -1,3 +1,4 @@
+import q from '../server/db.js'
 import { describe, it, expect } from 'vitest'
 import { signUp } from './helpers.js'
 
@@ -79,7 +80,7 @@ describe('events', () => {
   it('keeps attendees off the public list unless they choose to be seen', async () => {
     const { agent: host } = await signUp('Host')
     const { agent: guest, user: guestUser } = await signUp('Quiet Guest')
-    const { agent: other } = await signUp('Onlooker')
+    const { agent: other, user: otherUser } = await signUp('Onlooker')
     const event = (await host.post('/api/events').send({ title: 'Private-ish dinner', date: '2035-02-01', category: 'food', format: 'hybrid' })).body.event
     expect(event).toMatchObject({ category: 'food', format: 'hybrid' })
 
@@ -88,8 +89,14 @@ describe('events', () => {
     expect((await seen()).going.map((u) => u.id)).not.toContain(guestUser.id)
     expect((await seen()).hiddenGoing).toBe(1)
 
+    // Who's going is a Pro and Prime extra (Nuel, Dec 27), and only ever the
+    // people who chose to be seen.
+    await q.run("UPDATE users SET plan = 'pro', plan_until = ? WHERE id = ?", Date.now() + 1e7, otherUser.id)
+    expect((await seen()).going.map((u) => u.id)).not.toContain(guestUser.id)
     await guest.post(`/api/events/${event.id}/rsvp`).send({ visible: true, visibleOnly: true })
     expect((await seen()).going.map((u) => u.id)).toContain(guestUser.id)
+    await q.run('UPDATE users SET plan_until = 1 WHERE id = ?', otherUser.id)
+    expect((await seen()).going).toEqual([])
   })
 
   it('records Interested separately from Going', async () => {

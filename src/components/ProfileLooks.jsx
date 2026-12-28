@@ -41,6 +41,11 @@ export function ProfileLooks() {
           ))}
         </div>
       </section>
+      <section className="card id-looks">
+        <h2>Chat background</h2>
+        <p className="meta-dim">{g.chatStyles ? 'Behind your chats. Only you see it.' : <>Comes with a paid plan. <Link to="/settings/plan">See plans</Link></>}</p>
+        <LookPicker label="Chat background" value={user.chatLook || ''} onChange={(chatLook) => save({ chatLook })} disabled={busy || !g.chatStyles} />
+      </section>
       {error && <p className="auth-error" role="alert">{error}</p>}
     </>
   )

@@ -69,7 +69,7 @@ test('# suggests hashtags people are using, most used first', async ({ page }) =
   await page.goto('/home')
   const composer = await openComposer(page)
   const box = composer.getByLabel('What’s happening')
-  await box.pressSequentially(`Ready for #${tag.slice(0, 4)}`)
+  await box.pressSequentially(`Ready for #${tag.slice(0, 9)}`)
   const option = composer.getByRole('listbox').getByRole('option', { name: new RegExp(`#${tag}`) })
   await expect(option).toBeVisible()
   await expect(option).toContainText('2 posts')
