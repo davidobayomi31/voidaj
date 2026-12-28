@@ -123,3 +123,9 @@
 .pf2-conn-count { flex: 0 1 auto; }
 /* TODAY sat under the Interested button: it goes beside the date. */
 .ev-photo .ev-live { left: 72px; right: auto; }
+/* A long business name made its row wider than the profile, and on an iPhone
+   the whole top of the profile then slid sideways (QA robot, Dec 28). */
+.pf-business { grid-template-columns: minmax(0, 1fr); width: min(320px, calc(100% - 36px)); }
+.pf2-hero { overflow: clip; }
+.poll button > b { flex: none; white-space: nowrap; } /* "100" and "%" were on two lines */
+.community-card-title { flex: 1; min-width: 0; overflow-wrap: anywhere; } .community-card-title .meta-row { flex-wrap: wrap; }

@@ -41,3 +41,23 @@ test('the counts on a profile', async ({ page }) => {
   await fits(page)
   await page.locator('.pf2-counts').screenshot({ path: `${process.env.SHOTS || 'test-results'}/counts-${test.info().project.name}.png` })
 })
+
+// The whole top of the profile slid sideways on an iPhone, because of this row.
+test('a business with a long name on your profile', async ({ page }) => {
+  await quickAccount(page, { name: 'Oluwaseunfunmilayo Adebayo-Williamson' })
+  await post(page, '/businesses', { name: `Mama Oluwaseunfunmilayo Kitchen Foods ${unique()}`, category: 'food', description: LINK })
+  await page.goto('/profile/me'); await wide(page, 0.06)
+  await expect(page.getByText('Your business').first()).toBeVisible()
+  await fits(page)
+  const slid = await page.locator('.pf2-hero').evaluate((el) => { el.scrollLeft = 50; return el.scrollLeft })
+  expect(slid, 'the top of the profile can slide sideways').toBe(0)
+})
+
+test('a community’s card on a profile', async ({ page }) => {
+  await quickAccount(page)
+  await post(page, '/communities', { name: `Lagos Wedding Photographers ${unique()}`, tagline: 'Letters', description: LINK })
+  await page.goto('/profile/me'); await wide(page, 0.06)
+  await page.getByRole('tab', { name: 'Communities' }).or(page.getByRole('button', { name: 'Communities', exact: true })).first().click()
+  await expect(page.locator('.community-card').first()).toBeVisible()
+  await fits(page)
+})

@@ -183,7 +183,7 @@ export function overflowProblems() {
   }
   // 2. Out of its form, sheet, dialog or card.
   const holders = 'form, [role="dialog"], [role="alertdialog"], .modal-card, .sheet, .card, .feed-composer, .event-form'
-  for (const el of document.body.querySelectorAll('input, select, textarea, button, .job-form-row, .ef-field')) {
+  for (const el of document.body.querySelectorAll('input, select, textarea, button, a[href], .job-form-row, .ef-field')) {
     if (!shown(el)) continue
     const holder = el.parentElement?.closest(holders)
     if (!holder || !shown(holder)) continue
