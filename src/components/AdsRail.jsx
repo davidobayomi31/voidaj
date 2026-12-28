@@ -568,7 +568,7 @@ export function AdPopup() {
   }, [here, user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!now || held) return undefined
-    const t = setInterval(() => { if (!document.hidden) setLeft((x) => x - 0.1 / now.seconds) }, 100)
+    const t = setInterval(() => { if (!document.hidden) setLeft((x) => x - 0.05 / now.seconds) }, 50)
     return () => clearInterval(t)
   }, [now, held])
   useEffect(() => { if (left <= 0) setNow(null) }, [left])

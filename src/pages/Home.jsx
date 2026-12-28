@@ -16,6 +16,7 @@ import { Icon, IconTile } from '../components/Icons.jsx'
 import { StoriesRow } from '../components/Stories.jsx'
 import { ActiveFriends } from '../components/ActiveFriends.jsx'
 import { FeedPost, FeedComposer } from '../components/Feed.jsx'
+import { Catch } from '../components/Catch.jsx'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { useAds, pickSearchAd, SearchAd, HomeAds, SponsoredPost, feedAdsOf } from '../components/AdsRail.jsx'
@@ -302,7 +303,7 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
   return (
     <section ref={heroRef} className={`hero-x hero-x-clear${place ? ' hero-x-mapped' : ''}${place && clear ? ' hero-x-see' : ''}`}>
       {place
-        ? <Suspense fallback={<HeroSlides photos={photos} />}><HeroMap lon={place.lon} lat={place.lat} zoom={place.wide ? place.zoom : undefined} mode={mode} label={`Map of ${city}`} events={mapEvents} showMe={clear && !home} stay={!!home} onOpenEvent={(e) => navigate(`/event/${e.id}`)} /></Suspense>
+        ? <Catch at={city} fallback={<HeroSlides photos={photos} />}><Suspense fallback={<HeroSlides photos={photos} />}><HeroMap lon={place.lon} lat={place.lat} zoom={place.wide ? place.zoom : undefined} mode={mode} label={`Map of ${city}`} events={mapEvents} showMe={clear && !home} stay={!!home} onOpenEvent={(e) => navigate(`/event/${e.id}`)} /></Suspense></Catch>
         : <HeroSlides key={photos.map((p) => p.src).join()} photos={photos} />}
       <div className="hero-x-shade" aria-hidden="true" />
       {place && (

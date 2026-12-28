@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { CatchPage } from './components/Catch.jsx'
 import { Canonical } from './seo.js'
 import { Tour, startTour } from './components/Tour.jsx'
 import { ConfirmHost, askConfirm } from './components/ConfirmHost.jsx'
@@ -594,6 +595,7 @@ export default function App() {
             <CanonicalLink />
             <Tour />
             <EmailConfirm />
+            <CatchPage>
             <Suspense fallback={<div className="page-loading" aria-busy="true" />}>
             <Routes>
               {/* My City merged into Home; the old address lands there. */}
@@ -660,6 +662,7 @@ export default function App() {
               <Route path="*" element={<Navigate to="/home" replace />} />
             </Routes>
             </Suspense>
+            </CatchPage>
           </main>
           <Footer />
           <Toaster />

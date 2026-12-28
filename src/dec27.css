@@ -166,7 +166,7 @@
 .ad-pop { position: fixed; z-index: 60; left: 50%; bottom: calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 24px); width: min(340px, calc(100vw - 32px)); transform: translateX(-50%); padding: 0; overflow: hidden; border-radius: 20px; box-shadow: 0 18px 50px -12px rgba(0, 0, 0, .6); animation: ad-pop-in .25s ease-out; }
 @media (max-width: 860px) { .ad-pop { bottom: calc(env(safe-area-inset-bottom, 0px) + 104px); } }
 .ad-pop .ad2 { border: 0; border-radius: 0; box-shadow: none; transform: none; } .ad-pop .ad2-more { -webkit-line-clamp: 3; }
-.ad-pop-line { position: absolute; z-index: 5; inset: 0 0 auto; height: 4px; background: rgba(0, 0, 0, .35); } .ad-pop-line i { display: block; height: 100%; background: #fff; transition: width .1s linear; }
+.ad-pop-line { position: absolute; z-index: 5; inset: 0 0 auto; height: 4px; background: rgba(0, 0, 0, .35); } .ad-pop-line i { display: block; height: 100%; background: #fff; }
 @keyframes ad-pop-in { from { opacity: 0; transform: translate(-50%, 16px); } }
 @media (prefers-reduced-motion: reduce) { .ad-pop { animation: none; } }
 
