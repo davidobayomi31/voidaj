@@ -136,7 +136,21 @@ export class Robot {
   }
   bug(what) { if (!this.bugs.has(what)) this.bugs.set(what, this.now) }
   note(what) { if (!this.notes.has(what)) this.notes.set(what, this.now) }
-  async look() { const t = Date.now(); for (const p of await screenProblems(this.page)) this.bug(p); this.took.look += Date.now() - t }
+  async look() {
+    const t = Date.now()
+    let found = await screenProblems(this.page)
+    // Seen twice, half a second apart: something still sliding into place
+    // isn't a bug.
+    if (found.length) {
+      await this.page.waitForTimeout(500)
+      const plain = (p) => p.replace(/\d+/g, '#')
+      const again = (await screenProblems(this.page)).map((p) => [plain(p), p])
+      const px = (p) => p.match(/by (\d+)px/)?.[1]
+      found = found.filter((p) => again.some(([k, q]) => k === plain(p) && px(p) === px(q)))
+    }
+    for (const p of found) this.bug(p)
+    this.took.look += Date.now() - t
+  }
   async open(path) { const t = Date.now(); this.page.qaAir?.clear(); await this.page.goto(path); await settle(this.page, 320); this.took.open += Date.now() - t }
   async list(o) { return this.page.evaluate(controls, { mark: null, frame: false, popup: false, ...o }) }
 
@@ -172,7 +186,7 @@ export class Robot {
     this.now = path
     await this.open(path)
     await this.look()
-    for (const h of await page.evaluate(() => [...document.querySelectorAll('a[href^="/"]')].map((a) => a.getAttribute('href')))) this.links.add(h)
+    for (const h of await page.evaluate(() => [...document.querySelectorAll('a[href^="/"]:not([download]):not([href^="/api/"])')].map((a) => a.getAttribute('href')))) this.links.add(h)
     // Opened on a pop-up (a job, say): what's in it is what can be pressed.
     const popup = !!(await openPopups(page))
     const all = (await this.list({ frame, popup })).slice(0, most)
@@ -210,7 +224,7 @@ export class Robot {
   async collect(path) {
     this.now = path
     await this.open(path)
-    for (const h of await this.page.evaluate(() => [...document.querySelectorAll('a[href^="/"]')].map((a) => a.getAttribute('href')))) this.links.add(h)
+    for (const h of await this.page.evaluate(() => [...document.querySelectorAll('a[href^="/"]:not([download]):not([href^="/api/"])')].map((a) => a.getAttribute('href')))) this.links.add(h)
   }
   // Every page linked from the pages above, one of each kind.
   async follow(most = 60) {

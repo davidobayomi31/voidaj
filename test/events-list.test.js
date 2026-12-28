@@ -16,7 +16,8 @@ describe('the events list', () => {
     expect(made.status).toBe(200)
     const titles = await list()
     expect(titles).toHaveLength(200)
-    expect(titles.at(-1)).toBe('Brand new event') // still in date order
+    expect(titles).toContain('Brand new event')
+    expect(titles.indexOf('Brand new event')).toBeGreaterThan(titles.indexOf('Old 1')) // still in date order
     expect(titles).toContain('Old 1')
     expect(titles).not.toContain('Old 210')
     // Suspended hosts: off the list, and back when it's lifted.

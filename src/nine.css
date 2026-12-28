@@ -111,3 +111,4 @@
 .svc-sheet [class*="price"] { white-space: normal; }
 
 .gp-open.dm-pane-who strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.community-card .card-actions { flex-wrap: wrap; } /* three across on a profile, Save stuck out */
