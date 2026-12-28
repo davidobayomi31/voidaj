@@ -17,6 +17,7 @@ import { notBySample } from './samples.js'
 import crypto from 'crypto'
 import q, { publicUser, getUserById } from './db.js'
 import * as guard from './guard.js'
+import { refusal } from './privacy.js'
 import { PROMO_DAYS, currencyFor, priceOf, checkout, sells } from './pricing.js'
 import { entitlementsFor, can, needsRoom, LOOKS } from './plans.js'
 import { requireAuth } from './auth.js'
@@ -411,6 +412,8 @@ export function businessRoutes(app) {
     if (!most) return err(res, 403, 'A team is part of the Prime plan. See Settings → Subscription & Plans.', { code: 'plan_limit' })
     const person = await getUserById(String(req.body?.userId || ''))
     if (!person || person.deleted_at || person.suspended_at || person.id === req.userId || await guard.eitherBlocked(req.userId, person.id)) return err(res, 400, 'Pick someone else on VOIDAJ.')
+    const no = await refusal(person, req.userId, 'invites')
+    if (no) return err(res, 403, no)
     if (people.some((p) => p.id === person.id)) return res.json({ most, people })
     if (people.length >= most) return err(res, 403, `Your plan has room for ${most} on this team.`, { code: 'plan_limit' })
     await q.run('INSERT INTO business_team (business_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', row.id, person.id, now())

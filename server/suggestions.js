@@ -7,7 +7,7 @@
 // kinds of work you said you do. Each suggestion carries a plain reason, so
 // it never feels like a black box ("You both like music and photography").
 import { realUser, realCommunity, notBySample } from './samples.js'
-import q, { publicUser, serializeCommunity, serializeEvent, serializeJob, parseJson } from './db.js'
+import q, { readSettings, publicUser, serializeCommunity, serializeEvent, serializeJob, parseJson } from './db.js'
 import { requireAuth } from './auth.js'
 import * as guard from './guard.js'
 
@@ -34,7 +34,7 @@ export async function matchPeople(me, { limit = 24 } = {}) {
   }
   const out = []
   for (const r of rows) {
-    if (skip.has(r.id) || (await guard.eitherBlocked(me.id, r.id))) continue
+    if (skip.has(r.id) || r.profile_scope === 'connections' || !readSettings(r).show.suggested || (await guard.eitherBlocked(me.id, r.id))) continue
     const sharedInterests = [...new Set(list(r.interests))].filter((x) => myInterests.has(x))
     const sharedCommunities = byUser.get(r.id) || 0
     const sameCity = !!myCity && r.privacy !== 'hidden' && norm(r.city) === myCity
@@ -52,11 +52,12 @@ export async function matchPeople(me, { limit = 24 } = {}) {
 export function suggestionRoutes(app) {
   app.get('/api/people/matches', requireAuth, async (req, res) => {
     const limit = Math.min(Number(req.query.limit) || 24, 60)
-    res.json({ people: await matchPeople(req.userRow, { limit }) })
+    res.json({ people: readSettings(req.userRow).show.personal ? await matchPeople(req.userRow, { limit }) : [] })
   })
 
   app.get('/api/suggestions', requireAuth, async (req, res) => {
     const me = req.userRow
+    if (!readSettings(me).show.personal) return res.json({ off: true, people: [], communities: [], events: [], jobs: [] })
     const now = Date.now()
     const myInterests = new Set(list(me.interests))
     const myCity = norm(me.city)

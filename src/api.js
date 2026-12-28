@@ -497,3 +497,7 @@ export const businessPerformance = (id) => req(`/businesses/${id}/performance`)
 export const siteStatus = () => req('/site')
 export const adminSite = () => req('/admin/site')
 export const saveSite = (body) => req('/admin/site', { method: 'PUT', body })
+
+// ── Dec 28: privacy (server/privacy.js) ──
+export const setMute = (id, kind) => req(`/users/${encodeURIComponent(id)}/mute`, { method: 'PUT', body: { kind } })
+export const myMutes = () => req('/me/mutes').then((d) => d.people)

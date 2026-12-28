@@ -14,6 +14,8 @@ import { featuresFor } from './countries.js'
 import { SUPABASE_ROOT_CA } from './supabase-ca.js'
 import { VERIFICATION_IS_REAL } from './verification.js'
 import { samplesShown, realUser } from './samples.js'
+import { canSeePost } from './post-access.js'
+import { allows } from './privacy.js'
 
 // pg hands back BIGINT and NUMERIC as strings, to protect values too large
 // for a JS number. Here they are only millisecond timestamps, counts and a
@@ -1573,6 +1575,15 @@ CREATE TABLE IF NOT EXISTS enforcement (
 );
 CREATE INDEX IF NOT EXISTS enforcement_user ON enforcement (user_id, starts_at);
 CREATE INDEX IF NOT EXISTS enforcement_email ON enforcement (email_hash) WHERE email_hash <> '';
+-- Privacy choices (server/privacy.js): '' is open, else 'members' or 'connections'.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_scope TEXT DEFAULT '';
+CREATE TABLE IF NOT EXISTS user_mutes (
+  user_id TEXT NOT NULL,
+  other_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  created_at BIGINT NOT NULL,
+  PRIMARY KEY (user_id, other_id)
+);
 `
 
 // ── Roles ────────────────────────────────────────────────────────────
@@ -1832,11 +1843,17 @@ export async function journey(row) {
 }
 
 // Pure — no database access — so it stays synchronous.
-export function publicUser(row) {
+// Someone who keeps their profile to members or connections is only a name,
+// a username and a photo wherever the reader isn't known; their own page
+// asks for the rest with `full` once it has checked (server/privacy.js).
+const hideMore = (row) => ({ ...row, privacy: 'hidden', bio: '', interests: '[]', goals: '[]', skills: '[]', portfolio: '[]', socials: '[]', cover: '', gender_public: 0, works_at: '' })
+export function publicUser(row, { full = false } = {}) {
   if (!row) return null
+  if (row.profile_scope && !full) return publicUser(hideMore(row), { full: true })
   const { gives } = infoOf(row)
+  const { online } = readSettings(row).show
   return {
-    active: isActive(row), lastSeenAt: row.last_seen_at ?? null,
+    active: online && isActive(row), lastSeenAt: online ? row.last_seen_at ?? null : null,
     id: row.id, name: row.name, handle: row.handle,
     // Built-in sample accounts, so their pages can ask search engines not to list them.
     ...(row.is_seed ? { sample: true } : {}),
@@ -1879,6 +1896,10 @@ export const DEFAULT_SETTINGS = {
   workPrivate: false,
   // Others don't see your Activity tab unless you switch it on (Nuel, Nov 27).
   activityPublic: false,
+  // Who can see and reach you (server/privacy.js). `profile` is 'everyone',
+  // 'members' or 'connections'; the rest 'everyone', 'connections' or 'nobody'.
+  who: { profile: 'everyone', connect: 'everyone', invites: 'everyone', tags: 'everyone', takes: 'everyone', looms: 'everyone' },
+  show: { online: true, receipts: true, connections: true, communities: true, search: true, suggested: true, personal: true, localAds: true },
   notify: { messages: true, jobs: true, community: true, events: true, push: true },
   // Emails you can switch off. News is off until someone asks for it; what an
   // account can't do without (codes, receipts, warnings) isn't listed here.
@@ -1896,7 +1917,7 @@ export function readSettings(row) {
   const notify = { ...DEFAULT_SETTINGS.notify, ...(s.notify || {}) }
   // Job emails had no switch of their own until Dec 28: switching jobs off
   // stopped them, and still does until the email switch is touched.
-  return { ...DEFAULT_SETTINGS, ...s, notify, email: { ...DEFAULT_SETTINGS.email, jobs: notify.jobs, ...(s.email || {}) } }
+  return { ...DEFAULT_SETTINGS, ...s, notify, who: { ...DEFAULT_SETTINGS.who, ...s.who }, show: { ...DEFAULT_SETTINGS.show, ...s.show }, email: { ...DEFAULT_SETTINGS.email, jobs: notify.jobs, ...(s.email || {}) } }
 }
 
 const AGE_ASKED_FROM = Date.UTC(2026, 10, 19, 16, 0, 0)
@@ -1912,7 +1933,7 @@ export async function selfUser(row) {
     q.get(`SELECT COUNT(*)::int AS n FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ? AND u.deleted_at IS NULL AND ${realUser('u')}`, row.id),
   ])
   return {
-    ...publicUser(row),
+    ...publicUser(row, { full: true }),
     city: row.city, area: row.area,
     privacy: row.privacy === 'neighborhood' ? 'exact' : row.privacy,
     onboarded: !!row.onboarded,
@@ -1992,10 +2013,14 @@ export async function pollOf(row, viewerId) {
   return { mine, total: votes.reduce((n, v) => n + v.n, 0), options: options.map((text, i) => ({ text, votes: open ? votes.find((v) => v.choice === i)?.n || 0 : null })) }
 }
 
+// A take by someone the post's author restricted is only seen by the two of
+// them (server/privacy.js). Takes the viewer's id twice.
+export const TAKE_SHOWN = (c) => `(${c}.author_id = ? OR NOT EXISTS (SELECT 1 FROM posts rp JOIN user_mutes rm ON rm.user_id = rp.author_id AND rm.kind = 'restrict'
+  WHERE rp.id = ${c}.post_id AND rm.other_id = ${c}.author_id AND rp.author_id <> ?))`
 export async function serializePost(row, viewerId, { nested = false } = {}) {
   const [authorRow, countRow, score, mine, sparks, loomRow, original, seenRow] = await Promise.all([
     getUserById(row.author_id),
-    q.get('SELECT COUNT(*) AS n FROM comments WHERE post_id = ? AND hidden = 0', row.id),
+    q.get(`SELECT COUNT(*) AS n FROM comments WHERE post_id = ? AND hidden = 0 AND ${TAKE_SHOWN('comments')}`, row.id, viewerId || '', viewerId || ''),
     scoreOf('post', row.id),
     myVote(viewerId, 'post', row.id),
     sparksFor(row, viewerId),
@@ -2011,7 +2036,7 @@ export async function serializePost(row, viewerId, { nested = false } = {}) {
     id: row.id, communityId: row.community_id, title: row.title, body: row.body,
     audience: row.audience || 'community', city: row.city || '',
     editedAt: row.edited_at ? Number(row.edited_at) : null,
-    location: row.location || '', category: row.category || null, takesOff: !!row.takes_off,
+    location: row.location || '', category: row.category || null, takesOff: !!row.takes_off || !(await allows(authorRow, viewerId, 'takes')), loomOff: row.author_id !== viewerId && readSettings(authorRow).who.looms === 'nobody',
     ...(row.poll ? { poll: await pollOf(row, viewerId) } : {}),
     community: community ? { id: community.id, name: community.name, accent: community.accent, cover: community.cover || '' } : null,
     media: json(row.media), pinned: !!row.pinned, hidden: !!row.hidden, author,
@@ -2019,7 +2044,7 @@ export async function serializePost(row, viewerId, { nested = false } = {}) {
     myVote: mine,
     commentCount: countRow.n, createdAt: row.created_at, ago: timeAgo(row.created_at),
     sparks, loomCount: loomRow.n, views: Number(seenRow?.n || 0),
-    loomOf: original && !original.hidden && original.audience !== 'followers' ? await serializePost(original, viewerId, { nested: true }) : row.loom_of ? { missing: true } : null,
+    loomOf: original && !original.hidden && original.audience !== 'followers' && await canSeePost(original, viewerId) ? await serializePost(original, viewerId, { nested: true }) : row.loom_of ? { missing: true } : null,
   }
 }
 
@@ -2044,7 +2069,7 @@ export async function threadForPost(postId, viewerId) {
   // A removed or deleted account's takes aren't shown at all: it's as if
   // they were never there (replies under them move up a level).
   const rows = await q.all(`SELECT c.* FROM comments c JOIN users u ON u.id = c.author_id
-    WHERE c.post_id = ? AND u.deleted_at IS NULL ORDER BY c.created_at ASC`, postId)
+    WHERE c.post_id = ? AND u.deleted_at IS NULL AND ${TAKE_SHOWN('c')} ORDER BY c.created_at ASC`, postId, viewerId || '', viewerId || '')
   const blocked = viewerId
     ? new Set((await q.all('SELECT blocked_id AS id FROM user_blocks WHERE blocker_id = ? UNION SELECT blocker_id AS id FROM user_blocks WHERE blocked_id = ?', viewerId, viewerId)).map((r) => r.id))
     : new Set()

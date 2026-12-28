@@ -4,7 +4,7 @@
 // Payments (coming soon), Appearance, Security, Preferences, Help &
 // Support, Terms & Policies and Data.
 import { PlanSettings } from '../components/Plans.jsx'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BankPicker } from '../components/BankPicker.jsx'
 import { askConfirm } from '../components/ConfirmHost.jsx'
 import { Link, NavLink, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -363,7 +363,10 @@ function useSaver() {
 function useInstantSettings() {
   const { user, saveProfile } = useApp()
   const { run, note } = useSaver()
-  const set = (patch) => run(() => saveProfile({ settings: patch }))
+  // One at a time, in order: two quick changes sent together could each be
+  // saved over the other.
+  const last = useRef(Promise.resolve())
+  const set = (patch) => run(() => (last.current = last.current.catch(() => {}).then(() => saveProfile({ settings: patch }))))
   return { settings: user.settings, set, note }
 }
 
@@ -476,6 +479,14 @@ function Privacy() {
   const loc = useSaver()
   return (
     <>
+      <Block title="Who can see your profile" sub="Your page and the posts on it. Others only see your name, @username and photo. Posts in a community stay visible there.">
+        <Choice name="profile" value={settings.who.profile} onChange={(v) => set({ who: { profile: v } })} options={[
+          { id: 'everyone', label: 'Everyone', sub: 'Anyone, signed in or not' },
+          { id: 'members', label: 'Members only', sub: 'People signed in to VOIDAJ' },
+          { id: 'connections', label: 'Connections only', sub: 'Only people you’ve connected with' },
+        ]} />
+      </Block>
+
       <Block title="Location visibility" sub="What other members see about where you are.">
         <Choice name="privacy" value={user.privacy} onChange={(v) => loc.run(() => saveProfile({ privacy: v }))} options={[
           { id: 'exact', label: 'Show my area', sub: [user.area || 'Your area', user.city].filter(Boolean).join(', ') },
@@ -494,12 +505,70 @@ function Privacy() {
         {note}
       </Block>
 
+      <Block title="Who can reach you" sub="Connections are the people you’ve connected with, not everyone who connected with you.">
+        {REACH.map(([k, label, sub]) => (
+          <label key={k} className="privacy-row"><span><b>{label}</b><em>{sub}</em></span>
+            <select value={settings.who[k]} onChange={(e) => set({ who: { [k]: e.target.value } })}>
+              <option value="everyone">Everyone</option><option value="connections">Connections</option><option value="nobody">Nobody</option>
+            </select>
+          </label>
+        ))}
+      </Block>
+
+      <Block title="What people see">
+        {SEEN.map(([k, label, sub]) => <Toggle key={k} label={label} sub={sub} checked={settings.show[k]} onChange={(v) => set({ show: { [k]: v } })} />)}
+        <p className="meta-dim">Who sees that you’re going to an event is chosen on each event, when you say you’re going.</p>
+      </Block>
+
+      <Block title="Picked for you">
+        {PICKED.map(([k, label, sub]) => <Toggle key={k} label={label} sub={sub} checked={settings.show[k]} onChange={(v) => set({ show: { [k]: v } })} />)}
+      </Block>
+
+      <Muted />
       <Blocked />
 
-      <Block title="Profile visibility">
-        <Soon>Your profile is visible to everyone right now. Members-only and connections-only profiles are coming.</Soon>
+      <Block title="Your data">
+        <p className="meta-dim">Download a copy of what you’ve put on VOIDAJ, or pause or delete your account, from <Link to="/settings/account">Account</Link>.</p>
       </Block>
     </>
+  )
+}
+const REACH = [
+  ['connect', 'Connect with you', 'Who can add you to their connections'],
+  ['invites', 'Invite you', 'To events, group chats and business teams'],
+  ['tags', 'Tag you', 'Who can write your @username in a post or take'],
+  ['takes', 'Leave takes on your posts', 'Takes already there stay'],
+  ['looms', 'Loom your posts', 'Who can share your posts to their feed or a community'],
+]
+const SEEN = [
+  ['online', 'When you’re online', 'The green dot and when you were last here'],
+  ['receipts', 'When you’ve read a message', 'If this is off, you don’t see it for others either'],
+  ['connections', 'Your followers, following and connections', 'The lists of names. The numbers still show'],
+  ['communities', 'Your communities', 'On your profile and in member lists. People inside a community still see you there'],
+  ['search', 'Find you in search', 'People who already follow or connected with you still can'],
+  ['suggested', 'Suggest you to people', 'In People like you and the list of new members'],
+]
+const PICKED = [
+  ['personal', 'Suggestions based on your interests', 'People, communities, events and jobs on the For you page'],
+  ['localAds', 'Adverts based on where you live', 'If this is off, you only see adverts meant for everyone'],
+]
+
+// People you've muted or restricted, from the ••• on their profile.
+function Muted() {
+  const [people, setPeople] = useState(null)
+  useEffect(() => { api.myMutes().then(setPeople).catch(() => setPeople([])) }, [])
+  const undo = async (id) => { await api.setMute(id, null); setPeople((p) => p.filter((x) => x.id !== id)) }
+  return (
+    <Block title="Muted and restricted people" sub="Muted: you don’t see their posts, and nothing they do notifies you. Restricted: the same, and only the two of you see their takes on your posts. They aren’t told.">
+      {people === null ? <p className="meta-dim">Loading…</p> : !people.length ? <p className="meta-dim">Nobody. Mute or restrict someone from the ••• on their profile.</p> : (
+        <ul className="settings-blocked">
+          {people.map((p) => (
+            <li key={p.id}><Avatar user={p} size={30} /><span>{p.name} <em>{p.kind === 'restrict' ? 'Restricted' : 'Muted'}</em></span>
+              <button className="btn ghost small" onClick={() => undo(p.id)}>{p.kind === 'restrict' ? 'Unrestrict' : 'Unmute'}</button></li>
+          ))}
+        </ul>
+      )}
+    </Block>
   )
 }
 

@@ -169,7 +169,10 @@ export function AppProvider({ children }) {
   // `name` is for the little confirmation message (components/Toast.jsx).
   const connect = async (id, name) => {
     const was = (user?.connections || []).includes(id)
-    const u = await api.connect(id); setUser(u)
+    // Someone can choose who connects with them (server/privacy.js).
+    const u = await api.connect(id).catch((e) => { toast(e.message, 'x') })
+    if (!u) return
+    setUser(u)
     const first = String(name || '').split(' ')[0]
     if (first) toast(was ? `Removed ${first} from your connections` : `Invitation sent to ${first}`, was ? 'x' : 'send')
   }
