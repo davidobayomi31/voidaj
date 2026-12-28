@@ -87,3 +87,5 @@
 .plan-renew em { display: block; margin-top: 2px; font-style: normal; font-size: 13px; color: var(--text-dim); }
 .admin-codes .buy-choice { grid-auto-flow: row; } .admin-codes form.price-row { align-items: end; }
 .buy-sheet .modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+/* A box is as wide as its column, whatever the font makes it want to be. */
+.admin-codes .price-in { grid-template-columns: minmax(0, 1fr); } .admin-codes .price-in > input, .admin-codes .price-in > select { width: 100%; min-width: 0; box-sizing: border-box; }

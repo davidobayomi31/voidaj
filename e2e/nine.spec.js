@@ -371,3 +371,14 @@ test('payments: a founder makes a code, and sees the limits', async ({ page }) =
   await safe.getByText('Always on').scrollIntoViewIfNeeded()
   await shot(page, 'nine-pay-safety')
 })
+// The boxes came out as wide as the computer's font made them, and labels ran
+// into each other on some machines. A big font shows it on every machine.
+test('payments: the code form’s boxes stay inside their columns', async ({ page }) => {
+  await founder(page)
+  await page.goto('/admin?tab=prices')
+  const codes = page.locator('.admin-codes')
+  await codes.getByRole('button', { name: 'New code' }).click()
+  await page.addStyleTag({ content: '.admin-codes input, .admin-codes select { font-size: 24px !important; }' })
+  const over = await codes.locator('.price-in').evaluateAll((all) => all.flatMap((l) => [...l.children].filter((c) => c.getBoundingClientRect().right > l.getBoundingClientRect().right + 1).map((c) => `${l.innerText.trim().slice(0, 30)}: ${c.tagName}`)))
+  expect(over).toEqual([])
+})
