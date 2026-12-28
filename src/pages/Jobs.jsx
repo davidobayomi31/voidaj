@@ -194,7 +194,7 @@ export function PostJobForm({ onCreated, onClose, startCategory }) {
             <select value={form.currency} onChange={set('currency')} aria-label="Currency">
               {CURRENCIES.map((c) => <option key={c} value={c}>{currencySymbol(c) === c ? c : `${currencySymbol(c)} ${c}`}</option>)}
             </select>
-            <input className="job-input" value={form.budget} onChange={set('budget')} placeholder="Budget (e.g. 15,000) — or leave blank" />
+            <input className="job-input" value={form.budget} onChange={set('budget')} maxLength={60} placeholder="Budget (e.g. 15,000) — or leave blank" />
           </span>
         )}
       </div>
@@ -401,7 +401,7 @@ function JobSheet({ job, onInterest, onOffer, onClose, onChange }) {
               ) : job.opportunity !== 'paid' ? (
                 <button className="btn primary small" onClick={() => (user ? onInterest(job.id) : navigate('/auth'))}>{job.opportunity === 'volunteer' ? 'Volunteer' : job.opportunity === 'free' ? 'Offer help' : 'Propose an exchange'}</button>
               ) : job.budget && (
-                <button className="btn primary small" onClick={() => (user ? onInterest(job.id) : navigate('/auth'))}>Do it for {job.budget}</button>
+                <button className="btn primary small" onClick={() => (user ? onInterest(job.id) : navigate('/auth'))}>Do it for {job.budget.length > 18 ? 'this price' : job.budget}</button>
               )}
             </span>
           </div>

@@ -757,8 +757,11 @@ a.pf2-idcard:hover { box-shadow: var(--glow-strong); }
 .job-offers { color: var(--violet); font-weight: 700; }
 :root[data-mode="dark"] .job-offers { color: #C4B5FD; }
 .job-mine { display: inline-flex; align-items: center; gap: 3px; color: var(--teal-strong); font-weight: 700; }
-.job-row-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex-shrink: 0; position: relative; z-index: 1; }
-.job-price { font-size: 15px; font-weight: 800; color: var(--text); white-space: nowrap; }
+/* People type words here too ("100,000 (negotiable)"): a long price wraps, and
+   the title always keeps more than half the row (Nuel, Dec 28). */
+.job-row-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex-shrink: 0; max-width: 40%; position: relative; z-index: 1; }
+.job-price { max-width: 100%; font-size: 15px; font-weight: 800; color: var(--text); text-align: right; overflow-wrap: anywhere; }
+.job-facts li { min-width: 0; overflow-wrap: anywhere; }
 .job-row-side .job-price:only-child, .job-price:first-child:not(:has(+ .job-neg)) { }
 .job-neg { font-size: 11px; color: var(--violet); font-weight: 700; }
 .job-row-side .fav-btn { margin-top: 2px; }
