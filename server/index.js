@@ -25,6 +25,7 @@ import { applyNoticeFilter, cleanNoticeFilter } from '../src/noticeKinds.js'
 import { mapRoutes } from './map.js'
 import { footerRoutes } from './footer.js'
 import { paySafetyRoutes } from './pay-safety.js'
+import { siteGate, siteRoutes, switchedOff, offWords } from './site-switches.js'
 import { eventInsightRoutes } from './event-insights.js'
 import { eventRoutes, eventRole, joinEventCircle, findByHandle } from './events-extra.js'
 import { geocodeEvent } from './geocode.js'
@@ -153,6 +154,10 @@ app.use(async (req, _res, next) => {
   }
   next()
 })
+
+// Parts of the site founders have switched off, and read-only and
+// maintenance mode (server/site-switches.js).
+siteGate(app)
 
 // Communities and events the VOIDAJ team has suspended (Nuel, Dec 27). One
 // gate for every route under them: only admins get through until it's lifted.
@@ -466,6 +471,7 @@ async function socialSignIn(req, provider, profile) {
   if (row && (row.is_seed || row.deleted_at)) throw new Error('That account can’t be used to sign in.')
   if (isBarred(row)) throw new Error(`${(await suspendedWords(row)).replace('ask us to look again', 'email hello@voidaj.com')}`)
   if (!row && await isBannedEmail(q, profile.email)) throw new Error('This email can’t be used on VOIDAJ.')
+  if (!row && await switchedOff('signups')) throw new Error(await offWords('signups'))
   if (!row) {
     const id = uid('u')
     const name = (profile.name || profile.email?.split('@')[0] || 'New member').trim().slice(0, 80)
@@ -3322,6 +3328,7 @@ liveRoutes(app, { uid })
 mapRoutes(app, { requireAdmin })
 footerRoutes(app, { requireAdmin })
 paySafetyRoutes(app, { requireAdmin, notice })
+siteRoutes(app, { err, requireAdmin })
 
 // ── Business on VOIDAJ (server/business.js) ──────────────────────────
 businessRoutes(app)

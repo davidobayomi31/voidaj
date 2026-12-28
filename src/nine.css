@@ -1,0 +1,8 @@
+/* The nine requests from Dec 28 (Nuel, Dec 24 to 27) */
+
+/* Site switches (site.jsx, AdminSite.jsx) */
+.site-bar { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); font-size: 15px; }
+.site-bar > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .site-bar > svg { flex: none; } .site-bar.urgent { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+.site-closed { display: grid; justify-items: center; align-content: center; gap: 14px; min-height: 70vh; max-width: 460px; margin: 0 auto; padding: 32px 20px; text-align: center; } .site-closed h1 { margin: 10px 0 0; } .site-closed p { margin: 0; overflow-wrap: anywhere; }
+.site-switch { display: grid; gap: 8px; } .site-say { overflow-wrap: anywhere; }
+.site-words { width: 100%; min-height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }

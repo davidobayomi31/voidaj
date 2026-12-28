@@ -7,6 +7,7 @@
 // When a plan ends, what's already saved stays: it can be opened, posted or
 // deleted, and what's scheduled still goes up. Only adding more stops.
 import { blockOn, blockedWords } from './enforcement.js'
+import { switchedOff } from './site-switches.js'
 import q, { getUserById } from './db.js'
 import { requireAuth } from './auth.js'
 import { textAllowed } from './content-filter.js'
@@ -153,6 +154,8 @@ export function draftRoutes(app, { newPost, cleanMedia }) {
   async function publishDue(force = false) {
     if (!force && now() - last < 30_000) return 0
     last = now()
+    // Posting switched off, or the site closed: they go up once it's back.
+    if (await switchedOff('posting')) return 0
     // One that was cut off half way might be up already, so it's never tried
     // again by itself.
     await q.run("UPDATE post_drafts SET state = 'draft', publish_at = NULL, problem = ? WHERE state = 'posting' AND updated_at < ?", 'We were cut off while posting this. Check your profile to see if it went up before you post it again.', now() - 10 * MINUTE)

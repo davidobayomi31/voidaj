@@ -73,6 +73,7 @@ import { Footer } from './components/Footer.jsx'
 import LoadingScreen from './components/LoadingScreen.jsx'
 import * as api from './api.js'
 import { FEATURES } from './features.js'
+import { SiteWatch, SiteBanner, MaintenanceOr } from './site.jsx'
 
 const IMMERSIVE = ['/welcome', '/auth']
 
@@ -605,12 +606,15 @@ export default function App() {
     <AppProvider>
       <Snow />
       <StartScreen />
+      <SiteWatch />
       <ConfirmHost />
       <BrowserRouter>
+        <MaintenanceOr>
         <div className="app-shell">
           <SideNav />
           <Header />
           <main className="main">
+            <SiteBanner />
             <BackBar />
             <CanonicalLink />
             <Tour />
@@ -696,6 +700,7 @@ export default function App() {
           <MessageAlert />
           <AgeGate />
         </div>
+        </MaintenanceOr>
       </BrowserRouter>
     </AppProvider>
   )

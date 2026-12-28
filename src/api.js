@@ -42,6 +42,8 @@ async function req(path, opts = {}) {
     // week away, or signed out from another device): the app checks again
     // and shows the signed-out screens (src/state.jsx).
     if (data.code === 'signed_out' && typeof window !== 'undefined') window.dispatchEvent(new Event('voidaj:signed-out'))
+    // The site was closed or switched to read-only since the page opened.
+    if (['maintenance', 'read_only'].includes(data.code) && typeof window !== 'undefined') window.dispatchEvent(new Event('voidaj:site'))
     // `locked` says which referral unlock a refused request needs (server/unlocks.js).
     throw Object.assign(new Error(data.error || plainHttpError(res.status)), { code: data.code, status: res.status, locked: data.locked })
   }
@@ -490,3 +492,8 @@ export const businessTeam = (id) => req(`/businesses/${id}/team`)
 export const addToTeam = (id, userId) => req(`/businesses/${id}/team`, { method: 'POST', body: { userId } })
 export const removeFromTeam = (id, userId) => req(`/businesses/${id}/team/${encodeURIComponent(userId)}`, { method: 'DELETE' })
 export const businessPerformance = (id) => req(`/businesses/${id}/performance`)
+
+// ── Dec 28: site switches (server/site-switches.js) ──
+export const siteStatus = () => req('/site')
+export const adminSite = () => req('/admin/site')
+export const saveSite = (body) => req('/admin/site', { method: 'PUT', body })
