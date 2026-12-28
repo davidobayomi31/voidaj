@@ -38,6 +38,7 @@ import { ticketRoutes, cleanTicketTypes, saveTicketTypes, hasTicket } from './ti
 import { chatExtraRoutes, withExtras, replyTarget, prefsFor, prefView } from './chat-extras.js'
 import { mailingRoutes } from './mailings.js'
 import { askRoutes } from './asks.js'
+import { journeyRoutes } from './journey.js'
 import { noteGate, noteRoutes } from './site-notes.js'
 import { alertRoutes, alertsReady, cleanAlerts, push, pushAll, mutedHere } from './alerts.js'
 import { handoverRoutes, handOnAtErase } from './handover.js'
@@ -581,7 +582,7 @@ function cleanSettings(input, current, picked = {}) {
   if (!input || typeof input !== 'object') return null
   const next = { ...current, notify: { ...current.notify } }
   if (MESSAGE_LEVELS.includes(input.messages)) next.messages = input.messages
-  for (const k of ['reduceMotion', 'largeText', 'workPrivate', 'activityPublic']) if (typeof input[k] === 'boolean') next[k] = input[k]
+  for (const k of ['reduceMotion', 'largeText', 'workPrivate', 'activityPublic', 'journeyNews']) if (typeof input[k] === 'boolean') next[k] = input[k]
   if (['system', 'light', 'dark'].includes(input.theme)) next.theme = input.theme
   if (ACCENTS.includes(input.accent)) next.accent = input.accent
   if (typeof input.language === 'string' && /^[a-z]{2}$/.test(input.language)) next.language = input.language
@@ -762,7 +763,7 @@ app.post('/api/auth/logout-others', requireAuth, async (req, res) => {
 // Everything Voidaj holds about you, as one JSON file.
 app.get('/api/me/export', requireAuth, async (req, res) => {
   const id = req.userId
-  const [memberships, connections, posts, comments, messages, jobs, applications, voices, events, ratings, logins, muted, handovers, businesses, agreements, answers, devices] = await Promise.all([
+  const [memberships, connections, posts, comments, messages, jobs, applications, voices, events, ratings, logins, muted, handovers, businesses, agreements, answers, devices, achievements, rewards, renewals, codes, gifts] = await Promise.all([
     q.all('SELECT community_id, role, created_at FROM memberships WHERE user_id = ?', id),
     q.all('SELECT other_id, created_at FROM connections WHERE user_id = ?', id),
     q.all('SELECT id, community_id, title, body, created_at FROM posts WHERE author_id = ?', id),
@@ -780,10 +781,15 @@ app.get('/api/me/export', requireAuth, async (req, res) => {
     q.all('SELECT note_id, version, words, at FROM note_acks WHERE user_id = ?', id),
     q.all('SELECT question_id, picked, at FROM ask_answers WHERE user_id = ?', id),
     q.all('SELECT agent, created_at FROM push_subs WHERE user_id = ?', id),
+    q.all('SELECT achievement_id, points, at, revoked_at, reason FROM journey_earned WHERE user_id = ?', id),
+    q.all('SELECT name, type, status, source, at, claimed_at, until, used_on, reason FROM journey_grants WHERE user_id = ?', id),
+    q.all('SELECT plan, period, amount, currency, brand, last4, status, words, agreed_at FROM plan_renewals WHERE user_id = ?', id),
+    q.all('SELECT c.code, u.off, u.status, u.at FROM code_uses u JOIN discount_codes c ON c.id = u.code_id WHERE u.user_id = ?', id),
+    q.all('SELECT plan, days, reason, at FROM plan_gifts WHERE user_id = ?', id),
   ])
   const { password_hash, token_version, google_sub, apple_sub, email_code, ...account } = req.userRow
   res.setHeader('Content-Disposition', `attachment; filename="voidaj-data-${new Date().toISOString().slice(0, 10)}.json"`)
-  res.json({ exportedAt: new Date().toISOString(), account, memberships, connections, posts, comments, messages, jobs, applications, voices, events, ratings, logins, muted, handovers, businesses, agreements, answers, devices })
+  res.json({ exportedAt: new Date().toISOString(), account, memberships, connections, posts, comments, messages, jobs, applications, voices, events, ratings, logins, muted, handovers, businesses, agreements, answers, devices, achievements, rewards, renewals, codes, gifts })
 })
 
 // Deleting an account removes the person: their sign-in, profile, private
@@ -859,8 +865,9 @@ async function eraseAccount(id, { onlyCheck = false } = {}) {
       'DELETE FROM note_acks WHERE user_id = ?',
       'DELETE FROM ask_answers WHERE user_id = ?',
       'DELETE FROM mailing_sends WHERE user_id = ?',
+      'DELETE FROM invite_checks WHERE user_id = ?', 'DELETE FROM journey_earned WHERE user_id = ?', 'DELETE FROM journey_grants WHERE user_id = ?',
       // The saved card token and payout details (server/payments.js).
-      'DELETE FROM payment_cards WHERE user_id = ?',
+      'DELETE FROM payment_cards WHERE user_id = ?', 'DELETE FROM plan_renewals WHERE user_id = ?', 'UPDATE code_uses SET card = NULL WHERE user_id = ?', "UPDATE plan_gifts SET reason = '' WHERE user_id = ?",
       'DELETE FROM payout_accounts WHERE user_id = ?',
       'DELETE FROM payout_changes WHERE user_id = ?',
       // Photos of work and evidence they added to jobs (server/job-safety.js).
@@ -3415,6 +3422,7 @@ privacyRoutes(app, { err })
 handoverRoutes(app, { err, requireAdmin })
 mailingRoutes(app, { err, requireAdmin })
 askRoutes(app, { err, requireAdmin })
+journeyRoutes(app, { err, requireAdmin })
 noteRoutes(app, { err, requireAdmin })
 alertRoutes(app, { err, requireAdmin, notificationsFor, notice })
 

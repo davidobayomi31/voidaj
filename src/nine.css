@@ -52,3 +52,38 @@
 /* Group emails (AdminMailings.jsx) */
 .mail-actions { flex-wrap: wrap; } .mail-look { display: grid; gap: 10px; } .mail-look p { display: grid; gap: 2px; margin: 0; overflow-wrap: anywhere; } .mail-look iframe { width: 100%; height: 460px; border: 1px solid var(--border); border-radius: 12px; background: #f4f4f6; }
 .mail-checks { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; } .mail-checks li { display: flex; align-items: center; gap: 8px; }
+
+/* VOIDAJ Journey (Journey.jsx, AdminJourney.jsx) */
+.jn-tabs { max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; } .jn-tabs::-webkit-scrollbar { display: none; } .jn-tabs button { flex: 1 0 auto; white-space: nowrap; }
+.jn-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: #8B5CF6; color: #fff; font-style: normal; font-size: 11px; font-weight: 700; }
+.jn-inside { display: flex; flex-direction: column; gap: 14px; } .jn-now { padding: 18px; display: grid; gap: 12px; } .jn-now p { margin: 0; }
+.jn-levels { list-style: none; margin: 6px 0; padding: 0; } .jn-levels li { position: relative; display: flex; gap: 14px; padding-bottom: 20px; } .jn-levels li:not(:last-child)::before { content: ''; position: absolute; left: 17px; top: 36px; bottom: 0; width: 2px; background: var(--border); } .jn-levels li.done:not(:last-child)::before { background: #8B5CF6; }
+.jn-dot { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--border); border-radius: 50%; background: var(--surface); color: var(--text-dim); font-weight: 700; } .jn-levels li.done .jn-dot { background: #8B5CF6; border-color: #8B5CF6; color: #fff; }
+.jn-levels li.now .jn-dot { background: linear-gradient(135deg, #3B82F6, #8B5CF6); border-color: transparent; color: #fff; } .jn-levels li > div { min-width: 0; padding-top: 6px; } .jn-levels p { margin: 3px 0 0; font-size: 14px; } .jn-levels b + i { margin-left: 8px; } .jn-gives { display: flex; gap: 6px; } .jn-gives svg { flex: none; margin-top: 3px; }
+.jn-group { margin: 6px 0; } .jn-group h2 { margin: 0 2px 10px; font-size: 16px; } .jn-list, .jn-past, .jn-people, .jn-edit { list-style: none; margin: 0; padding: 0; } .jn-list { display: grid; gap: 10px; }
+.jn-list > li { display: flex; align-items: center; gap: 14px; padding: 14px 16px; } .jn-list > li > div { flex: 1; min-width: 0; } .jn-list p { margin: 3px 0 0; font-size: 13.5px; } .jn-list .lv-bar { margin: 8px 0 4px; height: 6px; } .jn-list > li > :is(.btn, svg) { flex: none; } .jn-list > li.locked > svg { color: var(--text-dim); }
+.jn-icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: var(--surface-2); }
+.jn-frame { flex: none; display: block; width: 32px; height: 32px; margin: 6px; border-radius: 50%; background: var(--surface-2); } .jn-frames { display: flex; flex-wrap: wrap; gap: 10px; } .jn-frames button { display: grid; justify-items: center; gap: 4px; min-width: 76px; padding: 8px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; } .jn-frames button.on { border-color: var(--text); }
+:is(.avatar, .jn-frame):is(.ring-ocean, .ring-violet, .ring-sunset, .ring-emerald, .ring-aurora, .ring-starlight) { box-shadow: 0 0 0 2px var(--bg, #fff), 0 0 0 4px var(--ring), 0 0 12px -2px var(--ring); }
+.ring-ocean { --ring: #2F8CFF; } .ring-violet { --ring: #8B5CF6; } .ring-sunset { --ring: #FF7A45; } .ring-emerald { --ring: #10B981; } .ring-aurora { --ring: #22D3C5; } .ring-starlight { --ring: #F472B6; }
+.jn-past li { display: grid; gap: 2px; padding: 10px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; } .jn-people li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 0; border-top: 1px solid var(--border); } .jn-people a { display: flex; align-items: center; gap: 10px; min-width: 0; color: inherit; } .jn-people a > span { display: grid; min-width: 0; } .jn-people em { font-style: normal; font-size: 13px; color: var(--text-dim); } .jn-people i { flex: none; }
+.jn-totals { list-style: none; margin: 14px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; } .jn-totals li { display: grid; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; font-size: 13px; color: var(--text-dim); } .jn-totals b { font-size: 20px; color: var(--text); }
+.jn-admin h3 { margin: 22px 0 8px; font-size: 15px; } .jn-admin > .seg { margin: 8px 0 14px; } .jn-edit li { padding: 14px 0; border-top: 1px solid var(--border); } .jn-edit p { margin: 6px 0 0; } .jn-give { flex-wrap: wrap; } .jn-give select { flex: 0 1 220px; min-width: 0; }
+.jn-list > li.card { flex-direction: row; } .jn-list > li > div { text-align: left; } .jn-inside .unlock-ladder .card { width: 100%; }
+.jn-admin .jn-tabs button { padding: 8px 12px; } .jn-admin .note-list > li > .btn { display: flex; width: max-content; margin-top: 4px; }
+@media (max-width: 640px) { .jn-list > li.card:has(> .btn) { flex-wrap: wrap; } .jn-list > li.card > .btn { margin-left: 58px; } .jn-edit .settings-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .jn-edit .settings-row > :first-child { grid-column: 1 / -1; } }
+.jn-edit li > .settings-field { margin-top: 10px; }
+
+/* The last look before paying, and automatic renewal. */
+.buy-sheet { display: grid; gap: 12px; max-width: 440px; } .buy-sheet h3, .buy-sheet p { margin: 0; }
+.buy-choice { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; } .buy-choice legend { padding: 0; margin-bottom: 8px; font-size: 13px; color: var(--text-dim); }
+.buy-sheet .check-row { align-items: flex-start; font-size: 14.5px; line-height: 1.4; } .buy-sheet .check-row input { flex: none; margin-top: 3px; }
+.buy-code { display: flex; gap: 8px; } .buy-code input { flex: 1; min-width: 0; text-transform: uppercase; } .buy-code input::placeholder { text-transform: none; }
+.buy-code-on { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.buy-sum { margin: 0; display: grid; gap: 6px; } .buy-sum div { display: flex; justify-content: space-between; gap: 12px; color: var(--text-dim); } .buy-sum dd { margin: 0; }
+.buy-sum .total { padding-top: 8px; border-top: 1px solid var(--border); color: var(--text); font-weight: 650; font-size: 17px; }
+.buy-renew em { display: block; margin-top: 3px; font-style: normal; font-size: 13px; color: var(--text-dim); }
+.settings-body .plan-renew, .plan-renew { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 16px; } .plan-renew > span { flex: 1 1 200px; min-width: 0; }
+.plan-renew em { display: block; margin-top: 2px; font-style: normal; font-size: 13px; color: var(--text-dim); }
+.admin-codes .buy-choice { grid-auto-flow: row; } .admin-codes form.price-row { align-items: end; }
+.buy-sheet .modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }

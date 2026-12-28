@@ -135,7 +135,7 @@ function PaySoonList({ withJobs }) {
 
 // A worker's bank account, which Paystack pays job money into. Adding or
 // changing it takes a code from the member's email; a change takes effect
-// 24 hours later and can be cancelled until then (server/payments.js).
+// some hours later (founders set how many) and can be cancelled until then (server/payments.js).
 const fmtWhen = (t) => new Date(t).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 function PayoutCode({ pending, onSaved }) {
@@ -157,7 +157,7 @@ function PayoutCode({ pending, onSaved }) {
   )
 }
 
-function PayoutForm({ current, pending, onSaved }) {
+function PayoutForm({ current, pending, hours, onSaved }) {
   const [banks, setBanks] = useState(null)
   const [bankCode, setBankCode] = useState('')
   const [account, setAccount] = useState('')
@@ -198,7 +198,7 @@ function PayoutForm({ current, pending, onSaved }) {
     <form className="settings-form" onSubmit={submit}>
       <BankPicker banks={banks} value={bankCode} onChange={setBankCode} />
       {banksError && <p className="auth-error" role="alert">{banksError}</p>}
-      <Field label="Account number" hint={current ? 'We check the name on the account with your bank and email you a code. The change takes effect 24 hours later.' : '10 digits. We check the name on the account with your bank and email you a code.'}>
+      <Field label="Account number" hint={current ? `We check the name on the account with your bank and email you a code. The change takes effect ${hours} hours later.` : '10 digits. We check the name on the account with your bank and email you a code.'}>
         <input value={account} onChange={(e) => setAccount(e.target.value.replace(/\D/g, '').slice(0, 10))} inputMode="numeric" placeholder="0123456789" required />
       </Field>
       <div className="settings-actions">
@@ -242,7 +242,7 @@ function Payments() {
   return (
     <>
       <Block title="Get paid for jobs" sub="When you do a paid Quick Job, the full agreed price goes straight to this account. VOIDAJ takes no cut and never holds the money.">
-        <PayoutForm current={me.payout} pending={me.pendingPayout} onSaved={setMe} />
+        <PayoutForm current={me.payout} pending={me.pendingPayout} hours={me.payoutHours} onSaved={setMe} />
       </Block>
 
       <Block title="Card for hiring" sub="Saved securely by Paystack. It’s only charged when a job you hired for is done: the agreed price plus the card processing fee. It can’t be removed while a job you hired for is still going, but you can replace it.">

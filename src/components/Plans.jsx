@@ -2,6 +2,8 @@
 // Plans, where a founder types what everything costs. Nothing is for sale
 // until it has a price there.
 import { AdminPaySafety } from './AdminPaySafety.jsx'
+import { AdminCodes } from './AdminCodes.jsx'
+import { BuySheet, Renewal } from './BuySheet.jsx'
 import { useEffect, useState } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
 import { useApp } from '../state.jsx'
@@ -113,7 +115,7 @@ function ExtraRoom({ slots, offer, me, buy, busy }) {
         : <>
           <p className="meta-dim">{total} more {total === 1 ? s.one : s.many}, {LASTS[s.days]}.{s.days ? ' It doesn’t renew by itself.' : ''}</p>
           {!offer.canPay ? <p className="plan-price"><b>{money(s.price * count, offer.currency)}</b></p>
-            : <button type="button" className="btn primary" disabled={!!busy} onClick={() => buy('slot', () => api.slotCheckout(s.id, count))}>{busy === 'slot' ? 'One moment…' : `Add for ${money(s.price * count, offer.currency)}`}</button>}
+            : <button type="button" className="btn primary" disabled={!!busy} onClick={() => buy({ kind: 'slot', id: s.id, title: `${total} more ${total === 1 ? s.one : s.many}`, line: `Yours ${LASTS[s.days]}.`, price: s.price * count, start: (x) => api.slotCheckout(s.id, count, x) })}>Add for {money(s.price * count, offer.currency)}</button>}
         </>}
     </section>
   )
@@ -125,7 +127,7 @@ function Extras({ addons, offer, me, buy, busy }) {
   return (
     <section className="card plan-extra">
       <h3>Just want one extra?</h3>
-      <p className="meta-dim">You don’t need a plan for these. Nothing renews by itself.</p>
+      <p className="meta-dim">You don’t need a plan for these. These don’t renew by themselves.</p>
       <ul className="addon-list">
         {addons.map((a) => {
           const until = me.addons[a.id]
@@ -136,7 +138,7 @@ function Extras({ addons, offer, me, buy, busy }) {
               {me.planHas[a.id] ? <i className="plan-state">In your plan</i>
                 : done ? <i className="plan-state">You have this</i>
                   : !offer.canPay ? <b>{money(a.price, offer.currency)} {LASTS[a.days]}</b>
-                    : <button type="button" className="btn ghost small" disabled={!!busy} aria-label={`${a.name}: ${money(a.price, offer.currency)} ${LASTS[a.days]}`} onClick={() => buy(`addon-${a.id}`, () => api.addonCheckout(a.id))}>{busy === `addon-${a.id}` ? 'One moment…' : `${until ? 'Add more time' : 'Get it'} · ${money(a.price, offer.currency)} ${LASTS[a.days]}`}</button>}
+                    : <button type="button" className="btn ghost small" disabled={!!busy} aria-label={`${a.name}: ${money(a.price, offer.currency)} ${LASTS[a.days]}`} onClick={() => buy({ kind: 'addon', id: a.id, title: a.name, line: `${a.about} Yours ${LASTS[a.days]}.`, price: a.price, start: (x) => api.addonCheckout(a.id, x) })}>{`${until ? 'Add more time' : 'Get it'} · ${money(a.price, offer.currency)} ${LASTS[a.days]}`}</button>}
             </li>
           )
         })}
@@ -153,6 +155,7 @@ export function PlanSettings() {
   const [offer, setOffer] = useState(null)
   const [period, setPeriod] = useState('month')
   const [busy, setBusy] = useState('')
+  const [item, setItem] = useState(null) // what they're about to buy
   const [error, setError] = useState('')
   const load = () => api.myPlan().then((d) => { setMe(d); setUser(d.user) }).catch((e) => setError(e.message))
   useEffect(() => { load(); api.prices().then(setOffer).catch((e) => setError(e.message)) }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -163,13 +166,16 @@ export function PlanSettings() {
   const periods = ['month', 'year'].filter((k) => offer.compare.some((p) => p[k]))
   const by = periods.includes(period) ? period : periods[0] || 'month'
   const rank = offer.compare.find((p) => p.id === (me.plan || 'basic'))?.rank ?? 0
-  const buy = async (what, start) => {
+  const buy = (item) => {
     if (notes.blocked) { setError('Read the notice above the prices and tick the box first.'); return }
-    setBusy(what); setError('')
-    try { const { url } = await start(); window.location.assign(url) } catch (e) { setError(e.message); setBusy('') }
+    setError(''); setItem(item)
   }
+  const planItem = (p, mine) => ({ kind: 'plan', id: p.id, plan: p.name, period: by, title: `${p.name}, one ${by}`, price: p[by], credit: me.credits?.[`${p.id}_${by}`] || 0,
+    line: mine ? `Added to the end of what you have.` : p.rank > rank ? 'Starts as soon as you’ve paid.' : `Starts when ${me.name} ends.`,
+    // Renewing is for the plan they'll be on, so not for one that waits.
+    canRenew: me.renewals && p.rank >= rank && !(me.renewal && mine), start: (x) => api.planCheckout(p.id, by, x) })
   const cancel = async (off) => {
-    if (off && !(await askConfirm({ title: `Cancel ${me.name}?`, body: `You keep it until ${date(me.planUntil)}, and nothing you made is deleted. After that you’re on ${me.next[0]?.name || 'Basic'}.`, confirm: 'Cancel plan', cancel: 'Keep it' }))) return
+    if (off && !(await askConfirm({ title: `Cancel ${me.name}?`, body: `You keep it until ${date(me.renewal?.paidUntil || me.planUntil)}, and nothing you made is deleted. After that you’re on ${me.next[0]?.name || 'Basic'}.`, confirm: 'Cancel plan', cancel: 'Keep it' }))) return
     setBusy('cancel'); setError('')
     try { await api.cancelPlan(off); await load() } catch (e) { setError(e.message) }
     setBusy('')
@@ -177,7 +183,8 @@ export function PlanSettings() {
   const end = !me.plan ? 'Free, for as long as you like.'
     : me.cancelled ? `Cancelled. You keep it until ${date(me.planUntil)}.`
       : me.next[0] ? `Until ${date(me.planUntil)}, then ${me.next[0].name} until ${date(me.next[0].until)}.`
-        : `Renew by ${date(me.planUntil)} to keep it. Nothing is charged by itself; we’ll email you 3 days before.`
+        : me.renewal ? (me.renewal.paidUntil ? `Paid until ${date(me.renewal.paidUntil)}.` : `Until ${date(me.planUntil)}, then it renews.`)
+        : `Until ${date(me.planUntil)}. We’ll email you 3 days before it ends.`
   return (
     <div className="plan-page">
       <PaidNote state={paidPlan || paidSlot || paidAddon}>Payment received. Thank you!</PaidNote>
@@ -187,6 +194,7 @@ export function PlanSettings() {
           <em>{me.period ? `Paid by the ${me.period}. ` : ''}{end}</em></span>
         {me.plan && <button type="button" className="btn ghost small" disabled={!!busy} onClick={() => cancel(!me.cancelled)}>{me.cancelled ? 'Keep my plan' : 'Cancel plan'}</button>}
       </section>
+      <Renewal me={me} offer={offer} onChange={load} />
       <Usage me={me} offer={offer} />
       {me.allowances.insights && <Insights />}
 
@@ -212,16 +220,17 @@ export function PlanSettings() {
                 {p.id === 'basic' && <li><Icon name="check" size={14} /> Posting, messages, communities, events, jobs and finding people and businesses</li>}
                 {lines.map((e) => <li key={e.id}><Icon name="check" size={14} /> {says(e, p.gives[e.id])}</li>)}
               </ul>
-              {p.id !== 'basic' && offer.canPay && <button type="button" className={`btn ${p.rank >= rank ? 'primary' : 'ghost'}`} disabled={!!busy || !p[by]} onClick={() => buy(p.id, () => api.planCheckout(p.id, by))}>
-                {!p[by] ? 'Not on sale yet' : busy === p.id ? 'One moment…' : mine ? `Add another ${by}` : p.rank > rank ? `Get ${p.name}` : `Move to ${p.name} after`}</button>}
+              {p.id !== 'basic' && offer.canPay && <button type="button" className={`btn ${p.rank >= rank ? 'primary' : 'ghost'}`} disabled={!!busy || !p[by]} onClick={() => buy(planItem(p, mine))}>
+                {!p[by] ? 'Not on sale yet' : mine ? `Add another ${by}` : p.rank > rank ? `Get ${p.name}` : `Move to ${p.name} after`}</button>}
             </section>
           )
         })}
       </div>}
-      {offer.compare.length > 1 && <p className="meta-dim">Moving up starts as soon as you’ve paid, and any time left on your old plan is kept for afterwards. Moving down starts when your current plan ends. When a plan ends you only lose its tools: your communities, businesses, events, listings and anything you bought on its own stay.</p>}
+      {offer.compare.length > 1 && <p className="meta-dim">Moving up starts as soon as you’ve paid, and you choose whether time left on your old plan is kept for afterwards or taken off the price. Moving down starts when your current plan ends. When a plan ends you only lose its tools: your communities, businesses, events, listings and anything you bought on its own stay.</p>}
       {offer.addons?.length > 0 && <Extras addons={offer.addons} offer={offer} me={me} buy={buy} busy={busy} />}
       {offer.slots.some(shown) && <ExtraRoom slots={offer.slots.filter(shown)} offer={offer} me={me} buy={buy} busy={busy} />}
       {error && <p className="auth-error" role="alert">{error}</p>}
+      {item && <BuySheet item={item} me={me} currency={offer.currency} onClose={() => setItem(null)} />}
       <section className="card plan-receipts">
         <h3>Payment history</h3>
         {me.purchases.length === 0 ? <p className="meta-dim">Nothing yet.</p>
@@ -452,6 +461,7 @@ export function AdminPrices() {
       )}
     </form>
     <AdSizes key={JSON.stringify(d.adSettings)} d={d} setD={setD} />
+    <AdminCodes />
     <AdminPaySafety />
     <TicketRates d={d} setD={setD} />
     </>

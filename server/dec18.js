@@ -6,6 +6,7 @@ import crypto from 'crypto'
 import q, { getUserById, publicUser } from './db.js'
 import { requireAuth } from './auth.js'
 import { entitlementsFor } from './plans.js'
+import { useCredit } from './journey-credits.js'
 import * as guard from './guard.js'
 import { wantsEmail, offLink, offHeaders } from './email-choices.js'
 import { push } from './alerts.js'
@@ -297,8 +298,9 @@ export function dec18Routes(app, { err, requireAdmin, cleanMediaLinks }) {
     const p = await q.get('SELECT id, author_id, hidden, active_until FROM posts WHERE id = ?', String(req.params.id).slice(0, 80))
     if (!p || p.author_id !== req.userId) return err(res, 404, 'Post not found.')
     const has = await entitlementsFor(req.userRow)
-    if (!has.renewPosts) return err(res, 403, 'Renewing a post comes with a paid plan. See Settings → Subscription & Plans. You can still bring a post back from your archive for free.', { code: 'plan_limit' })
     if (Number(p.hidden) || !p.active_until) return err(res, 400, 'This post doesn’t have an end date to renew.')
+    // Without a plan, a Keep Active reward does it once (server/journey.js).
+    if (!has.renewPosts && !(await useCredit(req.userId, 'keep', 'A post'))) return err(res, 403, 'Renewing a post comes with a paid plan. See Settings → Subscription & Plans. You can still bring a post back from your archive for free.', { code: 'plan_limit' })
     const activeUntil = Math.max(Number(p.active_until), now() + has.postDays * DAY)
     await q.run('UPDATE posts SET active_until = ?, expiry_noticed = 0 WHERE id = ?', activeUntil, p.id)
     res.json({ ok: true, activeUntil })

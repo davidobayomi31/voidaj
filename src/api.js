@@ -459,7 +459,7 @@ export const checkInTicket = (id, code) => req(`${ticketsOf(id)}/check-in`, { me
 export const eventTicketsIHold = () => req('/me/tickets').then((d) => d.events)
 
 export const prices = () => req('/prices')
-export const planCheckout = (plan, period) => req('/plans/checkout', { method: 'POST', body: { plan, period } })
+export const planCheckout = (plan, period, extra) => req('/plans/checkout', { method: 'POST', body: { plan, period, ...extra } })
 export const myPlan = () => req('/me/plan')
 export const saveAdSettings = (body, currency) => req(`/admin/ad-settings?currency=${currency}`, { method: 'PUT', body })
 export const adminPrices = (currency = 'NGN') => req(`/admin/prices?currency=${currency}`)
@@ -478,12 +478,12 @@ export const knownPeople = () => req('/people/known').then((d) => d.people)
 export const chatPreview = (id) => req(`/communities/${id}/chat-preview`).then((d) => d.messages)
 
 // ── Dec 24, evening: subscriptions, business team ──
-export const slotCheckout = (entitlement, quantity) => req('/slots/checkout', { method: 'POST', body: { entitlement, quantity } })
-export const bumpListing = (id) => req(`/jobs/${encodeURIComponent(id)}/bump`, { method: 'POST' })
+export const slotCheckout = (entitlement, quantity, extra) => req('/slots/checkout', { method: 'POST', body: { entitlement, quantity, ...extra } })
+export const bumpListing = (id, reward = false) => req(`/jobs/${encodeURIComponent(id)}/bump`, { method: 'POST', body: { reward } })
 export const cancelPlan = (cancelled) => req('/plans/cancel', { method: 'POST', body: { cancelled } })
 export const saveTicketRate = (body) => req('/admin/ticket-rates', { method: 'PUT', body })
 export const removeTicketRate = (scope, ref) => req(`/admin/ticket-rates/${scope}/${encodeURIComponent(ref)}`, { method: 'DELETE' })
-export const addonCheckout = (addon) => req('/addons/checkout', { method: 'POST', body: { addon } })
+export const addonCheckout = (addon, extra) => req('/addons/checkout', { method: 'POST', body: { addon, ...extra } })
 export const eventInsights = (id) => req(`/events/${encodeURIComponent(id)}/insights`)
 export const setLook = (body) => req('/me/look', { method: 'PUT', body }).then((d) => d.user)
 export const saveAdminPlans = (body) => req('/admin/plans', { method: 'PUT', body })
@@ -552,3 +552,22 @@ export const testMailing = (id) => req(`/admin/mailings/${id}/test`, { method: '
 export const sendMailing = (id, body) => req(`/admin/mailings/${id}/send`, { method: 'POST', body })
 export const stopMailing = (id) => req(`/admin/mailings/${id}/stop`, { method: 'POST' })
 export const deleteMailing = (id) => req(`/admin/mailings/${id}`, { method: 'DELETE' })
+
+// ── Dec 28: VOIDAJ Journey (server/journey.js) ──
+export const journeyLevels = () => req('/journey')
+export const myJourney = () => req('/me/journey')
+export const claimReward = (id) => req(`/me/journey/claim/${id}`, { method: 'POST' })
+export const wearFrame = (id) => req('/me/journey/frame', { method: 'PUT', body: { id } })
+export const adminJourney = () => req('/admin/journey')
+export const saveJourney = (part, value) => req(`/admin/journey/${part}`, { method: 'PUT', body: { value } })
+export const decideInvite = (id, body) => req(`/admin/journey/invites/${id}`, { method: 'POST', body })
+export const journeyPerson = (who) => req(`/admin/journey/person?who=${encodeURIComponent(who)}`)
+export const journeyAct = (id, body) => req(`/admin/journey/person/${id}`, { method: 'POST', body })
+
+// Discount codes, renewals and plans the team gives (server/plan-money.js).
+export const checkCode = (code) => req('/codes/check', { method: 'POST', body: { code } })
+export const setRenewal = (body) => req('/plans/renewal', { method: 'POST', body })
+export const adminCodes = () => req('/admin/codes')
+export const addCode = (body) => req('/admin/codes', { method: 'POST', body })
+export const switchCode = (id, on) => req(`/admin/codes/${id}`, { method: 'PUT', body: { on } })
+export const givePlan = (body) => req('/admin/plan-gifts', { method: 'POST', body })

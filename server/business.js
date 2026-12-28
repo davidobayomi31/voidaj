@@ -20,6 +20,7 @@ import * as guard from './guard.js'
 import { refusal } from './privacy.js'
 import { PROMO_DAYS, currencyFor, priceOf, checkout, sells } from './pricing.js'
 import { entitlementsFor, can, needsRoom, LOOKS } from './plans.js'
+import { useCredit, giveBack, creditsOf } from './journey-credits.js'
 import { requireAuth } from './auth.js'
 import { currencyOf } from './countries.js'
 import { notice } from './dec18.js'
@@ -368,7 +369,7 @@ export function businessRoutes(app) {
   app.get('/api/promotions/offer', requireAuth, async (req, res) => {
     const prices = {}
     for (const d of PROMO_DAYS) prices[d] = await priceOf(`promo_${d}`, currencyFor(req.userRow))
-    res.json({ prices, currency: currencyFor(req.userRow), freeLeft: await freeLeft(req.userRow), freeDays: (await entitlementsFor(req.userRow)).promoDays })
+    res.json({ prices, currency: currencyFor(req.userRow), rewards: (await creditsOf(req.userId, 'promo')).map((c) => ({ days: c.amount, n: c.n })), freeLeft: await freeLeft(req.userRow), freeDays: (await entitlementsFor(req.userRow)).promoDays })
   })
   app.post('/api/businesses/:id/promote', requireAuth, async (req, res) => {
     const row = await owned(req, res, { teamToo: true }); if (!row) return
@@ -385,7 +386,10 @@ export function businessRoutes(app) {
     const price = await priceOf(`promo_${days}`, currency)
     const planned = price && days <= (await entitlementsFor(req.userRow)).promoDays && await freeLeft(req.userRow) > 0
     const meta = { businessId: row.id, listingId: listing.id, goal: b.goal, audience: b.audience, days }
-    if (price && !planned) {
+    // A free promotion from Journey covers one that would cost money.
+    const credit = price && !planned && b.reward ? await useCredit(req.userId, 'promo', listing.title, { atLeast: days }) : null
+    if (b.reward && price && !planned && !credit) return err(res, 409, 'You don’t have a free promotion for that many days.')
+    if (price && !planned && !credit) {
       if (await guard.over(`buy:${req.userId}`, { max: 20, windowMs: 3600000 })) return err(res, 429, 'That’s a lot of attempts. Try again in a while.')
       await guard.record(`buy:${req.userId}`)
       try {
@@ -393,7 +397,8 @@ export function businessRoutes(app) {
         return res.json(await c.start())
       } catch (e) { return err(res, e.status || 500, e.message) }
     }
-    const id = await startPromotion(q, meta, planned ? 'plan' : '')
+    let id
+    try { id = await startPromotion(q, meta, planned ? 'plan' : credit ? 'reward' : '') } catch (e) { if (credit) await giveBack(credit); throw e }
     res.json({ promotion: await serializePromotion(await q.get('SELECT * FROM business_promotions WHERE id = ?', id)) })
   })
 

@@ -88,7 +88,7 @@ export function PostActions({ post, onDeleted, onHidden, onEdited, size = 15 }) 
           {/* Keep Active: a public post leaves the feed after a while. */}
           {mine && !confirm && post.activeUntil && !post.archived && (renewed
             ? <div className="report-menu-head" role="status">Stays up until {day(renewed)}.</div>
-            : user.planGives?.renewPosts && <button type="button" className="report-reason" disabled={busy} onClick={renew}><Icon name="clock" size={14} /> {busy ? 'Renewing…' : 'Keep it up longer'}</button>)}
+            : (user.planGives?.renewPosts || user.credits?.keep > 0) && <button type="button" className="report-reason" disabled={busy} onClick={renew}><Icon name="clock" size={14} /> {busy ? 'Renewing…' : user.planGives?.renewPosts ? 'Keep it up longer' : 'Keep it up longer, with your reward'}</button>)}
           {mine ? (confirm ? (
             <>
               <div className="report-menu-head">Delete this post? You can get it back for a few days in Settings → Data.</div>

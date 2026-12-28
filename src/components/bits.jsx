@@ -20,9 +20,9 @@ const LiveBadge = () => <span className="live-badge"><span className="live-dot" 
 
 // A member who's been around in the last few minutes gets a blinking green
 // dot on their avatar. `active` comes from the API (see publicUser).
-// `ring: 'gold'` (a Community Pillar referral unlock) adds a gold ring.
+// `ring: 'gold'` (a Connector referral unlock) adds a gold ring.
 // `level` adds the citizen-level badge in the corner. Levels are 0-based on
-// the server (New Citizen is 0), so it shows one higher to read as "Lv 1".
+// the server (Explorer is 0), so it shows one higher to read as "Lv 1".
 export function Avatar({ user, size = 40, level = false }) {
   const color = user.color || '#888'
   const initials = user.name.split(' ').map((w) => w[0]).slice(0, 2).join('')
@@ -34,7 +34,7 @@ export function Avatar({ user, size = 40, level = false }) {
   const showLevel = lv && (chosen === 'level' ? size >= 34 : level && !chosen)
   return (
     <div
-      className={`avatar ${user.ring === 'gold' ? 'ring-gold' : ''}`}
+      className={`avatar ${user.ring ? `ring-${user.ring}` : ''}`}
       style={{
         width: size, height: size, fontSize: size * 0.38,
         background: `linear-gradient(135deg, ${color}33, ${color}18)`,

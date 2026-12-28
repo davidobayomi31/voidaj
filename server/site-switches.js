@@ -28,9 +28,12 @@ export const SWITCHES = [
   { id: 'verification', label: 'Verification', about: 'ID checks and asking for the blue check.', cant: 'Verification is paused', routes: ['post /api/verification', 'post /api/verification/requests'] },
   { id: 'promotions', label: 'Adverts and promotions', about: 'New adverts, promoted listings and bumps.', cant: 'Adverts and promotions are paused', routes: ['post /api/ads', 'post /api/ads/:id/pay', 'post /api/businesses/:id/promote', 'post /api/jobs/:id/bump'] },
   { id: 'keepactive', label: 'Keep Active', about: 'Renewing a post before it leaves the feed.', cant: 'Renewing posts is paused', routes: ['post /api/posts/:id/renew'] },
+  { id: 'journey', label: 'Journey rewards', about: 'Claiming and using rewards. Levels and achievements still show.', cant: 'Rewards are paused', routes: ['post /api/me/journey/claim/:id'] },
   { id: 'tickets', group: 'money', label: 'Ticket sales', about: 'Buying tickets. Tickets already bought still work.', cant: 'Ticket sales are paused', routes: ['post /api/events/:id/tickets/checkout'] },
   { id: 'plans', group: 'money', label: 'Buying a plan', about: 'New Pro and Prime payments. Paid plans carry on.', cant: 'Buying a plan is paused', routes: ['post /api/plans/checkout'] },
   { id: 'extras', group: 'money', label: 'Buying single extras', about: 'More room and single tools.', cant: 'Buying extras is paused', routes: ['post /api/slots/checkout', 'post /api/addons/checkout'] },
+  { id: 'codes', group: 'money', label: 'Discount codes', about: 'Using a code. Everything can still be bought at its full price.', cant: 'Discount codes are paused', routes: [] },
+  { id: 'renewals', group: 'money', label: 'Automatic renewals', about: 'Charging people who agreed to renew. While it’s off nobody is charged; a plan that runs out meanwhile simply ends.', cant: 'Automatic renewal is paused', routes: [] },
   { id: 'payouts', group: 'money', label: 'Bank account changes', about: 'Adding or changing the account someone is paid into.', cant: 'Bank account changes are paused', routes: ['post /api/payments/payout', 'post /api/payments/payout/confirm'] },
 ]
 const SWITCH = Object.fromEntries(SWITCHES.map((s) => [s.id, s]))

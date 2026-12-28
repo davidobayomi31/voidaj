@@ -10,7 +10,7 @@ const { TIERS } = vi.hoisted(() => ({ TIERS: [
   { tier: 1, name: 'Resident', friends: 5, unlocks: [{ id: 'photo-filters', name: '4 more photo filters', blurb: '' }, { id: 'custom-title', name: 'A custom profile title', blurb: '' }] },
   { tier: 2, name: 'Neighbour', friends: 15, unlocks: [{ id: 'disappearing-messages', name: 'Disappearing messages', blurb: '' }, { id: 'status-extras', name: 'Status extras', blurb: '' }] },
   { tier: 3, name: 'Local Voice', friends: 30, unlocks: [{ id: 'start-community', name: 'Start a community', blurb: '' }, { id: 'free-promotion', name: 'A free promotion every month', blurb: '' }] },
-  { tier: 4, name: 'Community Pillar', friends: 50, unlocks: [{ id: 'live-first', name: 'Host Live rooms first', blurb: '' }, { id: 'gold-ring', name: 'A gold profile ring', blurb: '' }] },
+  { tier: 4, name: 'Connector', friends: 50, unlocks: [{ id: 'live-first', name: 'Host Live rooms first', blurb: '' }, { id: 'gold-ring', name: 'A gold profile ring', blurb: '' }] },
 ] }))
 
 vi.mock('../state.jsx', () => ({ useApp: () => ({ user: null, loading: false }) }))

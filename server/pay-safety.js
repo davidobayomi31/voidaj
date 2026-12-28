@@ -14,8 +14,13 @@ const err = (res, code, msg) => res.status(code).json({ error: msg })
 const DAY = 86400000
 const ALLOWED_FOR = 2 * DAY
 // Amounts are in naira; tries is checkouts started within `minutes`.
-export const PAY_DEFAULTS = { stop: false, checks: false, one: 50000, day: 100000, first: 25000, tries: 5, minutes: 15 }
-const BOUNDS = { one: [100, 1e8], day: [100, 1e8], first: [100, 1e8], tries: [1, 100], minutes: [1, 1440] }
+// `cool` is how long to wait after too many tries, `open` checkouts open at
+// once, `buys` purchases in a day. These three always apply, checks or not:
+// `pending` minutes before an unfinished payment is looked up, `grace` days a
+// plan stays on while a renewal is retried, and `payout` hours before a new
+// bank account takes over.
+export const PAY_DEFAULTS = { stop: false, checks: false, one: 50000, day: 100000, first: 25000, tries: 5, minutes: 15, cool: 30, open: 2, buys: 10, pending: 30, grace: 3, payout: 48 }
+const BOUNDS = { one: [100, 1e8], day: [100, 1e8], first: [100, 1e8], tries: [1, 100], minutes: [1, 1440], cool: [0, 1440], open: [1, 20], buys: [1, 1000], pending: [10, 1440], grace: [0, 30], payout: [24, 336] }
 export const STOPPED = 'Payments are paused for a short while. Nothing was taken. Please try again later.'
 
 export async function paySafety() {
@@ -32,12 +37,19 @@ export async function checkPurchase(user, { kind, itemId = '', amount, currency 
   if (!s.checks) return
   const now = Date.now()
   const { n } = await q.get('SELECT COUNT(*)::int AS n FROM purchases WHERE user_id = ? AND created_at > ?', user.id, now - s.minutes * 60000)
-  if (n >= s.tries) stop('That’s a lot of payment attempts in a short time. Wait a little, then try again.', 429)
+  const cool = await q.get('SELECT MAX(at) AS at FROM rate_hits WHERE key = ?', `pay-cool:${user.id}`)
+  if (n >= s.tries || Number(cool?.at) > now - s.cool * 60000) {
+    if (n >= s.tries && s.cool && !(Number(cool?.at) > now - s.cool * 60000)) await q.run('INSERT INTO rate_hits (key, at) VALUES (?, ?)', `pay-cool:${user.id}`, now)
+    stop(`That’s a lot of payment attempts in a short time. Wait ${s.cool ? `up to ${s.cool} minutes` : 'a little'}, then try again.`, 429)
+  }
+  // Going back to the same thing is one checkout, however often it's opened.
+  const open = await q.get("SELECT COUNT(DISTINCT (kind, item_id))::int AS n FROM purchases WHERE user_id = ? AND status = 'pending' AND created_at > ? AND NOT (kind = ? AND item_id = ?) AND COALESCE(meta, '') NOT LIKE '%\"renewal\":true%'", user.id, now - 30 * 60000, kind, itemId)
+  if (open.n >= s.open) stop(`You have ${open.n} other payments open. Finish one, or wait half an hour, then try again.`, 429)
   if (kind === 'ticket' || currency !== 'NGN') return
   const same = await q.get('SELECT * FROM payment_holds WHERE user_id = ? AND kind = ? AND item_id = ? AND amount >= ? ORDER BY created_at DESC LIMIT 1', user.id, kind, itemId, amount)
   if (same?.status === 'allowed' && Number(same.decided_at) > now - ALLOWED_FOR) return
   const spent = Number((await q.get("SELECT COALESCE(SUM(amount), 0)::bigint AS n FROM purchases WHERE user_id = ? AND status = 'paid' AND kind <> 'ticket' AND currency = 'NGN' AND paid_at > ?", user.id, now - DAY)).n)
-  const reason = amount > s.one * 100 ? 'one' : spent + amount > s.day * 100 ? 'day' : Number(user.created_at) > now - DAY && spent + amount > s.first * 100 ? 'first' : ''
+  const reason = amount > s.one * 100 ? 'one' : spent + amount > s.day * 100 ? 'day' : Number(user.created_at) > now - DAY && spent + amount > s.first * 100 ? 'first' : (await q.get("SELECT COUNT(*)::int AS n FROM purchases WHERE user_id = ? AND status = 'paid' AND kind <> 'ticket' AND paid_at > ?", user.id, now - DAY)).n >= s.buys ? 'buys' : ''
   if (!reason) return
   if (same?.status !== 'waiting') {
     await q.run("INSERT INTO payment_holds (id, user_id, kind, item_id, amount, label, reason, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting', ?)",

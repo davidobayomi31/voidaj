@@ -60,7 +60,7 @@ describe('publicUser', () => {
 })
 
 describe('levelTitle', () => {
-  it('names each level', () => expect(levelTitle(0)).toBe('New Citizen of VOIDAJ'))
+  it('names each level', () => expect(levelTitle(0)).toBe('Explorer of VOIDAJ'))
   it('clamps out-of-range levels instead of crashing', () => {
     expect(levelTitle(-3)).toBe(`${LEVELS[0].name} of VOIDAJ`)
     expect(levelTitle(99)).toBe(`${LEVELS.at(-1).name} of VOIDAJ`)
