@@ -6,6 +6,7 @@
 //
 // When a plan ends, what's already saved stays: it can be opened, posted or
 // deleted, and what's scheduled still goes up. Only adding more stops.
+import { blockOn, blockedWords } from './enforcement.js'
 import q, { getUserById } from './db.js'
 import { requireAuth } from './auth.js'
 import { textAllowed } from './content-filter.js'
@@ -159,12 +160,14 @@ export function draftRoutes(app, { newPost, cleanMedia }) {
     for (const row of rows) {
       const user = await getUserById(row.user_id)
       if (!user || user.deleted_at) { await q.run('DELETE FROM post_drafts WHERE id = ?', row.id); continue }
-      if (user.suspended_at) { await q.run("UPDATE post_drafts SET state = 'draft', publish_at = NULL, problem = 'Your account was suspended at the time, so this wasn’t posted.' WHERE id = ?", row.id); continue }
+      if (user.suspended_at) { await q.run("UPDATE post_drafts SET state = 'draft', publish_at = NULL, problem = ? WHERE id = ?", `Your account was ${user.paused_at ? 'paused' : 'suspended'} at the time, so this wasn’t posted.`, row.id); continue }
+      const block = await blockOn(user.id, 'posting')
+      if (block) { await q.run("UPDATE post_drafts SET state = 'draft', publish_at = NULL, problem = ? WHERE id = ?", blockedWords(block, 'posting'), row.id); continue }
       const got = await post(row, { userId: user.id, userRow: user })
       if (got.code === 409) continue
       await (got.code === 200
         ? notice(user.id, { title: 'Your scheduled post is up', link: `/post/${got.body.post.id}`, email: false })
-        : notice(user.id, { title: 'Your scheduled post didn’t go up', body: `${got.body?.error || ''} It’s in your drafts.`.trim(), link: '/drafts' })).catch(() => {})
+        : notice(user.id, { title: 'Your scheduled post didn’t go up', body: `${got.body?.error || ''} It’s in your drafts.`.trim(), link: '/drafts', about: 'posts' })).catch(() => {})
     }
     return rows.length
   }

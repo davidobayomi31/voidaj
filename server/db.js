@@ -1532,6 +1532,47 @@ CREATE TABLE IF NOT EXISTS live_people (
   at BIGINT,
   PRIMARY KEY (stream_id, user_id)
 );
+-- Pausing or deleting your own account (server/account-care.js). Both set
+-- suspended_at too, so every list that leaves out suspended people leaves
+-- these out; paused_at says it was their choice, delete_after when it goes.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS paused_at BIGINT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS delete_after BIGINT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_until BIGINT;
+-- Recently deleted: what was removed, as it was, until purge_at. The row
+-- stays afterwards (without the content) as the record of what happened.
+CREATE TABLE IF NOT EXISTS recently_deleted (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  deleted_by TEXT NOT NULL,
+  title TEXT DEFAULT '',
+  data TEXT DEFAULT '',
+  state TEXT NOT NULL DEFAULT 'waiting',
+  deleted_at BIGINT NOT NULL,
+  purge_at BIGINT NOT NULL,
+  closed_at BIGINT,
+  closed_by TEXT
+);
+CREATE INDEX IF NOT EXISTS recently_deleted_owner ON recently_deleted (owner_id, state);
+CREATE INDEX IF NOT EXISTS recently_deleted_due ON recently_deleted (purge_at) WHERE state = 'waiting';
+-- Warnings, feature blocks and suspensions (server/enforcement.js).
+CREATE TABLE IF NOT EXISTS enforcement (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  features TEXT DEFAULT '[]',
+  reason TEXT DEFAULT '',
+  note TEXT DEFAULT '',
+  starts_at BIGINT NOT NULL,
+  ends_at BIGINT,
+  lifted_at BIGINT,
+  lifted_by TEXT,
+  created_by TEXT NOT NULL,
+  email_hash TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS enforcement_user ON enforcement (user_id, starts_at);
+CREATE INDEX IF NOT EXISTS enforcement_email ON enforcement (email_hash) WHERE email_hash <> '';
 `
 
 // ── Roles ────────────────────────────────────────────────────────────
@@ -1839,6 +1880,9 @@ export const DEFAULT_SETTINGS = {
   // Others don't see your Activity tab unless you switch it on (Nuel, Nov 27).
   activityPublic: false,
   notify: { messages: true, jobs: true, community: true, events: true, push: true },
+  // Emails you can switch off. News is off until someone asks for it; what an
+  // account can't do without (codes, receipts, warnings) isn't listed here.
+  email: { jobs: true, posts: true, news: false },
   // What Notifications leaves out (a plan tool, src/noticeKinds.js).
   noticeFilter: { off: [], from: 'everyone', communities: [] },
   reduceMotion: false,
@@ -1849,7 +1893,10 @@ export const DEFAULT_SETTINGS = {
 }
 export function readSettings(row) {
   const s = json(row?.settings, {})
-  return { ...DEFAULT_SETTINGS, ...s, notify: { ...DEFAULT_SETTINGS.notify, ...(s.notify || {}) } }
+  const notify = { ...DEFAULT_SETTINGS.notify, ...(s.notify || {}) }
+  // Job emails had no switch of their own until Dec 28: switching jobs off
+  // stopped them, and still does until the email switch is touched.
+  return { ...DEFAULT_SETTINGS, ...s, notify, email: { ...DEFAULT_SETTINGS.email, jobs: notify.jobs, ...(s.email || {}) } }
 }
 
 const AGE_ASKED_FROM = Date.UTC(2026, 10, 19, 16, 0, 0)

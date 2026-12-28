@@ -19,3 +19,16 @@
 .adform { max-width: none; max-height: none; overflow: visible; } .adform-steps { display: grid; gap: 14px; }
 .adform-step { display: grid; gap: 14px; padding: 18px; min-width: 0; } .adform-step h2 { margin: 0; font-size: 17px; } .adform-step .field { margin: 0; min-width: 0; } .adform-step .field > input { width: 100%; min-width: 0; font-size: 16px; }
 .adform-step .adform-swatches { gap: 10px; flex-wrap: wrap; } .adform-step .adform-swatches button { width: 34px; height: 34px; } .adform-step.adform-preview { max-width: none; } .adform-preview > :not(h2) { max-width: 280px; }
+
+/* Recently deleted, warnings and limits (AccountCare.jsx, AdminCare.jsx) */
+.care-rows { list-style: none; margin: 0; padding: 0; } .care-rows li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 0; border-top: 1px solid var(--border-soft, var(--border)); } .care-rows li:first-child { border-top: 0; }
+.care-row-text { flex: 1 1 200px; min-width: 0; display: grid; gap: 2px; } .care-row-text b { font-size: 15px; overflow-wrap: anywhere; } .care-row-text em { font-style: normal; font-size: 13px; color: var(--text-dim); overflow-wrap: anywhere; }
+.care-rows .link-btn, .settings-actions .link-btn { min-height: 36px; }
+.standing { flex-direction: row; align-items: center; gap: 14px; } .standing > svg { flex: none; color: var(--green); } .standing.limited > svg { color: #d97706; } .standing > div { display: grid; gap: 2px; }
+.standing-item p { margin: 0; overflow-wrap: anywhere; } .standing-item.lifted, .standing-item.ended { opacity: .75; } .standing-item > .btn { justify-self: start; align-self: flex-start; }
+.standing-what { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; } .standing-what li { padding: 5px 12px; border: 1px solid var(--border); border-radius: 999px; font-size: 13.5px; font-weight: 600; }
+.enforce { max-width: 520px; max-height: min(88vh, 88dvh); overflow-y: auto; } .enforce > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .enforce h3, .enforce h4 { margin: 0; overflow-wrap: anywhere; }
+.enforce-what { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; } .enforce-what .check-row { font-size: 15px; } .enforce-what legend { margin-bottom: 8px; padding: 0; }
+.care-days { display: grid; gap: 10px; margin-bottom: 14px; } .care-days label { display: flex; align-items: center; gap: 10px; } .care-days label > span:first-child { flex: 1; } .care-days input { width: 72px; min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }
+/* The admin tools row: names stay on one line, and it scrolls sideways when there are many */
+.fd-tools { max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; } .fd-tools::-webkit-scrollbar { display: none; } .fd-tools button { flex: 1 0 auto; white-space: nowrap; padding-inline: 14px; }

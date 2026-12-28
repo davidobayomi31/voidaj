@@ -12,6 +12,7 @@
 //
 // Payments aren't live, so promotions run free while VOIDAJ is in beta,
 // and the app says so. Verification is a flag set by an admin for now.
+import { deleteBusiness } from './account-care.js'
 import { notBySample } from './samples.js'
 import crypto from 'crypto'
 import q, { publicUser, getUserById } from './db.js'
@@ -22,6 +23,9 @@ import { requireAuth } from './auth.js'
 import { currencyOf } from './countries.js'
 import { notice } from './dec18.js'
 import { cleanCover } from './storage.js'
+
+// Accounts that are gone, suspended or paused: their pages don't show.
+const AWAY = '(SELECT id FROM users WHERE deleted_at IS NOT NULL OR suspended_at IS NOT NULL)'
 
 const uid = (p) => `${p}-${crypto.randomUUID().slice(0, 8)}`
 const now = () => Date.now()
@@ -216,8 +220,9 @@ export function businessRoutes(app) {
     if (city) { where.push('LOWER(city) = LOWER(?)'); args.push(clip(city, 40)) }
     if (needle) { where.push("(LOWER(name) LIKE ? OR LOWER(description) LIKE ?)"); args.push(`%${needle}%`, `%${needle}%`) }
     where.push(notBySample('owner_id'))
-    // A deleted account's businesses no longer show (Nuel, Dec 20).
-    where.push('owner_id NOT IN (SELECT id FROM users WHERE deleted_at IS NOT NULL)')
+    // A deleted account's businesses no longer show (Nuel, Dec 20), nor do
+    // those of someone suspended or paused.
+    where.push(`owner_id NOT IN ${AWAY}`)
     const rows = await q.all(`SELECT * FROM businesses WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT 60`, ...args)
     const list = await Promise.all(rows.map((r) => serializeBusiness(r, req.userId)))
     list.sort((a, b) => Number(b.promoted) - Number(a.promoted))
@@ -227,7 +232,7 @@ export function businessRoutes(app) {
   // How many businesses a city and its country have, for Home.
   app.get('/api/businesses/count', async (req, res) => {
     const row = await q.get(`SELECT COUNT(*) FILTER (WHERE LOWER(city) = LOWER(?))::int AS city, COUNT(*)::int AS country FROM businesses
-      WHERE COALESCE(country, 'NG') = ? AND ${notBySample('owner_id')} AND owner_id NOT IN (SELECT id FROM users WHERE deleted_at IS NOT NULL)`,
+      WHERE COALESCE(country, 'NG') = ? AND ${notBySample('owner_id')} AND owner_id NOT IN ${AWAY}`,
     clip(req.query.city, 40), clip(req.query.country, 2).toUpperCase() || 'NG')
     res.json(row)
   })
@@ -241,7 +246,7 @@ export function businessRoutes(app) {
   app.get('/api/businesses/promoted', async (req, res) => {
     const rows = await q.all(`SELECT l.*, b.country AS biz_country, b.name AS biz_name, b.logo AS biz_logo, b.city AS biz_city, b.verified AS biz_verified, b.category AS biz_category, b.category_other AS biz_category_other
       FROM business_promotions p JOIN business_listings l ON l.id = p.listing_id JOIN businesses b ON b.id = p.business_id
-      WHERE p.ends_at > ? AND ${notBySample('b.owner_id')} ${req.query.city ? 'AND (p.audience = \'nigeria\' OR LOWER(b.city) = LOWER(?))' : ''}
+      WHERE p.ends_at > ? AND ${notBySample('b.owner_id')} AND b.owner_id NOT IN ${AWAY} ${req.query.city ? 'AND (p.audience = \'nigeria\' OR LOWER(b.city) = LOWER(?))' : ''}
       ORDER BY p.starts_at DESC LIMIT 8`, now(), ...(req.query.city ? [clip(req.query.city, 40)] : []))
     const seen = new Set()
     res.json({
@@ -265,7 +270,7 @@ export function businessRoutes(app) {
   app.get('/api/businesses/:id', async (req, res, next) => {
     if (['mine', 'promoted', 'count'].includes(req.params.id)) return next()
     const row = await q.get('SELECT * FROM businesses WHERE id = ?', req.params.id)
-    if (!row) return err(res, 404, 'Business not found.')
+    if (!row || (row.owner_id !== req.userId && !req.userRow?.is_admin && await q.get(`SELECT 1 WHERE ? IN ${AWAY}`, row.owner_id))) return err(res, 404, 'Business not found.')
     // Every open by someone other than the owner counts as a view.
     if (row.owner_id !== req.userId) await q.run('UPDATE businesses SET views = views + 1 WHERE id = ?', row.id)
     res.json({ business: await serializeBusiness(row, req.userId, { full: true }) })
@@ -288,10 +293,8 @@ export function businessRoutes(app) {
 
   app.delete('/api/businesses/:id', requireAuth, async (req, res) => {
     const row = await owned(req, res, { adminToo: true }); if (!row) return
-    await q.run('DELETE FROM business_team WHERE business_id = ?', row.id)
-    for (const t of ['business_listings', 'business_follows', 'business_reviews', 'business_promotions']) await q.run(`DELETE FROM ${t} WHERE business_id = ?`, row.id)
-    await q.run('DELETE FROM businesses WHERE id = ?', row.id)
-    res.json({ ok: true })
+    const { days } = await deleteBusiness(row, req.userId)
+    res.json({ ok: true, days })
   })
 
   app.post('/api/businesses/:id/follow', requireAuth, async (req, res) => {

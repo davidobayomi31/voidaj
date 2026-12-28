@@ -2,6 +2,7 @@
 // glance, then every account in a sortable, searchable table that
 // downloads as a spreadsheet. Only accounts marked admin can open it (the
 // server checks; this page just explains if you aren't one).
+import { EnforceDialog, AdminDeleted } from '../components/AdminCare.jsx'
 import { AdminManage } from '../components/AdminManage.jsx'
 import { AdminPrices, money } from '../components/Plans.jsx'
 import { adWhere } from '../components/AdsRail.jsx'
@@ -66,7 +67,7 @@ const SECTIONS = [
   { id: 'finance', group: 'Money', icon: 'lock', label: 'Revenue & Finance', short: 'Finance', blurb: 'Founders and the developer: revenue, expenses and cash.', stats: true },
   { id: 'prices', group: 'Money', icon: 'wallet', label: 'Prices & Plans', short: 'Prices', blurb: 'What plans, adverts, promoted listings and tickets cost.' },
   { id: 'safety', group: 'Trust', icon: 'shield', label: 'Safety & Moderation', short: 'Safety', blurb: 'Reports, ID checks, disputes and possible fraud.',
-    tools: [['stats', 'Numbers'], ['reports', 'Reports'], ['tickets', 'Tickets'], ['verify', 'Verification'], ['bans', 'Suspended & banned'], ['ids', 'ID checks'], ['disputes', 'Job disputes']] },
+    tools: [['stats', 'Numbers'], ['reports', 'Reports'], ['tickets', 'Tickets'], ['verify', 'Verification'], ['bans', 'Limits & bans'], ['deleted', 'Deleted'], ['ids', 'ID checks'], ['disputes', 'Job disputes']] },
   { id: 'platform', group: 'System', icon: 'trending-up', label: 'Platform Performance', short: 'Platform', blurb: 'Errors, storage and alerts.' },
   { id: 'reports', group: 'System', icon: 'file-text', label: 'Reports & Exports', short: 'Exports', blurb: 'Download the numbers as spreadsheets.', stats: true },
   { id: 'settings', group: 'System', icon: 'settings', label: 'Dashboard Settings', short: 'Settings', blurb: 'Who can see what, the audit log, and company accounts.',
@@ -104,6 +105,7 @@ function AdminPage() {
   const showStats = current.tools ? tool === 'stats' : !!current.stats
   const stats = useFounderStats(filters, !!user?.isAdmin)
   const [overview, setOverview] = useState(null)
+  const [enforcing, setEnforcing] = useState(null)
 
   useEffect(() => {
     if (!user?.isAdmin) return
@@ -154,18 +156,12 @@ function AdminPage() {
 
   // Suspend (reversible) and ban (removes and blocks the email and username),
   // Nuel, Dec 3.
-  const suspend = async (u) => {
-    if (u.suspended) {
+  const unsuspend = async (u) => {
       if (!window.confirm(`Lift ${u.name}’s suspension? They can sign in again and their posts, takes and jobs come back.`)) return
       try { await api.adminUnsuspend(u.id); setUsers((list) => list.map((x) => (x.id === u.id ? { ...x, suspended: false, suspendedReason: '' } : x))) } catch (e) { window.alert(e.message) }
-      return
-    }
-    const reason = window.prompt(`Suspend ${u.name}? They can’t sign in, and their profile, posts, takes and open jobs are hidden until you lift it.\n\nReason (only admins see this):`, '')
-    if (reason === null) return
-    try { await api.adminSuspend(u.id, reason); setUsers((list) => list.map((x) => (x.id === u.id ? { ...x, suspended: true, suspendedReason: reason } : x))) } catch (e) { window.alert(e.message) }
   }
   const ban = async (u) => {
-    const reason = window.prompt(`Ban ${u.name}? Their account is removed, and ${u.email || 'their email'} and ${u.handle || 'their username'} can’t be used again. You can lift the ban later under Safety → Suspended & banned.\n\nReason (only admins see this):`, '')
+    const reason = window.prompt(`Ban ${u.name}? Their account is removed, and ${u.email || 'their email'} and ${u.handle || 'their username'} can’t be used again. You can lift the ban later under Safety → Limits & bans.\n\nReason (only admins see this):`, '')
     if (reason === null) return
     try { await api.adminBan(u.id, reason); setUsers((list) => list.filter((x) => x.id !== u.id)) } catch (e) { window.alert(e.message) }
   }
@@ -235,7 +231,7 @@ function AdminPage() {
         : tab === 'ads' ? (tool === 'approvals' ? <AdminAds /> : <AdsPromotions state={stats} />)
         : tab === 'finance' ? <Finance filters={filters} founder={!!stats.data?.founder} seesMoney={!!stats.data?.seesMoney} />
         : tab === 'prices' ? <AdminPrices />
-        : tab === 'safety' ? (tool === 'tickets' ? <AdminTickets /> : tool === 'verify' ? <AdminVerification /> : tool === 'reports' ? <SiteReports /> : tool === 'bans' ? <Bans /> : tool === 'ids' ? <AdminIdChecks /> : tool === 'disputes' ? <AdminDisputes /> : <SafetyStats state={stats} />)
+        : tab === 'safety' ? (tool === 'tickets' ? <AdminTickets /> : tool === 'deleted' ? <AdminDeleted /> : tool === 'verify' ? <AdminVerification /> : tool === 'reports' ? <SiteReports /> : tool === 'bans' ? <Bans /> : tool === 'ids' ? <AdminIdChecks /> : tool === 'disputes' ? <AdminDisputes /> : <SafetyStats state={stats} />)
         : tab === 'platform' ? <Platform />
         : tab === 'reports' ? <ReportsExports filters={filters} founder={!!stats.data?.seesMoney} label={stats.data?.period.label} />
         : tab === 'settings' ? (tool === 'accounts' ? <AdminAccounts /> : tool === 'map' ? <AdminMap /> : tool === 'footer' ? <AdminFooter /> : tool === 'policies' ? <AdminPolicies founder={!!stats.data?.founder} /> : tool === 'limits' ? <AdminLimits /> : tool === 'unlocks' ? <AdminUnlocks /> : <DashboardSettings />)
@@ -275,6 +271,7 @@ function AdminPage() {
                     <Link to={`/profile/${u.id}`} className="admin-name">{u.name}</Link>
                     <span className="meta-dim">{u.handle}{u.sample && ' · sample'}{u.admin && ' · admin'}{!u.onboarded && ' · didn’t finish sign-up'}</span>
                     {u.suspended && <span className="adm-suspended" title={u.suspendedReason || ''}>Suspended</span>}
+                    {u.paused && <span className="adm-suspended">{u.leaving ? 'Leaving' : 'Paused'}</span>}
                   </td>
                   <td>{u.email ? <a href={`mailto:${u.email}`}>{u.email}</a> : '—'}</td>
                   <td>{u.phone || '—'}</td>
@@ -287,8 +284,8 @@ function AdminPage() {
                   <td className="num">{u.jobsPosted}</td>
                   <td>{!u.admin && u.id !== user.id && (
                     <span className="adm-acts">
-                      <button type="button" className="link-btn" onClick={() => suspend(u)} aria-label={`${u.suspended ? 'Lift suspension for' : 'Suspend'} ${u.name}`}>
-                        <Icon name={u.suspended ? 'check' : 'clock'} size={13} /> {u.suspended ? 'Unsuspend' : 'Suspend'}
+                      <button type="button" className="link-btn" onClick={() => (u.suspended ? unsuspend(u) : setEnforcing(u))} aria-label={`${u.suspended ? 'Lift suspension for' : 'Warn, limit or suspend'} ${u.name}`}>
+                        <Icon name={u.suspended ? 'check' : 'shield'} size={13} /> {u.suspended ? 'Unsuspend' : 'Warn or limit'}
                       </button>
                       <button type="button" className="link-btn danger" onClick={() => ban(u)} aria-label={`Ban ${u.name}`}>
                         <Icon name="x" size={13} /> Ban
@@ -308,13 +305,13 @@ function AdminPage() {
                 <span className="adm-avatar" style={{ '--c': u.color || 'var(--brand)' }}>{u.photo ? <img src={u.photo} alt="" /> : (u.name || '?')[0]}</span>
                 <span className="adm-member-main">
                   <Link to={`/profile/${u.id}`} className="admin-name">{u.name}<NameBadges user={u} size={13} /></Link>
-                  <span className="meta-dim">{u.handle}{u.admin && ' · admin'}{u.sample && ' · sample'}{!u.onboarded && ' · didn’t finish sign-up'}{u.suspended && ' · suspended'}</span>
+                  <span className="meta-dim">{u.handle}{u.admin && ' · admin'}{u.sample && ' · sample'}{!u.onboarded && ' · didn’t finish sign-up'}{u.suspended && ' · suspended'}{u.paused && (u.leaving ? ' · leaving' : ' · paused')}</span>
                   <span className="meta-dim">{u.email || u.phone || 'No contact'}{(u.area || u.city) && ` · ${[u.area, u.city].filter(Boolean).join(', ')}`}</span>
                   <span className="adm-member-meta">Joined {fmt(u.joinedAt)} · active {ago(u.lastActiveAt).toLowerCase()} · {u.posts} posts</span>
                 </span>
                 {!u.admin && u.id !== user.id && (
                   <span className="adm-card-acts">
-                    <button type="button" className="adm-remove" onClick={() => suspend(u)} aria-label={`${u.suspended ? 'Lift suspension for' : 'Suspend'} ${u.name}`} title={u.suspended ? 'Unsuspend' : 'Suspend'}><Icon name={u.suspended ? 'check' : 'clock'} size={15} /></button>
+                    <button type="button" className="adm-remove" onClick={() => (u.suspended ? unsuspend(u) : setEnforcing(u))} aria-label={`${u.suspended ? 'Lift suspension for' : 'Warn, limit or suspend'} ${u.name}`} title={u.suspended ? 'Unsuspend' : 'Warn or limit'}><Icon name={u.suspended ? 'check' : 'shield'} size={15} /></button>
                     <button type="button" className="adm-remove" onClick={() => ban(u)} aria-label={`Ban ${u.name}`} title="Ban"><Icon name="x" size={15} /></button>
                     <button type="button" className="adm-remove" onClick={() => remove(u)} aria-label={`Remove ${u.name}`} title="Remove"><Icon name="trash" size={15} /></button>
                   </span>
@@ -325,6 +322,7 @@ function AdminPage() {
         </div>
       )}
       </>}
+      {enforcing && <EnforceDialog user={enforcing} onClose={() => setEnforcing(null)} onSuspended={(reason) => setUsers((list) => list.map((x) => (x.id === enforcing.id ? { ...x, suspended: true, suspendedReason: reason } : x)))} />}
       </main>
     </div>
   )

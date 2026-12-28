@@ -3,6 +3,7 @@ import { CatchPage } from './components/Catch.jsx'
 import { Canonical } from './seo.js'
 import { Tour, startTour } from './components/Tour.jsx'
 import { ConfirmHost, askConfirm } from './components/ConfirmHost.jsx'
+import { BACK } from './components/AccountCare.jsx'
 import { createPortal } from 'react-dom'
 import { Snow } from './components/Snow.jsx'
 import { BrowserRouter, Routes, Route, NavLink, Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -66,7 +67,7 @@ const MyTickets = lazy(() => import('./components/Tickets.jsx'))
 const Drafts = lazy(() => import('./pages/Drafts.jsx'))
 const MapPage = lazy(() => import('./pages/MapPage.jsx'))
 const Adverts = lazy(() => import('./pages/Adverts.jsx'))
-import { Toaster } from './components/Toast.jsx'
+import { Toaster, toast } from './components/Toast.jsx'
 import UploadProgress from './components/UploadProgress.jsx'
 import { Footer } from './components/Footer.jsx'
 import LoadingScreen from './components/LoadingScreen.jsx'
@@ -407,6 +408,24 @@ function HeaderSearch() {
   )
 }
 
+// "Welcome back" after signing in to a paused account. Google and Apple
+// sign-in come back with ?back=.
+function CameBack() {
+  const [params, setParams] = useSearchParams()
+  const back = params.get('back')
+  useEffect(() => {
+    const say = (e) => { if (BACK[e.detail]) toast(BACK[e.detail]) }
+    window.addEventListener('voidaj:back', say)
+    return () => window.removeEventListener('voidaj:back', say)
+  }, [])
+  useEffect(() => {
+    if (!BACK[back]) return
+    toast(BACK[back])
+    setParams((p) => { p.delete('back'); return p }, { replace: true })
+  }, [back]) // eslint-disable-line react-hooks/exhaustive-deps
+  return null
+}
+
 function Header() {
   const { user } = useApp()
   const location = useLocation()
@@ -668,6 +687,7 @@ export default function App() {
           </main>
           <Footer />
           <Toaster />
+          <CameBack />
           <UploadProgress />
           <AdsForMembers />
           <AdPopup />

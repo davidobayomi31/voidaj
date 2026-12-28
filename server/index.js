@@ -52,6 +52,9 @@ import { hashPassword, checkPassword, issueSession, clearSession, attachUser, re
 import { companionReply } from './companion.js'
 import * as social from './social.js'
 import { businessRoutes, businessContext, countEnquiry } from './business.js'
+import { accountCareRoutes, comeBack, isBarred, deleteOwn, deleteCommunity, deleteProfile, ticketsSoldIn, purgeAllOf } from './account-care.js'
+import { enforcementGate, enforcementRoutes, suspendedWords, keepBlocks, carryBlocks } from './enforcement.js'
+import { emailChoiceRoutes, wantsEmail, offLink, offHeaders } from './email-choices.js'
 import { founderRoutes, trackingMiddleware, audit, isFounder } from './founder.js'
 import { adminSafetyRoutes, isBannedEmail } from './admin-safety.js'
 import { previewRoutes } from './previews.js'
@@ -167,6 +170,9 @@ app.use('/api/events/:id', async (req, res, next) => {
   if (!e) return next()
   err(res, 403, 'This event is paused or has been taken down by the VOIDAJ team.')
 })
+
+// Things the team has stopped this person from doing (server/enforcement.js).
+enforcementGate(app)
 
 // Presence. Any signed-in request counts as being around; the write is
 // skipped if we already noted them in the last minute.
@@ -298,6 +304,8 @@ app.post('/api/auth/register', async (req, res) => {
     // A code to confirm the email address (server/guard.js).
     await guard.sendEmailCode(await getUserById(id))
   }
+  // A block still running on this email address comes along.
+  await carryBlocks(id, email)
   issueSession(res, id)
   await recordLogin(req, id)
   res.json({ user: await selfUser(await getUserById(id)) })
@@ -389,11 +397,13 @@ app.post('/api/auth/login', async (req, res) => {
     }
     return err(res, 401, 'Wrong email, username or password.')
   }
-  if (row.suspended_at) return err(res, 403, 'This account is suspended. If you think this is a mistake, ask us to look again.', { code: 'suspended' })
+  if (isBarred(row)) return err(res, 403, await suspendedWords(row), { code: 'suspended' })
   await guard.loginSucceeded(req, who)
-  issueSession(res, row.id, row.token_version)
-  await recordLogin(req, row.id)
-  res.json({ user: await selfUser(row) })
+  // Signing in is how a paused account comes back.
+  const { row: me, back } = await comeBack(row)
+  issueSession(res, me.id, me.token_version)
+  await recordLogin(req, me.id)
+  res.json({ user: await selfUser(me), back })
 })
 
 // Forgot password (Nuel, Dec 3: "If someone forgot password?"). Step one
@@ -414,7 +424,7 @@ app.post('/api/auth/forgot', async (req, res) => {
   await guard.record(mine)
   await guard.record(address)
   let dev = null
-  if (row && !row.is_seed && !row.deleted_at && !row.suspended_at) {
+  if (row && !row.is_seed && !row.deleted_at && !isBarred(row)) {
     const r = await guard.sendResetCode(row)
     if (!r.sent && process.env.NODE_ENV !== 'production') dev = r.code
   }
@@ -425,16 +435,16 @@ app.post('/api/auth/reset', async (req, res) => {
   const { email, code, password } = req.body || {}
   if (!password || password.length < 6) return err(res, 400, 'Password must be at least 6 characters.')
   const row = await getUserByLogin(email)
-  if (!row || row.is_seed || row.deleted_at || row.suspended_at) return err(res, 400, 'That code isn’t right. Check the email and try again.')
+  if (!row || row.is_seed || row.deleted_at || isBarred(row)) return err(res, 400, 'That code isn’t right. Check the email and try again.')
   const check = await guard.checkResetCode(row, code)
   if (check.error) return err(res, 400, check.error)
   await q.run(`UPDATE users SET password_hash = ?, reset_code = NULL, reset_code_expires = NULL, reset_code_tries = 0,
     email_confirmed_at = COALESCE(email_confirmed_at, ?), token_version = COALESCE(token_version, 0) + 1 WHERE id = ?`, hashPassword(password), now(), row.id)
-  const fresh = await getUserById(row.id)
+  const { row: fresh, back } = await comeBack(await getUserById(row.id))
   await guard.loginSucceeded(req, row.id)
   issueSession(res, fresh.id, fresh.token_version)
   await recordLogin(req, fresh.id)
-  res.json({ user: await selfUser(fresh) })
+  res.json({ user: await selfUser(fresh), back })
 })
 
 app.post('/api/auth/logout', async (req, res) => { clearSession(res); res.json({ ok: true }) })
@@ -454,7 +464,7 @@ async function socialSignIn(req, provider, profile) {
     if (row && !row.is_seed && !row.deleted_at) await q.run(`UPDATE users SET ${col} = ? WHERE id = ?`, profile.sub, row.id)
   }
   if (row && (row.is_seed || row.deleted_at)) throw new Error('That account can’t be used to sign in.')
-  if (row?.suspended_at) throw new Error('This account is suspended. If you think this is a mistake, email hello@voidaj.com.')
+  if (isBarred(row)) throw new Error(`${(await suspendedWords(row)).replace('ask us to look again', 'email hello@voidaj.com')}`)
   if (!row && await isBannedEmail(q, profile.email)) throw new Error('This email can’t be used on VOIDAJ.')
   if (!row) {
     const id = uid('u')
@@ -468,6 +478,7 @@ async function socialSignIn(req, provider, profile) {
       } catch (e) { if (!isHandleClash(e) || attempt >= 4) throw e }
     }
     row = await getUserById(id)
+    await carryBlocks(id, profile.email)
   }
   // Google and Apple only hand over an email they've confirmed themselves.
   if (profile.email && !row.email_confirmed_at && row.email === profile.email) {
@@ -497,10 +508,10 @@ for (const provider of ['google', 'apple']) {
       const profile = provider === 'google'
         ? await social.googleProfile(req, String(input.code || ''))
         : await social.appleProfile(req, String(input.code || ''), input.user)
-      const row = await socialSignIn(req, provider, profile)
+      const { row, back } = await comeBack(await socialSignIn(req, provider, profile))
       issueSession(res, row.id, row.token_version)
       await recordLogin(req, row.id)
-      res.redirect(`${base}${row.onboarded ? '/home' : '/welcome'}`)
+      res.redirect(`${base}${row.onboarded ? `/home${back ? `?back=${back}` : ''}` : '/welcome'}`)
     } catch (e) {
       fail(e.message || `${label} sign-in didn’t finish.`)
     }
@@ -550,7 +561,9 @@ async function recordLogin(req, userId) {
 // Colour themes (src/dec24.css). 'mono' is the usual black and white.
 const ACCENTS = ['mono', 'blue', 'violet', 'green', 'orange', 'rose']
 // Only known preference keys, with the right types, are ever stored.
-function cleanSettings(input, current) {
+// `picked` is what they've chosen about emails themselves; the rest stays on
+// the usual setting, so it follows the job switch (readSettings).
+function cleanSettings(input, current, picked = {}) {
   if (!input || typeof input !== 'object') return null
   const next = { ...current, notify: { ...current.notify } }
   if (MESSAGE_LEVELS.includes(input.messages)) next.messages = input.messages
@@ -561,6 +574,8 @@ function cleanSettings(input, current) {
   for (const k of Object.keys(DEFAULT_SETTINGS.notify)) {
     if (typeof input.notify?.[k] === 'boolean') next.notify[k] = input.notify[k]
   }
+  next.email = { ...picked }
+  for (const k of Object.keys(DEFAULT_SETTINGS.email)) if (typeof input.email?.[k] === 'boolean') next.email[k] = input.email[k]
   if (input.noticeFilter) next.noticeFilter = cleanNoticeFilter(input.noticeFilter)
   return next
 }
@@ -634,7 +649,7 @@ app.patch('/api/auth/me', requireAuth, async (req, res) => {
     phone = normalisePhone(b.phone, cleanCountry(b.phoneCountry) || country)
     if (phone === null) return err(res, 400, 'Enter a valid phone number.')
   }
-  const settings = cleanSettings(b.settings, readSettings(cur))
+  const settings = cleanSettings(b.settings, readSettings(cur), parseJson(cur.settings, {})?.email)
   const city = b.city != null ? (tidyCity(b.city) || cur.city) : cur.city
   let photo = cur.photo || ''
   let cover = cur.cover || ''
@@ -768,7 +783,7 @@ async function removeOwnedContent(id) {
   await q.run('DELETE FROM ads WHERE owner_id = ?', id)
 }
 
-async function eraseAccount(id) {
+async function eraseAccount(id, { onlyCheck = false } = {}) {
   // Deleting the account isn't a way out of a paid job: not while someone is
   // waiting to be paid by you, you're waiting to be paid, or a job you're on
   // is still going or being looked at by the team (server/job-safety.js).
@@ -779,6 +794,8 @@ async function eraseAccount(id) {
   // Nor from people who've paid for tickets to an event still to come.
   if (await q.get(`SELECT 1 FROM purchases p JOIN events e ON e.id = p.item_id WHERE p.kind = 'ticket' AND p.status = 'paid' AND e.creator_id = ? AND e.date >= ? LIMIT 1`,
     id, new Date().toISOString().slice(0, 10))) return { owes: true, tickets: true }
+  if (onlyCheck) return {}
+  const { email } = await getUserById(id)
   const owned = await q.all("SELECT community_id FROM memberships WHERE user_id = ? AND role = 'owner'", id)
   await transaction(async (t) => {
     // A community shouldn't lose its owner: hand it to the most senior,
@@ -828,6 +845,7 @@ async function eraseAccount(id) {
     await t.run("UPDATE jobs SET status = 'closed' WHERE poster_id = ?", id)
     await t.run('DELETE FROM service_photos WHERE job_id IN (SELECT id FROM jobs WHERE poster_id = ?)', id)
     await deleteChecksFor(t, id)
+    await keepBlocks(t, id, email)
     // Nothing personal survives on the row. birth_date, city, country, the
     // photos and who invited them used to be left behind; keeping someone's
     // date of birth after they have deleted their account isn't defensible.
@@ -837,8 +855,10 @@ async function eraseAccount(id) {
       email_confirmed_at = NULL, email_code = NULL, email_code_expires = NULL, email_code_tries = 0,
       interests = '[]', goals = '[]', skills = '[]',
       job_skills = '[]', portfolio = '[]', socials = '[]', settings = '{}', id_verified = 0, photo_badge = '', plan = '', plan_until = NULL,
-      token_version = COALESCE(token_version, 0) + 1, deleted_at = ? WHERE id = ?`, now(), id)
+      paused_at = NULL, delete_after = NULL, token_version = COALESCE(token_version, 0) + 1, deleted_at = ? WHERE id = ?`, now(), id)
   })
+  // What they'd deleted and was still waiting goes for good too.
+  await purgeAllOf(id)
   return { ok: true }
 }
 
@@ -873,7 +893,8 @@ async function adminUsers() {
     id: u.id, name: u.name, handle: u.handle, email: u.email || '', phone: u.phone || '',
     city: u.city || '', area: u.area || '', joinedAt: u.created_at, lastActiveAt: u.last_seen_at,
     idVerified: !!u.id_verified, onboarded: !!u.onboarded, sample: !!u.is_seed, admin: !!u.is_admin,
-    suspended: !!u.suspended_at, suspendedReason: u.suspended_reason || '',
+    suspended: !!u.suspended_at && !u.paused_at, suspendedReason: u.suspended_reason || '', suspendedUntil: Number(u.suspended_until) || null,
+    paused: !!u.paused_at, leaving: Number(u.delete_after) || null,
     communities: u.n_communities, posts: u.n_posts, jobsPosted: u.n_jobs,
     // For the dashboard's avatars; old inline photos are too big to list.
     color: u.color || '', photo: u.photo && u.photo.length < 600 ? u.photo : '',
@@ -1403,27 +1424,20 @@ app.post('/api/communities/:id/requests/:userId', requireAuth, async (req, res) 
   res.json({ ok: true, accepted: accept })
 })
 
-// Delete a community: its owner, or the VOIDAJ team. Its posts are hidden,
-// and its members, events, chats and requests go with it.
+// Delete a community: its owner, or the VOIDAJ team. Its posts, members,
+// events, chats and requests go with it, into Recently deleted
+// (server/account-care.js), and come back with it.
 app.delete('/api/communities/:id', requireAuth, async (req, res) => {
   const row = await q.get('SELECT * FROM communities WHERE id = ?', req.params.id)
   if (!row) return err(res, 404, 'Community not found.')
   const role = await roleIn(req.userId, row.id)
   if (role !== 'owner' && !req.userRow.is_admin) return err(res, 403, 'Only the owner can delete this community.')
-  await transaction(async (t) => {
-    await t.run('UPDATE posts SET hidden = 1 WHERE community_id = ?', row.id)
-    await t.run('DELETE FROM chat_messages WHERE chat_id IN (SELECT id FROM chats WHERE community_id = ?)', row.id)
-    await t.run('DELETE FROM chat_members WHERE chat_id IN (SELECT id FROM chats WHERE community_id = ?)', row.id)
-    await t.run('DELETE FROM chats WHERE community_id = ?', row.id)
-    await t.run('DELETE FROM events WHERE community_id = ?', row.id)
-    await t.run('DELETE FROM join_requests WHERE community_id = ?', row.id)
-    await t.run('DELETE FROM ratings WHERE community_id = ?', row.id)
-    await t.run('DELETE FROM memberships WHERE community_id = ?', row.id)
-    await t.run('DELETE FROM communities WHERE id = ?', row.id)
-  })
+  if (await ticketsSoldIn(row.id)) return err(res, 400, 'People have paid for tickets to an event in this community. You can delete it once the event is over.')
+  const owner = await q.get("SELECT user_id FROM memberships WHERE community_id = ? AND role = 'owner' LIMIT 1", row.id)
+  const { days } = await deleteCommunity({ ...row, owner: owner?.user_id }, req.userId)
   const reason = String(req.body?.reason || '').trim().slice(0, 200)
   await audit(q, req, 'community.deleted', `${row.name} (${row.id})${reason ? `: ${reason}` : ''}`)
-  res.json({ ok: true, user: await selfUser(await getUserById(req.userId)) })
+  res.json({ ok: true, days, user: await selfUser(await getUserById(req.userId)) })
 })
 
 // Community ratings — a light trust signal so members can vouch that a
@@ -1599,11 +1613,11 @@ async function hiddenPostIds(userId) {
 // comment; anyone can hide a post from their own view, and undo it.
 // Deleting uses the same switch moderators use, so it leaves every list.
 app.delete('/api/posts/:id', requireAuth, async (req, res) => {
-  const row = await q.get('SELECT id, author_id FROM posts WHERE id = ?', req.params.id)
+  const row = await q.get('SELECT id, author_id, hidden, title, body FROM posts WHERE id = ?', req.params.id)
   if (!row) return err(res, 404, 'Post not found.')
   if (row.author_id !== req.userId) return err(res, 403, 'You can only delete your own posts.')
-  await q.run('UPDATE posts SET hidden = 1 WHERE id = ?', row.id)
-  res.json({ ok: true })
+  const kept = await deleteOwn('post', row)
+  res.json({ ok: true, days: kept?.days || 0 })
 })
 // Edit your own post (Nuel, Dec 4: "Can someone edit a post?"). Words and
 // photos can change; where it was posted can't. Shows "edited" afterwards.
@@ -1632,11 +1646,11 @@ app.patch('/api/posts/:id', requireAuth, async (req, res) => {
   res.json({ post: await serializePost(await q.get('SELECT * FROM posts WHERE id = ?', row.id), req.userId) })
 })
 app.delete('/api/comments/:id', requireAuth, async (req, res) => {
-  const row = await q.get('SELECT id, author_id FROM comments WHERE id = ?', req.params.id)
+  const row = await q.get('SELECT id, author_id, hidden, body FROM comments WHERE id = ?', req.params.id)
   if (!row) return err(res, 404, 'Comment not found.')
   if (row.author_id !== req.userId) return err(res, 403, 'You can only delete your own comments.')
-  await q.run('UPDATE comments SET hidden = 1 WHERE id = ?', row.id)
-  res.json({ ok: true })
+  const kept = await deleteOwn('take', row)
+  res.json({ ok: true, days: kept?.days || 0 })
 })
 app.post('/api/posts/:id/hide', requireAuth, async (req, res) => {
   const row = await q.get('SELECT id, author_id FROM posts WHERE id = ?', req.params.id)
@@ -2014,7 +2028,7 @@ app.get('/api/statuses', async (req, res) => {
   await keepDemoStatuses()
   const t = now()
   const [hide, circle] = await Promise.all([blockedEitherWay(req.userId), statusCircle(req.userId)])
-  const rows = (await q.all(`SELECT * FROM statuses WHERE expires_at > ? AND ${notBySample('user_id')} ORDER BY created_at ASC`, t)).filter((r) => circle.has(r.user_id) && !hide.has(r.user_id))
+  const rows = (await q.all(`SELECT * FROM statuses WHERE expires_at > ? AND ${notBySample('user_id')} AND user_id NOT IN (SELECT id FROM users WHERE suspended_at IS NOT NULL) ORDER BY created_at ASC`, t)).filter((r) => circle.has(r.user_id) && !hide.has(r.user_id))
   const following = req.userId ? new Set((await q.all('SELECT followee_id FROM follows WHERE follower_id = ?', req.userId)).map((r) => r.followee_id)) : new Set()
   const viewed = req.userId ? new Set((await q.all('SELECT status_id FROM status_views WHERE user_id = ?', req.userId)).map((r) => r.status_id)) : new Set()
   const reacted = req.userId
@@ -2311,7 +2325,7 @@ app.get('/api/badges', async (req, res) => {
 app.get('/api/users/:id/journey', async (req, res) => {
   const key = req.params.id === 'me' ? req.userId : req.params.id
   const row = key && (key.startsWith('@') ? await q.get('SELECT * FROM users WHERE LOWER(handle) = LOWER(?)', key) : await getUserById(key))
-  if (!row || row.deleted_at) return err(res, 404, 'Person not found.')
+  if (!row || row.deleted_at || (row.suspended_at && !req.userRow?.is_admin)) return err(res, 404, 'Person not found.')
   const j = await journey(row)
   // Other people don't see badges you've hidden.
   if (row.id !== req.userId) {
@@ -2677,7 +2691,7 @@ const JOB_ARRANGEMENTS = ['local', 'remote', 'hybrid']
 // email per person per job a day, however often they tap, and 20 a day in all.
 async function tellPoster(job, me, offer = '') {
   const poster = await getUserById(job.poster_id)
-  if (!poster?.email || poster.deleted_at || readSettings(poster).notify.jobs === false) return
+  if (!wantsEmail(poster, 'jobs')) return
   if (await guard.eitherBlocked(job.poster_id, me.id)) return
   const day = 24 * 60 * 60 * 1000
   const once = `job-interest:${job.id}:${me.id}${offer ? ':offer' : ''}`
@@ -2688,10 +2702,10 @@ async function tellPoster(job, me, offer = '') {
   const what = job.kind === 'service' ? 'your service' : 'your job'
   const heading = offer ? `${me.name} made an offer on ${what}` : job.kind === 'service' ? `${me.name} is interested in your service` : `${me.name} wants to do your job`
   const mail = noticeEmail({
-    subject: `${heading}: ${job.title}`, name: poster.name, heading,
+    subject: `${heading}: ${job.title}`, name: poster.name, heading, off: offLink(poster.id, 'jobs'),
     paragraphs: [`${heading}, “${job.title}”${offer ? `: ${offer}` : ''}.`, `Open it on voidaj.com in Quick Jobs → My jobs to see who it is${job.kind === 'service' ? '' : ' and hire them'}.`],
   })
-  await guard.sendMail(poster.email, mail.subject, mail.text, mail.html)
+  await guard.sendMail(poster.email, mail.subject, mail.text, mail.html, offHeaders(poster.id, 'jobs'))
 }
 
 // Jobs for ID-checked people only. Paying doesn't skip the check (Nuel, Dec
@@ -2867,9 +2881,10 @@ app.patch('/api/voices/:id', requireAuth, async (req, res) => {
 })
 
 app.delete('/api/voices/:id', requireAuth, async (req, res) => {
-  const { changes } = await q.run('DELETE FROM voices WHERE id = ? AND user_id = ?', req.params.id, req.userId)
-  if (!changes) return err(res, 404, 'Profile not found.')
-  res.json({ ok: true })
+  const row = await q.get('SELECT * FROM voices WHERE id = ? AND user_id = ?', req.params.id, req.userId)
+  if (!row) return err(res, 404, 'Profile not found.')
+  const { days } = await deleteProfile(row, req.userId)
+  res.json({ ok: true, days })
 })
 
 // Public view of one voice. Deliberately omits the owner's id, handle and
@@ -2878,6 +2893,7 @@ app.get('/api/v/:handle', async (req, res) => {
   const row = await q.get('SELECT * FROM voices WHERE handle = ?', String(req.params.handle).toLowerCase())
   if (!row) return err(res, 404, 'No profile with that username.')
   const owner = await getUserById(row.user_id)
+  if (!owner || owner.deleted_at || (owner.suspended_at && !req.userRow?.is_admin)) return err(res, 404, 'No profile with that username.')
   const voice = voiceOut(row)
   const resolved = { ...voice.content }
   if (voice.sections.includes('communities') || voice.sections.includes('posts')) {
@@ -3323,6 +3339,9 @@ previewRoutes(app)
 // Attachments on a report: only files we stored (photos, voice notes).
 const cleanMediaLinks = (list) => (Array.isArray(list) ? list : []).filter((m) => m && isStoredLink(m.src) && ['image', 'audio'].includes(m.kind))
   .slice(0, 3).map((m) => ({ kind: m.kind, type: String(m.type || '').slice(0, 40), src: m.src, ...(m.duration ? { duration: Math.round(Number(m.duration) * 10) / 10 } : {}) }))
+accountCareRoutes(app, { err, requireAdmin, audit, erase: eraseAccount, isFounder })
+enforcementRoutes(app, { err, requireAdmin, audit })
+emailChoiceRoutes(app)
 dec18Routes(app, { err, requireAdmin, cleanMediaLinks })
 globeRoutes(app)
 registerUsernameAdmin(app)

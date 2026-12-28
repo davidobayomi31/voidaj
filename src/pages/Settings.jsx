@@ -19,6 +19,7 @@ import { CONTACT_EMAIL } from '../contact.js'
 import { COUNTRIES, flagOf, countryName } from '../countries.js'
 import { VERIFICATION_IS_REAL } from '../verification.js'
 import { IdVerify } from '../components/IdVerify.jsx'
+import { PauseAccount, DeleteAccount, RecentlyDeleted, Standing } from '../components/AccountCare.jsx'
 import { ReportProblem, VerificationRequest, ArchivedPosts } from '../components/Dec18.jsx'
 import { BlueCheck } from '../components/Badges.jsx'
 
@@ -30,11 +31,12 @@ const SECTIONS = [
   { id: 'payments', icon: 'wallet', tone: 'teal', label: 'Payments', sub: 'Get paid for jobs, your card for hiring' },
   { id: 'plan', icon: 'award', tone: 'violet', label: 'Subscription & Plans', sub: 'Your plan, what you’re using and what you’ve paid for' },
   { id: 'appearance', icon: 'moon', tone: 'indigo', label: 'Appearance', sub: 'Light or dark mode' },
+  { id: 'standing', icon: 'shield', tone: 'green', label: 'Account standing', sub: 'Any warnings or limits on your account' },
   { id: 'security', icon: 'lock', tone: 'red', label: 'Security', sub: 'Sign-ins and devices' },
   { id: 'preferences', icon: 'sparkle', tone: 'pink', label: 'Preferences', sub: 'Language, location, accessibility, interests' },
   { id: 'help', icon: 'info', tone: 'blue', label: 'Help & Support', sub: 'Get help or report a problem' },
   { id: 'terms', icon: 'book', tone: 'navy', label: 'Terms & Policies', sub: 'The VOIDAJ Charter and how we use your data' },
-  { id: 'data', icon: 'layers', tone: 'yellow', label: 'Data', sub: 'Download your data or delete your account' },
+  { id: 'data', icon: 'layers', tone: 'yellow', label: 'Data', sub: 'Get deleted things back, download your data, pause or delete your account' },
 ]
 
 export default function Settings() {
@@ -47,7 +49,7 @@ export default function Settings() {
   const current = SECTIONS.find((s) => s.id === section)
   if (!current) return <Navigate to="/settings" replace />
 
-  const Body = { account: Account, privacy: Privacy, security: Security, notifications: Notifications, verification: Verification, payments: Payments, plan: PlanSettings, appearance: Appearance, preferences: Preferences, help: Help, terms: Terms, data: Data }[section]
+  const Body = { account: Account, privacy: Privacy, security: Security, standing: Standing, notifications: Notifications, verification: Verification, payments: Payments, plan: PlanSettings, appearance: Appearance, preferences: Preferences, help: Help, terms: Terms, data: Data }[section]
   return (
     <div className={`page settings-page settings2 ${picked ? 'is-section' : 'is-index'}`}>
       <header className="page-head"><h1>Settings</h1></header>
@@ -596,7 +598,7 @@ function Notifications() {
           <Toggle label="Communities" sub="Reports to review in communities you help run" checked={n.community} onChange={(v) => set({ notify: { community: v } })} />
         </div>
         {note}
-        <Soon>Event reminders, once you can RSVP to events.</Soon>
+        <Soon>Reminders before events you’re going to.</Soon>
       </Block>
 
       <Block title="How to reach me">
@@ -606,7 +608,15 @@ function Notifications() {
             sub={perm === 'denied' ? 'Blocked in your browser’s site settings — allow notifications there first.' : perm === 'unsupported' ? 'This browser doesn’t support notifications.' : 'A pop-up on this device when a job you can do is posted'}
           />
         </div>
-        <Soon>Email notifications.</Soon>
+      </Block>
+
+      <Block title="Emails" sub="Which emails we send you. Each one also has a link to stop it.">
+        <div className="settings-toggles">
+          <Toggle label="Jobs and services" sub="Someone wants your job or service, or makes an offer" checked={settings.email.jobs} onChange={(v) => set({ email: { jobs: v } })} />
+          <Toggle label="Your posts" sub="A post is about to leave the feed, or a scheduled one didn’t go up" checked={settings.email.posts} onChange={(v) => set({ email: { posts: v } })} />
+          <Toggle label="News and offers from VOIDAJ" sub="Off unless you turn it on" checked={settings.email.news} onChange={(v) => set({ email: { news: v } })} />
+        </div>
+        <p className="meta-dim settings-foot">These always come: sign-in codes and security, receipts, refunds and plan reminders, jobs you’ve agreed to, tickets, and anything about warnings, limits or deleting your account.</p>
       </Block>
     </>
   )
@@ -763,27 +773,13 @@ function Help() {
 
 // ── Data ─────────────────────────────────────────────────────────────
 function Data() {
-  const { user, setUser } = useApp()
-  // Accounts made with Google or Apple have no password: they type DELETE.
-  const noPassword = user?.hasPassword === false
-  const navigate = useNavigate()
-  const [confirming, setConfirming] = useState(false)
-  const [password, setPassword] = useState('')
-  const del = useSaver()
-
-  const remove = (e) => {
-    e.preventDefault()
-    del.run(async () => {
-      await api.deleteAccount(password)
-      setUser(null)
-      navigate('/', { replace: true })
-    }, 'Account deleted')
-  }
-
   return (
     <>
       <Block title="Drafts and scheduled posts" sub="Posts you’ve saved for later, or set to go up at a time you picked.">
         <Link to="/drafts" className="btn ghost small">Open drafts</Link>
+      </Block>
+      <Block title="Recently deleted" sub="What you’ve deleted waits here in case you change your mind.">
+        <RecentlyDeleted />
       </Block>
       <Block title="Archived posts" sub="Public posts leave the feed after 90 days and wait here. Bring any back for another 90 days.">
         <ArchivedPosts />
@@ -796,27 +792,12 @@ function Data() {
         <ReportProblem start="data" />
       </Block>
 
-      <Block title="Delete your account" sub="This can’t be undone." danger>
-        <ul className="settings-consequences">
-          <li>Your profile, connections, private messages and sign-in are removed.</li>
-          <li>Your posts and comments stay in their threads, credited to “Former member”.</li>
-          <li>Jobs you posted are closed. Communities you own pass to their most senior remaining member.</li>
-        </ul>
-        {!confirming ? (
-          <button className="btn danger small" onClick={() => setConfirming(true)}><Icon name="trash" size={14} /> Delete my account</button>
-        ) : (
-          <form className="settings-form" onSubmit={remove}>
-            <Field label={noPassword ? 'Type DELETE to confirm' : 'Enter your password to confirm'}>
-              <input type={noPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete={noPassword ? 'off' : 'current-password'} autoFocus />
-            </Field>
-            <div className="settings-actions">
-              <button className="btn danger small" disabled={del.busy || (noPassword ? password !== 'DELETE' : !password)}>Permanently delete</button>
-              <button type="button" className="btn ghost small" onClick={() => { setConfirming(false); setPassword('') }}>Cancel</button>
-              {del.note}
-            </div>
-          </form>
-        )}
-        <Soon>Deactivating — hiding your account for a while without deleting it.</Soon>
+      <Block title="Pause your account" sub="Hide it for a while without deleting anything.">
+        <PauseAccount />
+      </Block>
+
+      <Block title="Delete your account" danger>
+        <DeleteAccount />
       </Block>
     </>
   )

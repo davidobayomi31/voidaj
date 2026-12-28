@@ -7,6 +7,7 @@ import q, { getUserById, publicUser } from './db.js'
 import { requireAuth } from './auth.js'
 import { entitlementsFor } from './plans.js'
 import * as guard from './guard.js'
+import { wantsEmail, offLink, offHeaders } from './email-choices.js'
 import { isStoredLink } from './storage.js'
 import { noticeEmail, adminCodeEmail } from './email-templates.js'
 
@@ -23,13 +24,15 @@ const audit = (req, action, detail) => q.run('INSERT INTO admin_audit (id, user_
 // ── Notices: messages from VOIDAJ to one person ("your report is fixed",
 // "your post leaves the feed in 7 days", "you're verified"). Shown on the
 // Notifications page and emailed.
-export async function notice(userId, { title, body = '', link = '', email = true }) {
+// `about` is one of the kinds of email that can be switched off
+// (server/email-choices.js); without it the email always goes.
+export async function notice(userId, { title, body = '', link = '', email = true, about = '' }) {
   await q.run('INSERT INTO notices (id, user_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?, ?)', uid('nt'), userId, title, body, link, now())
   if (!email) return
   const u = await getUserById(userId)
-  if (!u?.email) return
-  const mail = noticeEmail({ subject: title, name: u.name, heading: title, paragraphs: [body].filter(Boolean) })
-  guard.sendMail(u.email, mail.subject || title, mail.text, mail.html).catch(() => {})
+  if (!u?.email || (about && !wantsEmail(u, about))) return
+  const mail = noticeEmail({ subject: title, name: u.name, heading: title, paragraphs: [body].filter(Boolean), off: about ? offLink(u.id, about) : '' })
+  guard.sendMail(u.email, mail.subject || title, mail.text, mail.html, about ? offHeaders(u.id, about) : undefined).catch(() => {})
 }
 
 // ── Keep Active (Nuel, Dec 9–11) ──
@@ -47,7 +50,7 @@ export async function keepActiveTick() {
   const soon = await q.all("SELECT id, author_id, title, body FROM posts WHERE active_until IS NOT NULL AND active_until < ? AND COALESCE(expiry_noticed, 0) = 0 AND hidden = 0 LIMIT 100", now() + 7 * DAY).catch(() => [])
   for (const p of soon) {
     await q.run('UPDATE posts SET expiry_noticed = 1 WHERE id = ?', p.id)
-    await notice(p.author_id, { title: 'Your post leaves the feed in 7 days', body: `“${clip(p.title || p.body, 80)}” has been up for a while. In 7 days it moves to your archive, where you can bring it back.`, link: `/post/${p.id}` })
+    await notice(p.author_id, { title: 'Your post leaves the feed in 7 days', body: `“${clip(p.title || p.body, 80)}” has been up for a while. In 7 days it moves to your archive, where you can bring it back.`, link: `/post/${p.id}`, about: 'posts' })
   }
   const due = await q.run('UPDATE posts SET hidden = ? WHERE active_until IS NOT NULL AND active_until < ? AND hidden = 0', ARCHIVED, now()).catch(() => null)
   return { noticed: soon.length, archived: due?.changes ?? due?.rowCount ?? 0 }

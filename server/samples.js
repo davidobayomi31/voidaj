@@ -13,8 +13,9 @@
 export const samplesShown = () => process.env.SHOW_SAMPLES === 'on'
 
 // A SQL condition: "this user is not a sample account". `alias` is the users
-// table's alias in the query. When samples are shown it is always true.
-export const realUser = (alias = 'u') => (samplesShown() ? 'TRUE' : `COALESCE(${alias}.is_seed, 0) = 0`)
+// table's alias in the query. Used for lists and counts of people, so anyone
+// suspended or away (server/account-care.js) is left out of those too.
+export const realUser = (alias = 'u') => `(${alias}.suspended_at IS NULL${samplesShown() ? '' : ` AND COALESCE(${alias}.is_seed, 0) = 0`})`
 
 // The same for a row whose author/owner column points at users: "not made by
 // a sample account".

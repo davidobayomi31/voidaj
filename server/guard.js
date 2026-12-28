@@ -139,7 +139,7 @@ export const confirmRequired = () => emailReady() || process.env.REQUIRE_EMAIL_C
 
 // Any plain email, sent with Resend when it's set up. Without a key it is
 // printed in the server log (and nothing is held back), like the codes.
-export async function sendMail(to, subject, text, html) {
+export async function sendMail(to, subject, text, html, headers) {
   const list = (Array.isArray(to) ? to : [to]).filter(Boolean)
   if (!list.length) return { sent: false }
   if (!emailReady()) {
@@ -149,7 +149,7 @@ export async function sendMail(to, subject, text, html) {
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY.trim()}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: process.env.EMAIL_FROM || 'VOIDAJ <hello@voidaj.com>', to: list, subject, text, ...(html ? { html } : {}) }),
+    body: JSON.stringify({ from: process.env.EMAIL_FROM || 'VOIDAJ <hello@voidaj.com>', to: list, subject, text, ...(html ? { html } : {}), ...(headers ? { headers } : {}) }),
   }).catch(() => null)
   return { sent: await resendOk(r, subject) }
 }

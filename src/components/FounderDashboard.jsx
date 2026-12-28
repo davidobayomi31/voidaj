@@ -3,6 +3,7 @@
 // period and place, and compares them with the period before. Money only
 // shows for founders. Where something isn't measured yet the page says
 // so instead of showing a made-up number.
+import { EnforcementLog } from './AdminCare.jsx'
 import { useEffect, useState } from 'react'
 import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
@@ -384,7 +385,6 @@ export function SafetyStats({ state }) {
         <Panel title="What was reported" icon="shield"><TallyList rows={x.byTarget} /></Panel>
         <Panel title="Fraud flags" icon="alert-triangle"><TallyList rows={x.riskByKind} empty="No open flags." /></Panel>
       </div>
-      <Pending text="Appeals aren’t built yet." />
     </>
   )
 }
@@ -663,10 +663,13 @@ export function Bans() {
   const act = async (fn, msg) => { if (!window.confirm(msg)) return; try { await fn(); load() } catch (e) { window.alert(e.message) } }
   return (
     <div className="fd-grid">
+      <Panel title="Warnings and limits" icon="shield" wide note="Warn, limit or suspend someone from Users & Growth → Members.">
+        <EnforcementLog />
+      </Panel>
       <Panel title={`Suspended · ${data.suspended.length}`} icon="clock" wide note="Suspended people can’t sign in, and their profile, posts, takes and open jobs are hidden. Lifting it brings all of that back.">
         {data.suspended.length ? (
           <ul className="fd-rows">{data.suspended.map((u) => (
-            <li key={u.id}><b>{u.name}</b><span className="meta-dim">{u.handle} · {u.email} · since {day(u.at)}{u.reason ? ` · ${u.reason}` : ''}</span>
+            <li key={u.id}><b>{u.name}</b><span className="meta-dim">{u.handle} · {u.email} · since {day(u.at)}{u.until ? ` until ${day(u.until)}` : ''}{u.reason ? ` · ${u.reason}` : ''}</span>
               <button type="button" className="btn ghost small" onClick={() => act(() => api.adminUnsuspend(u.id), `Lift ${u.name}’s suspension?`)}>Unsuspend</button></li>
           ))}</ul>
         ) : <p className="meta-dim">No one is suspended.</p>}

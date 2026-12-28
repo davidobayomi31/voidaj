@@ -65,10 +65,12 @@ export const setCustomTitle = (title) => req('/me/custom-title', { method: 'PUT'
 // Admin: which unlocks are locked. `locks` is { id: true (locked) | false (open) }.
 export const adminUnlocks = () => req('/admin/unlocks')
 export const setAdminUnlocks = (locks) => req('/admin/unlocks', { method: 'PUT', body: { locks } })
-export const login = (body) => req('/auth/login', { method: 'POST', body }).then((d) => d.user)
+// Signing in brings a paused account back; say so (src/state.jsx shows it).
+const cameBack = (d) => { if (d.back) window.dispatchEvent(new CustomEvent('voidaj:back', { detail: d.back })); return d.user }
+export const login = (body) => req('/auth/login', { method: 'POST', body }).then(cameBack)
 // Forgot password: email a code, then set a new password with it (Dec 3).
 export const forgotPassword = (email) => req('/auth/forgot', { method: 'POST', body: { email } })
-export const resetPassword = (email, code, password) => req('/auth/reset', { method: 'POST', body: { email, code, password } }).then((d) => d.user)
+export const resetPassword = (email, code, password) => req('/auth/reset', { method: 'POST', body: { email, code, password } }).then(cameBack)
 export const logout = () => req('/auth/logout', { method: 'POST' })
 // Which of Google / Apple sign-in are set up on this server.
 export const authProviders = () => req('/auth/providers')
@@ -85,7 +87,22 @@ export const exportUrl = '/api/me/export'
 export const adminUsers = () => req('/admin/users').then((d) => d.users)
 export const adminRemoveUser = (id) => req(`/admin/users/${id}`, { method: 'DELETE' })
 // Suspend, ban and take down (Dec 3, server/admin-safety.js).
-export const adminSuspend = (id, reason) => req(`/admin/users/${id}/suspend`, { method: 'POST', body: { reason } })
+export const adminSuspend = (id, reason, days, note) => req(`/admin/users/${id}/suspend`, { method: 'POST', body: { reason, days, note } })
+// Warnings, limits and what's waiting in Recently deleted (Dec 28).
+export const adminStanding = (id) => req(`/admin/users/${encodeURIComponent(id)}/standing`)
+export const adminEnforce = (id, body) => req(`/admin/users/${encodeURIComponent(id)}/enforce`, { method: 'POST', body }).then((d) => d.items)
+export const adminLift = (id) => req(`/admin/enforcement/${encodeURIComponent(id)}/lift`, { method: 'POST' }).then((d) => d.items)
+export const adminEnforcement = () => req('/admin/enforcement').then((d) => d.items)
+export const adminDeleted = () => req('/admin/deleted')
+export const adminDeletedDays = (body) => req('/admin/deleted/days', { method: 'PUT', body })
+export const adminRestoreDeleted = (id) => req(`/admin/deleted/${encodeURIComponent(id)}/restore`, { method: 'POST' })
+export const adminClearDeleted = (id) => req(`/admin/deleted/${encodeURIComponent(id)}`, { method: 'DELETE' })
+export const myStanding = () => req('/me/standing').then((d) => d.items)
+export const myDeleted = () => req('/me/deleted')
+export const restoreDeleted = (id) => req(`/me/deleted/${encodeURIComponent(id)}/restore`, { method: 'POST' })
+export const clearDeleted = (id) => req(`/me/deleted/${encodeURIComponent(id)}`, { method: 'DELETE' })
+export const pauseAccount = (proof) => req('/me/pause', { method: 'POST', body: proof })
+export const deleteAccountLater = (proof) => req('/me/delete-later', { method: 'POST', body: proof })
 export const adminUnsuspend = (id) => req(`/admin/users/${id}/unsuspend`, { method: 'POST' })
 export const adminBan = (id, reason) => req(`/admin/users/${id}/ban`, { method: 'POST', body: { reason } })
 export const adminBans = () => req('/admin/bans')

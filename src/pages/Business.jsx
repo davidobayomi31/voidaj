@@ -236,7 +236,7 @@ function BusinessPage({ id }) {
               {/* An admin can take a business down (Nuel, Dec 3). */}
               {user?.isAdmin && (
                 <button className="btn danger" onClick={async () => {
-                  if (!window.confirm(`Take down ${biz.name}? Its page, listings and reviews are removed for everyone.`)) return
+                  if (!window.confirm(`Take down ${biz.name}? Its page, listings and reviews are removed for everyone. For a while you can put it back from Safety → Deleted.`)) return
                   try { await api.deleteBusiness(biz.id); navigate('/businesses', { replace: true }) } catch (e) { window.alert(e.message) }
                 }}><Icon name="trash" size={15} /> Take down</button>
               )}

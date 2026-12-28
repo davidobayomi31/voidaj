@@ -29,17 +29,17 @@ export async function previewFor(path) {
     return { kind: 'community', path: p, title: c.name, sub: [c.city, `${n?.n || 0} members`].filter(Boolean).join(' · '), text: clip(c.tagline || c.description, 160), image: usable(c.cover), cta: 'Join community' }
   }
   if (p === '/jobs' && url.searchParams.get('job')) {
-    const j = await q.get('SELECT id, title, category, area, city, budget, currency, description, kind FROM jobs WHERE id = ?', url.searchParams.get('job').slice(0, 80)).catch(() => null)
+    const j = await q.get('SELECT id, title, category, area, city, budget, currency, description, kind FROM jobs WHERE id = ? AND status NOT IN (\'suspended\', \'cancelled\', \'closed\')', url.searchParams.get('job').slice(0, 80)).catch(() => null)
     if (!j) return null
     return { kind: j.kind === 'service' ? 'service' : 'job', path: `/jobs?job=${j.id}`, title: j.title, sub: [j.category, j.area || j.city, j.budget].filter(Boolean).join(' · '), text: clip(j.description, 160), image: '', cta: j.kind === 'service' ? 'See service' : 'See job' }
   }
   if ((m = /^\/(?:u\/([\w.]{1,40})|profile\/([\w-]{1,80}))$/.exec(p))) {
     const row = m[1] ? await q.get('SELECT * FROM users WHERE LOWER(handle) IN (LOWER(?), LOWER(?)) AND deleted_at IS NULL', m[1], '@' + m[1]).catch(() => null) : await getUserById(m[2])
-    if (!row || row.deleted_at || row.banned_at) return null
+    if (!row || row.deleted_at || row.suspended_at) return null
     return { kind: 'profile', path: p, title: row.name, sub: [row.handle ? (String(row.handle).startsWith('@') ? row.handle : '@' + row.handle) : '', row.city].filter(Boolean).join(' · '), text: clip(row.title || row.bio, 160), image: usable(row.photo), cta: 'See profile' }
   }
   if ((m = /^\/post\/([\w-]{1,80})$/.exec(p))) {
-    const post = await q.get("SELECT id, title, body, media, author_id, audience FROM posts WHERE id = ? AND COALESCE(audience, 'public') IN ('public', 'city')", m[1]).catch(() => null)
+    const post = await q.get("SELECT id, title, body, media, author_id, audience FROM posts WHERE id = ? AND COALESCE(hidden, 0) = 0 AND COALESCE(audience, 'public') IN ('public', 'city')", m[1]).catch(() => null)
     if (!post) return null
     const who = await getUserById(post.author_id)
     return { kind: 'post', path: p, title: clip(post.title || post.body, 90) || 'A post on VOIDAJ', sub: who ? `by ${who.name}` : '', text: clip(post.title ? post.body : '', 160), image: usable(firstImage(post.media)), cta: 'See post' }

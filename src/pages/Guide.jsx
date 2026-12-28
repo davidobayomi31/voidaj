@@ -10,7 +10,7 @@ import { startTour } from '../components/Tour.jsx'
 const TOPICS = [
   { title: 'Post something', to: '/home', how: 'On Home, tap the box that says “What’s happening…?”. Add a photo or video, then post.', words: 'post write share photo video status update upload picture' },
   { title: 'Edit a post', to: '/home', how: 'Tap the ••• on your post, then Edit post. You can change the words and photos.', words: 'edit change fix post photo caption' },
-  { title: 'Delete a post or a take', to: '/home', how: 'Tap the ••• on your own post, then Delete. For a take, tap Delete under it.', words: 'delete remove post take comment erase' },
+  { title: 'Delete a post or a take', to: '/home', how: 'Tap the ••• on your own post, then Delete. For a take, tap Delete under it. For a few days you can get it back in Settings → Data.', words: 'delete remove post take comment erase' },
   { title: 'Find a job or hire someone', to: '/jobs', how: 'Open Jobs to browse Quick Jobs, post one, or apply. Your own are under You → Jobs.', words: 'job work hire worker quick gig apply employ plumber cleaner' },
   { title: 'Rate someone after a job', to: '/jobs?view=mine', how: 'Open the finished job from Jobs → Mine and leave a rating there.', words: 'rate rating review stars feedback job' },
   { title: 'Message someone', to: '/chats', how: 'Open Chat, or tap ••• on a person’s profile and choose Message.', words: 'message chat dm text talk send photo voice' },
@@ -39,7 +39,7 @@ const TOPICS = [
   { title: 'Forgot my password', to: '/auth', how: 'On the sign-in page tap “Forgot password” and we’ll send a code to your email.', words: 'forgot password reset login sign in code' },
   { title: 'Block or report someone', to: '/settings', how: 'Tap ••• on their profile or post and choose Block or Report. Blocked people are under Settings.', words: 'block report abuse harass safety scam' },
   { title: 'Sign out', to: '/home', how: 'Open the You menu and tap Sign out.', words: 'sign out log out logout leave account' },
-  { title: 'Delete my account', to: '/settings', how: 'At the bottom of Settings there’s Delete my account. It can’t be undone.', words: 'delete remove account close' },
+  { title: 'Delete my account', to: '/settings', how: 'Settings → Data, at the bottom. You have up to 30 days to change your mind: just sign in. To hide your account without deleting it, pause it there instead.', words: 'delete remove account close' },
   { title: 'See the map', to: '/home', how: 'Home shows a map of your city. Tap See map to open it full screen.', words: 'map near nearby location city places' },
   { title: 'Take the tour again', tour: true, how: 'Replays the quick walk-through of VOIDAJ.', words: 'tour tutorial walkthrough help learn guide start' },
 ]

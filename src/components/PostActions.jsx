@@ -91,7 +91,7 @@ export function PostActions({ post, onDeleted, onHidden, onEdited, size = 15 }) 
             : user.planGives?.renewPosts && <button type="button" className="report-reason" disabled={busy} onClick={renew}><Icon name="clock" size={14} /> {busy ? 'Renewing…' : 'Keep it up longer'}</button>)}
           {mine ? (confirm ? (
             <>
-              <div className="report-menu-head">Delete this post for everyone? This can’t be undone.</div>
+              <div className="report-menu-head">Delete this post? You can get it back for a few days in Settings → Data.</div>
               <button type="button" className="report-reason danger" onClick={del} disabled={busy}>{busy ? 'Deleting…' : 'Yes, delete it'}</button>
               <button type="button" className="report-reason" onClick={() => setConfirm(false)}>Keep it</button>
             </>
