@@ -78,13 +78,15 @@ describe('isActive', () => {
 })
 
 describe('readSettings', () => {
-  it('fills in defaults for a member with no saved settings', () => expect(readSettings({})).toEqual(DEFAULT_SETTINGS))
+  // The summary email follows the summary setting, which starts off.
+  const STARTS = { ...DEFAULT_SETTINGS, email: { ...DEFAULT_SETTINGS.email, summary: false } }
+  it('fills in defaults for a member with no saved settings', () => expect(readSettings({})).toEqual(STARTS))
   it('merges saved values over defaults, including nested notify flags', () => {
     const s = readSettings({ settings: JSON.stringify({ messages: 'nobody', notify: { jobs: false } }) })
     expect(s.messages).toBe('nobody')
     expect(s.notify).toEqual({ ...DEFAULT_SETTINGS.notify, jobs: false })
   })
-  it('falls back to defaults when stored JSON is broken', () => expect(readSettings({ settings: '{oops' })).toEqual(DEFAULT_SETTINGS))
+  it('falls back to defaults when stored JSON is broken', () => expect(readSettings({ settings: '{oops' })).toEqual(STARTS))
 })
 
 describe('OAuth state (login CSRF protection)', () => {
