@@ -96,8 +96,10 @@ export const FALLBACK_ADS = [
 // built-in example ads lead nowhere real, so tapping one offers the
 // "Advertise your business" form instead (`onExample`).
 // A link to a page on VOIDAJ itself (a post, an event) opens in place.
-const adTarget = (ad) => {
-  const own = /^https?:\/\/(www\.)?voidaj\.com(\/[^\s]*)?$/i.exec(ad.link || '')
+// A page of ours only when it's plainly one: "voidaj.com/\other.site" could
+// lead away from here without looking like it.
+export const adTarget = (ad) => {
+  const own = /^https?:\/\/(www\.)?voidaj\.com(\/(?!\/)[^\s\\]*)?$/i.exec(ad.link || '')
   return own ? (own[2] || '/') : (ad.link || `/business/${ad.id}`)
 }
 const isExample = (ad) => String(ad.id).startsWith('fallback')

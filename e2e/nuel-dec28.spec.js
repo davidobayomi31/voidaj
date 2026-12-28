@@ -90,3 +90,53 @@ test('a long area name leaves room for the other privacy choices', async ({ page
   await page.locator('.settings-choices').nth(1).scrollIntoViewIfNeeded()
   await shot(page, 'privacy-long', info)
 })
+
+test('what you bought or use now is apart from the other choices', async ({ page }, info) => {
+  await quickAccount(page)
+  // They bought the theme and the badge; the card design is still locked.
+  let theme = 'gold'
+  const mine = (u) => { if (u) Object.assign(u, { profileLook: theme, decor: 'fire', planGives: { ...u.planGives, profileStyles: true, decor: true } }) }
+  const me = (await (await page.request.get('/api/auth/me')).json()).user
+  await page.route('**/api/auth/me', async (r) => { const res = await r.fetch(); const b = await res.json(); mine(b.user); await r.fulfill({ response: res, json: b }) })
+  await page.route('**/api/me/look', (r) => { theme = r.request().postDataJSON().profileLook; const user = { ...me }; mine(user); return r.fulfill({ json: { user } }) })
+  await page.goto('/id')
+  const top = async (l) => (await l.boundingBox()).y
+  const [yours, notYet] = [page.getByRole('heading', { name: 'Yours to use' }), page.getByRole('heading', { name: 'Not yours yet' })]
+  await expect(yours).toBeVisible()
+  for (const name of ['Profile theme', 'Decorative badge']) {
+    const y = await top(page.getByRole('heading', { name, exact: true }))
+    expect(y).toBeGreaterThan(await top(yours)); expect(y).toBeLessThan(await top(notYet))
+  }
+  for (const name of ['Card design', 'Chat background']) expect(await top(page.getByRole('heading', { name, exact: true }))).toBeGreaterThan(await top(notYet))
+  // The one in use has a line of its own, above every other choice.
+  const themes = page.getByRole('radiogroup', { name: 'Profile theme' })
+  const alone = async (name) => {
+    const now = await themes.getByRole('radio', { name }).boundingBox()
+    for (const other of await themes.getByRole('radio', { checked: false }).all()) expect((await other.boundingBox()).y).toBeGreaterThanOrEqual(now.y + now.height)
+  }
+  await expect(themes.getByText('In use now')).toBeVisible()
+  await expect(themes.getByRole('radio')).toHaveCount(7)
+  await alone('Gold')
+  await themes.getByRole('radio', { name: 'Rose' }).click()
+  await expect(themes.getByRole('radio', { name: 'Rose' })).toBeChecked()
+  await alone('Rose')
+  await yours.scrollIntoViewIfNeeded()
+  await clean(page)
+  await shot(page, 'looks-apart', info)
+})
+
+test('extras you have are listed apart from the ones for sale', async ({ page }, info) => {
+  await quickAccount(page)
+  const extra = (id, name) => ({ id, name, about: 'One month of it.', price: 50000, days: 30, again: 'any' })
+  const change = (url, edit) => page.route(url, async (r) => { const res = await r.fetch(); const b = await res.json(); edit(b); await r.fulfill({ response: res, json: b }) })
+  await change('**/api/prices', (b) => { b.addons = [extra('cardStyles', 'Digital card design'), extra('decor', 'Decorative badge'), extra('eventInsights', 'Event analytics')]; b.canPay = true })
+  await change('**/api/me/plan', (b) => { b.addons = { decor: Date.now() + 86400000 * 30 } })
+  await page.goto('/settings/plan')
+  const group = (name) => page.locator('.addon-group', { has: page.getByRole('heading', { name, exact: true }) })
+  await expect(group('Yours').getByText('Decorative badge')).toBeVisible()
+  await expect(group('Yours').locator('li')).toHaveCount(1)
+  await expect(group('You can add').locator('li')).toHaveCount(2)
+  await group('Yours').scrollIntoViewIfNeeded()
+  await clean(page)
+  await shot(page, 'extras-apart', info)
+})

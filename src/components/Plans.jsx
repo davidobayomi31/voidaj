@@ -124,12 +124,17 @@ function ExtraRoom({ slots, offer, me, buy, busy }) {
 // One tool on its own, without a plan.
 const FOREVER = Date.UTC(9000, 0, 1)
 function Extras({ addons, offer, me, buy, busy }) {
+  // What they already have is kept away from what's for sale (Nuel, Dec 28).
+  const has = (a) => !!(me.planHas[a.id] || me.addons[a.id])
+  const groups = [['Yours', addons.filter(has)], ['You can add', addons.filter((a) => !has(a))]].filter(([, list]) => list.length)
   return (
     <section className="card plan-extra">
       <h3>Just want one extra?</h3>
       <p className="meta-dim">You don’t need a plan for these. These don’t renew by themselves.</p>
+      {groups.map(([name, list]) => <div key={name} className="addon-group">
+      {(groups.length > 1 || name === 'Yours') && <h4>{name}</h4>}
       <ul className="addon-list">
-        {addons.map((a) => {
+        {list.map((a) => {
           const until = me.addons[a.id]
           const done = until >= FOREVER || (until && a.again !== 'any')
           return (
@@ -143,6 +148,7 @@ function Extras({ addons, offer, me, buy, busy }) {
           )
         })}
       </ul>
+      </div>)}
       {(me.allowances.cardStyles || me.allowances.profileStyles || me.allowances.decor || me.allowances.chatStyles) && <p><Link to="/id">Choose your card design, theme, badge and chat background</Link></p>}
     </section>
   )
