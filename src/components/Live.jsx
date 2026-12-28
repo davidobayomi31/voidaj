@@ -7,6 +7,8 @@ import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
 import { Avatar } from './bits.jsx'
+import { CategoryTag } from './Categories.jsx'
+import { tagOf } from '../categories.js'
 import { useUnlocks, LockedNoteFor } from '../unlocks.jsx'
 
 const LiveRoom = lazy(() => import('./LiveRoom.jsx'))
@@ -60,7 +62,7 @@ export function LiveTab({ community, isMember }) {
   if (inside) {
     return (
       <Suspense fallback={<div className="card ghost-card"><p>Opening the room…</p></div>}>
-        <LiveRoom stream={inside} onLeave={(why) => { setInside(null); setNote(why || '') }} />
+        <LiveRoom stream={inside} community={community} onLeave={(why) => { setInside(null); setNote(why || '') }} />
       </Suspense>
     )
   }
@@ -82,11 +84,12 @@ export function LiveTab({ community, isMember }) {
   }
   const mine = user && stream.host.id === user.id
   return (
-    <div className="card live-door">
+    <div className="card live-room live-door">
       {said}
-      <LiveBadge />
-      <h2>{stream.title}</h2>
-      <p className="live-host"><Avatar user={stream.host} size={34} /> <span><b>{stream.host.name}</b> is live{stream.kind === 'audio' ? ', audio only' : ''}<em className="meta-dim">{watching(stream.viewerCount)}</em></span></p>
+      <header className="lr-top"><LiveBadge /><span className="lr-count"><Icon name="users" size={13} /> {watching(stream.viewerCount)}</span></header>
+      <figure className="lr-tile lr-main plain"><Avatar user={stream.host} size={96} /><figcaption><span>{stream.host.name} · Host</span></figcaption></figure>
+      <div className="lr-about"><h2>{stream.title}</h2><p>{community.name}</p>
+        <div className="lr-chips"><span className="cat-tag"><Icon name={stream.kind === 'audio' ? 'mic' : 'video'} size={11} /> {stream.kind === 'audio' ? 'Audio only' : 'Live video'}</span><CategoryTag id={tagOf(community)} short={false} /></div></div>
       {!user ? <Link to="/auth" className="btn primary">Sign in to join</Link>
         : <button className="btn primary" onClick={() => { setNote(''); setInside(stream) }}><Icon name="radio" size={15} /> {mine ? 'Go back in' : 'Join the room'}</button>}
       {user && !mine && <p className="meta-dim">You’ll come in listening. No one sees or hears you unless you ask to speak and the host lets you.</p>}

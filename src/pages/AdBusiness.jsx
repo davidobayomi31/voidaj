@@ -51,6 +51,7 @@ export default function AdBusiness() {
       {tab === 'About' ? (
         <section className="card biz-about">
           <p>{ad.tagline}</p>
+          {ad.details && <p>{ad.details}</p>}
           <ul>
             <li><Icon name="map-pin" size={15} /> {ad.city || 'Online'}</li>
             {ad.owner && <li><Icon name="user" size={15} /> Run by <Link to={`/profile/${ad.owner.id}`}>{ad.owner.name}</Link></li>}

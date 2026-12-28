@@ -14,8 +14,7 @@ export default function About() {
         <p>VOIDAJ is a community network for the people, communities and opportunities around you: find people in your city, join communities, go to events, post and find work, and support local businesses.</p>
         <p>VOIDAJ is operated by <strong>{COMPANY}</strong>, a company registered in {COMPANY_COUNTRY}.</p>
       </Section>
-      <Section title="Help">
-        <div id="help" />
+      <Section id="help" title="Help">
         <ul>
           <li>To change your name, photo, privacy or notifications, open <Link to="/settings">Settings</Link>.</li>
           <li>To report a post, take, person or business, tap the flag on it. Our team reviews every report.</li>
@@ -24,7 +23,7 @@ export default function About() {
         </ul>
       </Section>
       {SOCIAL.length > 0 && (
-        <Section title="Follow VOIDAJ">
+        <Section id="follow" title="Follow VOIDAJ">
           <ul>{SOCIAL.map((x) => <li key={x.id}>{x.label}: <a href={x.url} target="_blank" rel="noopener noreferrer">{x.handle}</a></li>)}</ul>
         </Section>
       )}

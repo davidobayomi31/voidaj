@@ -66,6 +66,7 @@ describe('statuses', () => {
   it('posts a text status, groups it under you, and tracks views', async () => {
     const me = await signUp('Status Poster')
     const viewer = await signUp('Status Viewer')
+    await viewer.agent.post(`/api/users/${me.user.id}/follow`)
     const posted = await me.agent.post('/api/statuses').send({ text: 'Good morning Lagos', bg: '#111' })
     expect(posted.status).toBe(200)
 
@@ -84,9 +85,8 @@ describe('statuses', () => {
     const me = await signUp()
     expect((await me.agent.post('/api/statuses').send({ text: '   ' })).status).toBe(400)
     const long = await me.agent.post('/api/statuses').send({ text: 'x'.repeat(1000) })
-    expect(long.status).toBe(200)
-    const group = (await me.agent.get('/api/statuses')).body.groups.find((g) => g.mine)
-    expect(group.statuses.at(-1).text.length).toBe(240)
+    expect(long.status).toBe(400)
+    expect((await me.agent.post('/api/statuses').send({ text: 'x'.repeat(500) })).status).toBe(200)
   })
 
   it('only the owner can delete a status', async () => {
@@ -99,17 +99,9 @@ describe('statuses', () => {
 })
 
 describe('badges', () => {
-  // Part of the paid plans, one each (Nuel, Dec 24).
-  const onPro = async () => { const p = await signUp(); await q.run("UPDATE users SET plan = 'pro', plan_until = ? WHERE id = ?", Date.now() + 86400000, p.user.id); return p }
-  it('making one needs a paid plan', async () => {
-    const me = await signUp()
-    const r = await me.agent.post('/api/badges').send({ name: 'Night Owl' })
-    expect(r.status).toBe(403)
-    expect(r.body).toMatchObject({ code: 'plan_limit', entitlement: 'badges' })
-    expect((await me.agent.get('/api/users/me/journey')).body.canMakeBadge).toBe(false)
-  })
+  // One each for everyone, plan or not (Nuel, Dec 27).
   it('makes, hides and deletes your own badge, one at a time', async () => {
-    const me = await onPro()
+    const me = await signUp()
     const made = (await me.agent.post('/api/badges').send({ name: 'Night Owl', style: 'not-a-style' })).body
     const badge = made.custom.find((b) => b.name === 'Night Owl')
     expect(badge.style).toBe('violet')
@@ -122,11 +114,12 @@ describe('badges', () => {
 
     expect((await me.agent.post('/api/badges').send({ name: 'x' })).status).toBe(400)
     expect((await me.agent.post('/api/badges').send({ name: 'My one' })).status).toBe(200)
-    expect((await me.agent.post('/api/badges').send({ name: 'One too many' })).status).toBe(403)
+    expect((await me.agent.post('/api/badges').send({ name: 'One too many' })).body).toMatchObject({ code: 'plan_limit', entitlement: 'badges' })
+    expect((await me.agent.get('/api/users/me/journey')).body.canMakeBadge).toBe(false)
   })
 
   it('you cannot delete someone else’s badge', async () => {
-    const owner = await onPro()
+    const owner = await signUp()
     const other = await signUp()
     const badge = (await owner.agent.post('/api/badges').send({ name: 'Keep Me' })).body.custom[0]
     await other.agent.delete(`/api/badges/${badge.id}`)

@@ -4,6 +4,8 @@
 //     id is kept, so a disappearing message leaves no copy behind in a reply.
 //   React: one emoji each, from a short list; the same one again removes it.
 //   Edit: your own words, for 15 minutes; it then says "edited".
+//   Delete: your own message for everyone (it leaves "deleted" behind), or
+//     any message, or the whole chat, from your own view only.
 //   Mute: no number on Chat and no pop-ups for that chat.
 //   Archive: moves a chat out of the way. A new message brings it back,
 //     unless it's muted too. Both are yours alone; nobody else is told.
@@ -40,13 +42,13 @@ export async function withExtras(kind, rows, out, viewerId) {
   }
   const names = new Map()
   for (const id of new Set(quoted.map((r) => senderOf(kind, r)))) names.set(id, (await getUserById(id))?.name || 'Former member')
-  const live = new Map(quoted.filter((r) => !r.expires_at || Number(r.expires_at) > now()).map((r) => [r.id, r]))
+  const live = new Map(quoted.filter((r) => !r.deleted_at).filter((r) => !r.expires_at || Number(r.expires_at) > now()).map((r) => [r.id, r]))
   return out.map((m, i) => {
     const row = rows[i]
     const to = row.reply_to ? live.get(row.reply_to) : null
     return {
-      ...m, editedAt: row.edited_at ? Number(row.edited_at) : null, reactions: byMessage.get(row.id) || [],
-      replyTo: !row.reply_to ? null : to
+      ...m, ...(row.deleted_at ? { deleted: true, body: '', media: [], context: null } : {}), editedAt: row.edited_at ? Number(row.edited_at) : null, reactions: row.deleted_at ? [] : byMessage.get(row.id) || [],
+      replyTo: !row.reply_to || row.deleted_at ? null : to
         ? { id: to.id, fromId: senderOf(kind, to), name: names.get(senderOf(kind, to)), text: (to.body || mediaLabel(to.media)).slice(0, 140) }
         : { id: row.reply_to, gone: true },
     }
@@ -58,8 +60,8 @@ export async function replyTarget(kind, id, { me, other, chatId }) {
   const key = String(id || '').slice(0, 80)
   if (!key) return null
   const row = kind === 'dm'
-    ? await q.get('SELECT id FROM dm_messages WHERE id = ? AND ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)) AND (expires_at IS NULL OR expires_at > ?)', key, me, other, other, me, now())
-    : await q.get('SELECT id FROM chat_messages WHERE id = ? AND chat_id = ?', key, chatId)
+    ? await q.get('SELECT id FROM dm_messages WHERE id = ? AND ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)) AND (expires_at IS NULL OR expires_at > ?) AND deleted_at IS NULL', key, me, other, other, me, now())
+    : await q.get('SELECT id FROM chat_messages WHERE id = ? AND chat_id = ? AND deleted_at IS NULL', key, chatId)
   return row?.id || null
 }
 
@@ -76,14 +78,14 @@ export function prefView(pref, lastAt) {
 // `chatFor(id, userId)` is the group check in index.js.
 export function chatExtraRoutes(app, { chatFor, serializeOne }) {
   // A message this person may act on: theirs or sent to them, or in a group they're in.
-  async function find(req, res) {
+  async function find(req, res, { deleting = false } = {}) {
     const kind = req.params.kind === 'group' ? 'group' : req.params.kind === 'dm' ? 'dm' : null
     const row = kind && await q.get(`SELECT * FROM ${TABLE[kind]} WHERE id = ?`, String(req.params.id).slice(0, 80))
     const mine = row && (kind === 'dm'
       ? (row.from_id === req.userId || row.to_id === req.userId) && (!row.expires_at || Number(row.expires_at) > now())
       : !!(await chatFor(row.chat_id, req.userId)))
-    if (!mine) { err(res, 404, 'That message isn’t here any more.'); return null }
-    if (kind === 'dm') {
+    if (!mine || (row.deleted_at && !deleting)) { err(res, 404, 'That message isn’t here any more.'); return null }
+    if (kind === 'dm' && !deleting) {
       const other = row.from_id === req.userId ? row.to_id : row.from_id
       if (await guard.eitherBlocked(req.userId, other)) { err(res, 403, 'You can’t do that in this chat.'); return null }
     }
@@ -121,6 +123,34 @@ export function chatExtraRoutes(app, { chatFor, serializeOne }) {
     if (!textAllowed(res, body)) return
     if (body !== row.body) await q.run(`UPDATE ${TABLE[kind]} SET body = ?, edited_at = ? WHERE id = ?`, body, now(), row.id)
     await reply(res, kind, row.id, req.userId)
+  })
+
+  // ?for=everyone takes your own message back; ?for=me only hides it from you.
+  app.delete('/api/chat-messages/:kind/:id', requireAuth, async (req, res) => {
+    const found = await find(req, res, { deleting: true })
+    if (!found) return
+    const { kind, row } = found
+    if (req.query.for === 'everyone') {
+      if (senderOf(kind, row) !== req.userId) return err(res, 403, 'You can only delete your own messages for everyone. You can delete this one for yourself.')
+      await q.run(`UPDATE ${TABLE[kind]} SET body = '', media = '[]', deleted_at = ? WHERE id = ?`, now(), row.id)
+      if (kind === 'dm') await q.run("UPDATE dm_messages SET context = '', read = 1 WHERE id = ?", row.id)
+      await q.run('DELETE FROM message_reactions WHERE kind = ? AND message_id = ?', kind, row.id)
+      return reply(res, kind, row.id, req.userId)
+    }
+    await q.run('INSERT INTO message_hidden (kind, message_id, user_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', kind, row.id, req.userId)
+    res.json({ message: null })
+  })
+
+  // Delete a whole chat from your own list. The other person keeps theirs,
+  // and a new message starts it again from there.
+  app.delete('/api/chat-prefs/:kind/:id', requireAuth, async (req, res) => {
+    const kind = req.params.kind === 'group' ? 'group' : req.params.kind === 'dm' ? 'dm' : null
+    const id = String(req.params.id).slice(0, 80)
+    if (!kind || (kind === 'group' && !(await chatFor(id, req.userId)))) return err(res, 404, 'Chat not found.')
+    await q.run(`INSERT INTO chat_prefs (user_id, kind, chat_id, cleared_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT (user_id, kind, chat_id) DO UPDATE SET cleared_at = EXCLUDED.cleared_at, archived_at = NULL`, req.userId, kind, id, now())
+    if (kind === 'dm') await q.run('UPDATE dm_messages SET read = 1 WHERE from_id = ? AND to_id = ?', id, req.userId)
+    res.json({ ok: true })
   })
 
   // Mute and archive. For a direct chat the id is the other person's.

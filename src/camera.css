@@ -215,7 +215,6 @@
 .page-tip-ok { flex: none; align-self: center; }
 .dm-tip { padding: 0 12px; } .dm-tip .page-tip { margin: 6px 0 8px; }
 .job-workers { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .job-workers input { width: 64px; }
-.footer-social { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 6px 0; font-size: 13px; } .footer-social a { color: inherit; }
 
 /* ── Shared VOIDAJ links as cards (LinkCard.jsx; Nuel, Dec 17) ── */
 .link-card { display: flex; align-items: center; gap: 12px; margin: 8px 0; padding: 10px; max-width: 460px; border-radius: 16px; border: 1px solid var(--border, #e5e7eb); background: var(--surface, #fff); color: inherit; text-decoration: none; }

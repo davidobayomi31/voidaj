@@ -11,9 +11,9 @@ export const noOptions = { location: '', category: '', takesOff: false }
 export const photosFor = (user) => user?.planGives?.photos ?? 5
 export const lifespanFor = (user) => { const d = user?.planGives?.postDays ?? 90; return d === 365 ? 'a year' : `${d} days` }
 
-export function PostOptions({ value, onChange }) {
+export function PostOptions({ value, onChange, start = false }) {
   const used = [value.location, value.category, value.takesOff].filter(Boolean).length
-  const [open, setOpen] = useState(used > 0)
+  const [open, setOpen] = useState(start || used > 0)
   const set = (patch) => onChange({ ...value, ...patch })
   return (
     <div className="post-opts">

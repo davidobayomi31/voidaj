@@ -233,7 +233,6 @@ body { background: var(--bg); color: var(--text); }
 }
 
 /* ── Footer brand ── */
-.footer-brand em { color: var(--brand); font-style: normal; }
 
 /* ══ App shell ═══════════════════════════════════════════════════════ */
 

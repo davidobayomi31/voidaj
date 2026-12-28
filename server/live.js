@@ -37,6 +37,7 @@ const sourcesFor = (row) => (row.kind === 'audio' ? [TrackSource.MICROPHONE] : [
 async function end(row) {
   const { changes } = await q.run('UPDATE live_streams SET ended_at = ? WHERE id = ? AND ended_at IS NULL', now(), row.id)
   if (changes) await q.run('DELETE FROM live_people WHERE stream_id = ?', row.id)
+  if (changes) await q.run('DELETE FROM live_said WHERE stream_id = ?', row.id)
   if (changes && liveReady()) await quietly(rooms().deleteRoom(row.id), 'closing a room')
 }
 // Rooms whose host went away or that ran past the limit.
@@ -66,6 +67,11 @@ const canRun = async (row, me) => row.host_id === me.id || !!me.is_admin || isSt
 const personIn = (row, userId) => q.get('SELECT state FROM live_people WHERE stream_id = ? AND user_id = ?', row.id, userId)
 const setPerson = (row, userId, state) => q.run(`INSERT INTO live_people (stream_id, user_id, state, at) VALUES (?, ?, ?, ?)
   ON CONFLICT (stream_id, user_id) DO UPDATE SET state = EXCLUDED.state, at = EXCLUDED.at`, row.id, userId, state, now())
+
+// The room's own chat: the latest 40, without people you've blocked.
+const saidIn = async (row, me) => (await q.all(`SELECT s.id AS said_id, s.body AS said_body, s.at AS said_at, u.* FROM live_said s JOIN users u ON u.id = s.user_id AND u.deleted_at IS NULL
+  WHERE s.stream_id = ? AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE (b.blocker_id = ? AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?))
+  ORDER BY s.at DESC LIMIT 40`, row.id, me, me)).reverse().map((r) => ({ id: r.said_id, body: r.said_body, at: Number(r.said_at), user: publicUser(r) }))
 
 async function openRoom(req, res) {
   const row = await q.get('SELECT * FROM live_streams WHERE id = ?', String(req.params.id).slice(0, 80))
@@ -141,7 +147,7 @@ export function liveRoutes(app, { uid }) {
       canRun(row, req.userRow),
     ])
     const list = (s) => people.filter((p) => p.state === s).map(publicUser)
-    res.json({ stream: await serializeLive(row), canRun: runs, mine: (await personIn(row, req.userId))?.state || null, speakers: list('speaker'), asking: runs ? list('asked') : [] })
+    res.json({ stream: await serializeLive(row), canRun: runs, mine: (await personIn(row, req.userId))?.state || null, speakers: list('speaker'), asking: runs ? list('asked') : [], said: await saidIn(row, req.userId) })
   })
 
   // The host's page says it's still there. Counts who's in, and takes out
@@ -175,6 +181,21 @@ export function liveRoutes(app, { uid }) {
     if (req.body?.up) await setPerson(row, req.userId, 'asked')
     else await q.run('DELETE FROM live_people WHERE stream_id = ? AND user_id = ?', row.id, req.userId)
     res.json({ mine: req.body?.up ? 'asked' : null })
+  })
+
+  // Type something for the room to read.
+  app.post('/api/live/:id/say', requireAuth, async (req, res) => {
+    const row = await openRoom(req, res)
+    if (!row) return
+    if ((await personIn(row, req.userId))?.state === 'removed') return err(res, 403, 'You were taken out of this room.')
+    if (await closedTo(row.community_id, await roleOf(row.community_id, req.userId)) || (row.host_id !== req.userId && await guard.eitherBlocked(req.userId, row.host_id))) return err(res, 403, 'You can’t do that in this room.')
+    const body = String(req.body?.body || '').replace(/\s+/g, ' ').trim().slice(0, 300)
+    if (!body) return err(res, 400, 'Write something first.')
+    if (!textAllowed(res, body)) return
+    if (await guard.over(`live-say:${req.userId}`, { max: 20, windowMs: MIN })) return err(res, 429, 'That’s a lot of messages. Wait a moment.')
+    await guard.record(`live-say:${req.userId}`)
+    await q.run('INSERT INTO live_said (id, stream_id, user_id, body, at) VALUES (?, ?, ?, ?, ?)', uid('say'), row.id, req.userId, body, now())
+    res.json({ said: await saidIn(row, req.userId) })
   })
 
   // The host, or the community's staff: let someone speak, move them back

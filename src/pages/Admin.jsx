@@ -2,6 +2,7 @@
 // glance, then every account in a sortable, searchable table that
 // downloads as a spreadsheet. Only accounts marked admin can open it (the
 // server checks; this page just explains if you aren't one).
+import { AdminManage } from '../components/AdminManage.jsx'
 import { AdminPrices, money } from '../components/Plans.jsx'
 import { adWhere } from '../components/AdsRail.jsx'
 import { useEffect, useMemo, useState } from 'react'
@@ -12,6 +13,8 @@ import { Icon } from '../components/Icons.jsx'
 import { AdminAccounts } from '../components/AdminAccounts.jsx'
 import { AdminUsernames } from '../components/AdminUsernames.jsx'
 import { AdminAnalytics } from '../components/AdminAnalytics.jsx'
+import { AdminMap } from '../components/AdminMap.jsx'
+import { AdminFooter } from '../components/AdminFooter.jsx'
 import { AdMark, coverOf } from '../components/AdsRail.jsx'
 import {
   PeriodBar, useFounderStats, FounderOverview, UsersGrowth, Engagement, CommunitiesEvents, BusinessSkills, JobsServices,
@@ -54,7 +57,8 @@ const SECTIONS = [
     tools: [['stats', 'Numbers'], ['members', 'Members'], ['usernames', 'Usernames'], ['trends', 'Sign-up path']] },
   { id: 'geo', group: 'Growth', icon: 'globe', label: 'Geographic Analytics', short: 'Places', blurb: 'Where members are and where things happen.', stats: true },
   { id: 'engagement', group: 'Activity', icon: 'zap', label: 'Engagement & Content', short: 'Engagement', blurb: 'Posts, Sparks, Takes, Looms and Stashes.', stats: true },
-  { id: 'community', group: 'Activity', icon: 'community', label: 'Communities & Events', short: 'Communities', blurb: 'How communities and events are doing.', stats: true },
+  { id: 'community', group: 'Activity', icon: 'community', label: 'Communities & Events', short: 'Communities', blurb: 'How communities and events are doing, and tools to suspend or remove one.', stats: true,
+    tools: [['stats', 'Numbers'], ['manage', 'Manage']] },
   { id: 'business', group: 'Activity', icon: 'store', label: 'Business & Skills', short: 'Business', blurb: 'How people find businesses and skilled people.', stats: true },
   { id: 'jobs', group: 'Activity', icon: 'briefcase', label: 'Jobs & Services', short: 'Jobs', blurb: 'Opportunities posted, asked about and finished.', stats: true },
   { id: 'ads', group: 'Money', icon: 'tag', label: 'Advertisements & Promotions', short: 'Ads', blurb: 'Adverts and promoted listings, counted apart.',
@@ -66,7 +70,7 @@ const SECTIONS = [
   { id: 'platform', group: 'System', icon: 'trending-up', label: 'Platform Performance', short: 'Platform', blurb: 'Errors, storage and alerts.' },
   { id: 'reports', group: 'System', icon: 'file-text', label: 'Reports & Exports', short: 'Exports', blurb: 'Download the numbers as spreadsheets.', stats: true },
   { id: 'settings', group: 'System', icon: 'settings', label: 'Dashboard Settings', short: 'Settings', blurb: 'Who can see what, the audit log, and company accounts.',
-    tools: [['access', 'Access & audit log'], ['policies', 'Policies'], ['limits', 'Limits'], ['unlocks', 'Referral unlocks'], ['accounts', 'Company accounts']] },
+    tools: [['access', 'Access & audit log'], ['policies', 'Policies'], ['limits', 'Limits'], ['unlocks', 'Referral unlocks'], ['map', 'Map'], ['footer', 'Footer'], ['accounts', 'Company accounts']] },
 ]
 // Old links (?tab=members and so on) still land in the right place.
 const OLD_TABS = { members: ['users', 'members'], usernames: ['users', 'usernames'], analytics: ['users', 'trends'], ids: ['safety', 'ids'], disputes: ['safety', 'disputes'], accounts: ['settings', 'accounts'] }
@@ -225,7 +229,7 @@ function AdminPage() {
         : tab === 'users' && tool === 'trends' ? <AdminAnalytics />
         : tab === 'geo' ? <Geographic state={stats} />
         : tab === 'engagement' ? <Engagement state={stats} />
-        : tab === 'community' ? <CommunitiesEvents state={stats} />
+        : tab === 'community' ? (tool === 'manage' ? <AdminManage /> : <CommunitiesEvents state={stats} />)
         : tab === 'business' ? <BusinessSkills state={stats} />
         : tab === 'jobs' ? <JobsServices state={stats} />
         : tab === 'ads' ? (tool === 'approvals' ? <AdminAds /> : <AdsPromotions state={stats} />)
@@ -234,7 +238,7 @@ function AdminPage() {
         : tab === 'safety' ? (tool === 'tickets' ? <AdminTickets /> : tool === 'verify' ? <AdminVerification /> : tool === 'reports' ? <SiteReports /> : tool === 'bans' ? <Bans /> : tool === 'ids' ? <AdminIdChecks /> : tool === 'disputes' ? <AdminDisputes /> : <SafetyStats state={stats} />)
         : tab === 'platform' ? <Platform />
         : tab === 'reports' ? <ReportsExports filters={filters} founder={!!stats.data?.seesMoney} label={stats.data?.period.label} />
-        : tab === 'settings' ? (tool === 'accounts' ? <AdminAccounts /> : tool === 'policies' ? <AdminPolicies founder={!!stats.data?.founder} /> : tool === 'limits' ? <AdminLimits /> : tool === 'unlocks' ? <AdminUnlocks /> : <DashboardSettings />)
+        : tab === 'settings' ? (tool === 'accounts' ? <AdminAccounts /> : tool === 'map' ? <AdminMap /> : tool === 'footer' ? <AdminFooter /> : tool === 'policies' ? <AdminPolicies founder={!!stats.data?.founder} /> : tool === 'limits' ? <AdminLimits /> : tool === 'unlocks' ? <AdminUnlocks /> : <DashboardSettings />)
         : <>
 
       <div className="admin-tools">
@@ -604,7 +608,8 @@ function AdminAds() {
           <div className="admin-idcheck-head">
             <b>{a.businessName}</b>
             <span className="meta-dim">{a.owner?.name} · {a.contactEmail}{a.phone ? ` · ${a.phone}` : ''} · sent {fmt(a.createdAt)}</span>
-            <span className="meta-dim"><b>{a.days || 30} days</b> · {adWhere(a)} · {a.price ? money(a.price) : 'Free'}</span>
+            <span className="meta-dim"><b>{a.days || 30} days</b> · {adWhere(a)} · {a.price ? money(a.price, a.currency) : 'Free'}{a.size ? ` · ${a.size} size` : ''}</span>
+            {a.details && <span className="meta-dim">“{a.details}”</span>}
             {a.link && <span className="meta-dim">Link: <a href={a.link} target="_blank" rel="noreferrer">{a.link}</a></span>}
           </div>
           <div className="ad2" style={{ '--accent': a.accent, maxWidth: 260 }}>
@@ -627,7 +632,7 @@ function AdminAds() {
       {rest.map((a) => (
         <div key={a.id} className="card admin-dispute">
           <b>{a.businessName} <span className={a.status === 'live' && !(a.endsAt && a.endsAt < Date.now()) ? 'verified-tag' : 'meta-dim'}>{a.status === 'live' && a.endsAt && a.endsAt < Date.now() ? 'ended' : a.status === 'approved' ? 'waiting for payment' : a.status}</span></b>
-          <em className="meta-dim">{a.owner?.name || 'Example'} · {adWhere(a)}{a.price ? ` · ${money(a.price)}${a.paid ? ' paid' : ''}` : ''}{ends(a)}{a.reviewNote ? ` · “${a.reviewNote}”` : ''}</em>
+          <em className="meta-dim">{a.owner?.name || 'Example'} · {adWhere(a)}{a.price ? ` · ${money(a.price, a.currency)}${a.paid ? ' paid' : ''}` : ''}{ends(a)}{a.reviewNote ? ` · “${a.reviewNote}”` : ''}</em>
           {(a.status === 'paused' || (a.endsAt && a.endsAt < Date.now())) && runFor(a)}
           <span className="composer-foot">
             {a.status === 'approved' && <button className="btn ghost small" disabled={busy === a.id} onClick={() => decide(a, 'approve', true)}>Let it run free</button>}

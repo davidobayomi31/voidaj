@@ -18,6 +18,7 @@
 import crypto from 'crypto'
 import q from './db.js'
 import { STRIPE_COUNTRY, countryFor, up } from './pay-rules.js'
+import { paymentsStopped, STOPPED } from './pay-safety.js'
 
 const API = 'https://api.stripe.com/v1'
 const VERSION = '2026-12-16.endive'
@@ -47,6 +48,8 @@ function form(body, prefix = '', out = new URLSearchParams()) {
 // whether the request went through.
 export async function stripe(path, { method = 'GET', body, key } = {}) {
   const fail = (message, extra) => Object.assign(new Error(message), extra)
+  // The founders' emergency stop: nothing that takes money, or a card, starts.
+  if (method === 'POST' && ['/payment_intents', '/checkout/sessions'].includes(path) && await paymentsStopped()) throw fail(STOPPED, { status: 503 })
   let r
   try {
     r = await fetch(API + path, {

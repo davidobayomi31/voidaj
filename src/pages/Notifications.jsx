@@ -5,13 +5,14 @@
 // that already track each thing (messages live in Chat, not here), jobs
 // that match what you do and offers on yours, new followers, replies to
 // your posts, events you're going to, and reports in communities you run.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { EVENTS } from '../data/seed.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
 import { Avatar } from '../components/bits.jsx'
+import { NoticeFilters } from '../components/NoticeFilters.jsx'
 import { NoticesList } from '../components/Dec18.jsx'
 
 const SECTIONS = [
@@ -43,14 +44,22 @@ const ago = (t) => {
   return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`
 }
 
+// The words of a notification, for finding one.
+const wordsOf = (x) => (x == null || typeof x === 'boolean' ? '' : Array.isArray(x) ? x.map(wordsOf).join('') : typeof x === 'object' ? wordsOf(x.props?.children) : String(x))
+
 export default function Notifications() {
   const { user, profile, loading } = useApp()
   const [items, setItems] = useState(null)
   const [params, setParams] = useSearchParams()
   const section = SECTIONS.some((s) => s.id === params.get('s')) ? params.get('s') : 'all'
 
+  const [view, setView] = useState({ words: '', fresh: false })
+  // When they last looked, from the first answer: opening the page moves it.
+  const seenAt = useRef(null)
+
   useEffect(() => {
     if (!user) return
+    let on = true
     const mod = user.moderatorOf?.length > 0
     // Settings → Notifications decides which of these sources count.
     const notify = user.settings?.notify ?? {}
@@ -61,6 +70,8 @@ export default function Notifications() {
       api.socialNotifications().catch(() => ({})),
       want('events') ? api.listRsvps().catch(() => ({ mine: [] })) : { mine: [] },
     ]).then(([matched, reports, social, rsvps]) => {
+      if (!on) return
+      seenAt.current ??= social.seenAt ?? 0
       // Opened: the bell's "new" number starts again from here.
       api.notificationsSeen().then(() => window.dispatchEvent(new Event('voidaj:notifs-seen'))).catch(() => {})
       const list = []
@@ -122,15 +133,19 @@ export default function Notifications() {
         })
       }
       list.sort((a, b) => (b.at || 0) - (a.at || 0))
-      setItems(list)
+      setItems(list.map((n) => ({ ...n, fresh: n.section !== 'events' && Number(n.at) > seenAt.current })))
     })
+    return () => { on = false }
   }, [user]) // eslint-disable-line
 
   if (loading) return <div className="page"><p className="meta-dim" style={{ marginTop: 40 }}>Loading…</p></div>
   if (!user) return <Navigate to="/auth" replace />
 
-  const count = (id) => (items || []).filter((n) => id === 'all' || n.section === id).length
-  const shown = (items || []).filter((n) => section === 'all' || n.section === section)
+  const words = view.words.trim().toLowerCase()
+  const listed = (items || []).filter((n) => (!view.fresh || n.fresh) && (!words || wordsOf(n.text).toLowerCase().includes(words)))
+  const narrowed = !!words || view.fresh
+  const count = (id) => listed.filter((n) => id === 'all' || n.section === id).length
+  const shown = listed.filter((n) => section === 'all' || n.section === section)
   
   return (
     <div className="page notif-page notif2">
@@ -140,6 +155,7 @@ export default function Notifications() {
       </header>
 
       <NoticesList />
+      <NoticeFilters view={view} setView={setView} />
       {/* Every section in one row you can swipe, with how many are in each. */}
       <div className="chip-row notif3-tabs" role="tablist" aria-label="Sections">
         {SECTIONS.filter((s) => s.id === 'all' || !items || count(s.id) > 0 || s.id === section).map((s) => (
@@ -152,6 +168,8 @@ export default function Notifications() {
 
       {items === null ? (
         <div className="notif-list">{[0, 1, 2].map((n) => <div key={n} className="card notif-skel" />)}</div>
+      ) : shown.length === 0 && narrowed && items.length ? (
+        <p className="meta-dim empty-note">Nothing in your list matches that.</p>
       ) : shown.length === 0 ? (
         <div className="card feed-empty">
           <IconTile name="check" tone="grad" size={52} />

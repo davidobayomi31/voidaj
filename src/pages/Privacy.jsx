@@ -51,8 +51,9 @@ export default function Privacy() {
           While it waits, the video and the name are stored encrypted and only VOIDAJ
           administrators can view them. <strong>The moment the check is decided, both are
           deleted</strong>; we keep only the kind of check, the date, a reference number, who
-          reviewed it, and whether it passed (or why not). If nobody reviews it within 14 days,
-          they are deleted and you can send it again. We don't ask for ID documents or your ID
+          reviewed it, and whether it passed (or why not). They stay stored, encrypted, until
+          someone reviews the check. To have them deleted sooner, write to us or delete your
+          account. We don't ask for ID documents or your ID
           number. The check is optional, and you can ask us to remove the badge.
         </p>
         <p>
@@ -152,7 +153,7 @@ export default function Privacy() {
         </p>
       </Section>
 
-      <Section title="Cookies">
+      <Section id="cookies" title="Cookies">
         <p>VOIDAJ sets two cookies, both necessary to sign you in. There are no advertising or tracking cookies, which is why there is no cookie banner.</p>
         <ul>
           <li><strong>is_token</strong> — keeps you signed in for 30 days. Not readable by scripts.</li>

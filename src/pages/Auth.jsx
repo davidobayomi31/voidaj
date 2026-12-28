@@ -54,6 +54,43 @@ function SocialSignIn({ locked, onGo }) {
   )
 }
 
+// The new password typed a second time (Nuel, Dec 26). Both have to be the
+// same, capitals included, so a slip doesn't lock someone out.
+const NO_MATCH = 'The two passwords aren’t the same. Capital and small letters count too.'
+function ConfirmPassword({ value, onChange, password }) {
+  // Only say so once they've typed as much as the first one.
+  const wrong = value.length > 0 && value.length >= password.length && value !== password
+  return (
+    <label className="field">
+      <span><Icon name="lock" size={14} /> Confirm your password</span>
+      <input type="password" value={value} onChange={onChange} placeholder="Type it again" autoComplete="new-password" aria-invalid={wrong || undefined} />
+      {wrong && <em className="auth-mismatch" role="status">{NO_MATCH}</em>}
+    </label>
+  )
+}
+
+// A suspended person can't sign in to write to us, so they can do it here.
+function Appeal({ who }) {
+  const [open, setOpen] = useState(false)
+  const [body, setBody] = useState('')
+  const [email, setEmail] = useState(who.includes('@') ? who : '')
+  const [state, setState] = useState('')
+  const send = async () => {
+    setState('sending')
+    try { await api.sendSupport({ kind: 'appeal', body: `Reply to: ${email.trim()}\n\n${body.trim()}` }); setState('sent') } catch (e) { setState(e.message) }
+  }
+  if (state === 'sent') return <p className="auth-note" role="status">Sent. A person on the team will read it and reply by email.</p>
+  if (!open) return <button type="button" className="btn ghost full" onClick={() => setOpen(true)}>Ask us to look again</button>
+  return (
+    <div className="auth-form">
+      <label className="field"><span>Email to reply to</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+      <label className="field"><span>Why should we look again?</span><textarea rows={4} maxLength={2000} value={body} onChange={(e) => setBody(e.target.value)} /></label>
+      {state && state !== 'sending' && <div className="auth-error">{state}</div>}
+      <button type="button" className="btn ghost full" disabled={state === 'sending' || !email.includes('@') || body.trim().length < 5} onClick={send}>{state === 'sending' ? 'Sending…' : 'Send'}</button>
+    </div>
+  )
+}
+
 export default function Auth() {
   const { login, register, refreshMe } = useApp()
   const navigate = useNavigate()
@@ -61,7 +98,7 @@ export default function Auth() {
   const [params] = useSearchParams()
   const [mode, setMode] = useState(params.get('mode') === 'login' ? 'login' : 'register')
   // `website` is a trap: it's hidden from people, so only bots fill it in.
-  const [form, setForm] = useState({ name: '', email: '', password: '', over16: false, country: guessCountry(), website: '' })
+  const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '', over16: false, country: guessCountry(), website: '' })
   // An invite link (/auth?ref=…) is remembered until the account is made.
   useEffect(() => { if (params.get('ref')) saveRef(params.get('ref')) }, [params])
   const ageOk = form.over16 === true
@@ -90,11 +127,13 @@ export default function Auth() {
       setError('Put your first and last name in the Full name box, with a space between them, like “Ada Obi”.')
       return
     }
+    if (mode === 'register' && form.password.length < 6) { setError('Use a password of at least 6 characters.'); return }
+    if (mode === 'register' && form.password !== form.confirm) { setError(NO_MATCH); return }
     setError(''); setBusy(true)
     try {
       const user = mode === 'register'
         || step === 'code' // finishing a sign-up from the sign-in screen
-        ? await register({ ...form, ref: savedRef(), ...(step === 'code' ? { code } : {}) })
+        ? await register({ ...form, confirm: undefined, ref: savedRef(), ...(step === 'code' ? { code } : {}) })
         : await login({ email: form.email, password: form.password })
       if (user?.needsCode) {
         // Nothing is made yet: the account waits for the emailed code.
@@ -131,12 +170,13 @@ export default function Auth() {
   // Forgot password (Nuel, Dec 3): an emailed code, then a new password.
   const [resetSent, setResetSent] = useState(false)
   const [newPassword, setNewPassword] = useState('')
+  const [newConfirm, setNewConfirm] = useState('')
   const sendReset = async (e) => {
     e?.preventDefault()
     setError(''); setBusy(true)
     try {
       const r = await api.forgotPassword(form.email)
-      setResetSent(true); setCode('')
+      setResetSent(true); setCode(''); setNewPassword(''); setNewConfirm('')
       setCodeNote(r.devCode ? `Email isn’t set up here, so your code is ${r.devCode}.` : `If ${form.email} has a VOIDAJ account, a 6-digit code is on its way. Check spam too.`)
     } catch (err) { setError(err.message) }
     setBusy(false)
@@ -144,6 +184,7 @@ export default function Auth() {
   const openForgot = () => { setError(''); setResetSent(false); setMode('login'); setStep('forgot') }
   const doReset = async (e) => {
     e.preventDefault()
+    if (newPassword !== newConfirm) { setError(NO_MATCH); return }
     setError(''); setBusy(true)
     try {
       await api.resetPassword(form.email, code, newPassword)
@@ -216,8 +257,9 @@ export default function Auth() {
                   <span><Icon name="lock" size={14} /> New password</span>
                   <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="At least 6 characters" autoComplete="new-password" />
                 </label>
+                <ConfirmPassword value={newConfirm} onChange={(e) => setNewConfirm(e.target.value)} password={newPassword} />
                 {error && <div className="auth-error"><Icon name="shield" size={14} /> {error}</div>}
-                <button className="btn primary large full" disabled={busy || code.length !== 6 || newPassword.length < 6}>{busy ? 'One moment…' : 'Set new password and sign in'}<Icon name="arrow" size={16} /></button>
+                <button className="btn primary large full" disabled={busy || code.length !== 6 || newPassword.length < 6 || !newConfirm}>{busy ? 'One moment…' : 'Set new password and sign in'}<Icon name="arrow" size={16} /></button>
                 <button type="button" className="link-btn" onClick={sendReset} disabled={busy}>Send a new code</button>
               </>
             )}
@@ -279,15 +321,17 @@ export default function Auth() {
                 : <input type="email" value={form.email} onChange={set('email')} placeholder="you@example.com" autoComplete="email" />}
             </label>
             <label className="field">
-              <span><Icon name="lock" size={14} /> Password</span>
+              <span><Icon name="lock" size={14} /> {mode === 'register' ? 'New password' : 'Password'}</span>
               <input type="password" value={form.password} onChange={set('password')} placeholder="At least 6 characters" autoComplete={mode === 'register' ? 'new-password' : 'current-password'} />
             </label>
+            {mode === 'register' && <ConfirmPassword value={form.confirm} onChange={set('confirm')} password={form.password} />}
             {mode === 'login' && (
               <button type="button" className="link-btn auth-forgot" onClick={openForgot}>Forgot password?</button>
             )}
 
             {error && <div className="auth-error"><Icon name="shield" size={14} /> {error}</div>}
             {errorCode === 'have_account' && <button type="button" className="btn ghost full" onClick={() => { setMode('login'); setError('') }}>Sign in with this email</button>}
+            {errorCode === 'suspended' && <Appeal who={form.email} />}
             {errorCode === 'use_social' && <button type="button" className="btn ghost full" onClick={() => { setError(''); setStep('choose') }}>Show the Google and Apple buttons</button>}
 
             <button className="btn primary large full" disabled={busy || locked}>

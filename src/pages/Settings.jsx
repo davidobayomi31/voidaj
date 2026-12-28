@@ -93,7 +93,7 @@ function Verification() {
       </Block>
       <Block title="Step 2 · Get the blue check (Verified)"
         sub="Ask the VOIDAJ team to verify your account, business, trade (Verified Pro), community or event.">
-        {user.idVerified || user.features?.idVerification === false ? <VerificationRequest /> : (
+        {user.idVerified ? <VerificationRequest /> : (
           <p className="meta-dim"><Icon name="lock" size={14} /> Finish step 1 first. Once the team has approved your ID check, you can ask for the blue check here.</p>
         )}
       </Block>
@@ -840,11 +840,18 @@ function Data() {
 
   return (
     <>
+      <Block title="Drafts and scheduled posts" sub="Posts you’ve saved for later, or set to go up at a time you picked.">
+        <Link to="/drafts" className="btn ghost small">Open drafts</Link>
+      </Block>
       <Block title="Archived posts" sub="Public posts leave the feed after 90 days and wait here. Bring any back for another 90 days.">
         <ArchivedPosts />
       </Block>
       <Block title="Download your data" sub="A copy of everything Voidaj holds about you — profile, communities, posts, comments, messages, jobs and sign-ins — as one JSON file.">
         <a className="btn ghost small" href={api.exportUrl} download><Icon name="arrow-down" size={14} /> Download my data</a>
+      </Block>
+
+      <Block title="Ask about your data" sub="Correct something you can’t change yourself, ask us to stop using your data in some way, or make a privacy complaint. A person on the team reads it. This is free on every plan.">
+        <ReportProblem start="data" />
       </Block>
 
       <Block title="Delete your account" sub="This can’t be undone." danger>

@@ -26,6 +26,14 @@ describe('api client', () => {
     expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'GET', body: undefined })
   })
 
+  it('says an answer that was cut off half way failed, rather than calling it empty', async () => {
+    const json = { get: () => 'application/json' }
+    for (const e of [new TypeError('Load failed'), new SyntaxError('Unexpected end')]) {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 200, headers: json, json: () => Promise.reject(e) })
+      await expect(api.footer()).rejects.toMatchObject({ code: 'offline' })
+    }
+  })
+
   it('throws the server’s own error message', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(reply(401, { error: 'Wrong email or password.' }))
     await expect(api.login({ email: 'x', password: 'y' })).rejects.toThrow('Wrong email or password.')

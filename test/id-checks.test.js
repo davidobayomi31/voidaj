@@ -102,18 +102,14 @@ describe('ID checks', () => {
     expect((await worker.agent.post(`/api/jobs/${job.id}/interest`)).status).toBe(200)
   })
 
-  it('lets paying members apply to new ones, shows the poster who is checked, and leaves older ones ID only', async () => {
+  it('paying doesn’t skip the check', async () => {
     const [poster, member] = [await signUp(), await signUp()]
-    const post = async (title) => (await poster.agent.post('/api/jobs').send({ title, category: 'Moving', verifiedOnly: true })).body.job
-    const [fresh, older] = [await post('New one'), await post('Older one')]
-    expect(fresh.membersToo).toBe(true)
-    await q.run('UPDATE jobs SET verified_only = 1 WHERE id = ?', older.id)
-    const apply = (j) => member.agent.post(`/api/jobs/${j.id}/interest`)
-    expect((await apply(fresh)).status).toBe(403)
+    const job = (await poster.agent.post('/api/jobs').send({ title: 'New one', category: 'Moving', verifiedOnly: true })).body.job
     await q.run("UPDATE users SET plan = 'pro', plan_until = ? WHERE id = ?", Date.now() + 86400000, member.user.id)
-    expect((await apply(fresh)).status).toBe(200)
-    expect((await apply(older)).status).toBe(403)
-    const [applicant] = (await poster.agent.get(`/api/jobs/${fresh.id}`)).body.applicants
-    expect(applicant.user).toMatchObject({ id: member.user.id, idVerified: false })
+    const apply = () => member.agent.post(`/api/jobs/${job.id}/interest`)
+    expect((await apply()).status).toBe(403)
+    // Jobs posted while members could apply (2) are ID only now too.
+    await q.run('UPDATE jobs SET verified_only = 2 WHERE id = ?', job.id)
+    expect((await apply()).body.code).toBe('id_first')
   })
 })

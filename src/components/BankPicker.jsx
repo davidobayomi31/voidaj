@@ -50,7 +50,7 @@ export function BankPicker({ banks, value, onChange, others = false }) {
     } else if (e.key === 'Enter' && open) {
       e.preventDefault() // picks a bank instead of sending the form
       if (shown[at]) pick(shown[at])
-    } else if (e.key === 'Escape') setOpen(false)
+    } else if (e.key === 'Escape' && open) { e.preventDefault(); setOpen(false) }
   }
   return (
     <div className="settings-field bank-picker">

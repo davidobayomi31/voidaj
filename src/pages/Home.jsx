@@ -2,6 +2,8 @@
 // city" card he liked, status rings, quick icons, then For You /
 // Following / Nearby and a feed of posts with events, people to follow
 // and jobs woven in between.
+import { countryName } from '../countries.js'
+import { eventInCity, samePlace, eventsRow } from '../nearPlace.js'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { seenSnapshot, watchSeen } from '../seenPosts.js'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
@@ -14,9 +16,10 @@ import { Icon, IconTile } from '../components/Icons.jsx'
 import { StoriesRow } from '../components/Stories.jsx'
 import { ActiveFriends } from '../components/ActiveFriends.jsx'
 import { FeedPost, FeedComposer } from '../components/Feed.jsx'
+import { Catch } from '../components/Catch.jsx'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
-import { useAds, pickSearchAd, SearchAd, HomeAds, SponsoredPost, realAds } from '../components/AdsRail.jsx'
+import { useAds, pickSearchAd, SearchAd, HomeAds, SponsoredPost, feedAdsOf } from '../components/AdsRail.jsx'
 import { JobCard } from './Jobs.jsx'
 
 const day = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric' })
@@ -300,7 +303,7 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
   return (
     <section ref={heroRef} className={`hero-x hero-x-clear${place ? ' hero-x-mapped' : ''}${place && clear ? ' hero-x-see' : ''}`}>
       {place
-        ? <Suspense fallback={<HeroSlides photos={photos} />}><HeroMap lon={place.lon} lat={place.lat} zoom={place.wide ? place.zoom : undefined} mode={mode} label={`Map of ${city}`} events={mapEvents} showMe={clear} onOpenEvent={(e) => navigate(`/event/${e.id}`)} /></Suspense>
+        ? <Catch at={city} fallback={<HeroSlides photos={photos} />}><Suspense fallback={<HeroSlides photos={photos} />}><HeroMap lon={place.lon} lat={place.lat} zoom={place.wide ? place.zoom : undefined} mode={mode} label={`Map of ${city}`} events={mapEvents} showMe={clear && !home} stay={!!home} onOpenEvent={(e) => navigate(`/event/${e.id}`)} /></Suspense></Catch>
         : <HeroSlides key={photos.map((p) => p.src).join()} photos={photos} />}
       <div className="hero-x-shade" aria-hidden="true" />
       {place && (
@@ -309,6 +312,7 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
           <Icon name={clear ? 'chevron-down' : 'map'} size={17} /><span>{clear ? 'Back' : 'See map'}</span>
         </button>
       )}
+      {place && clear && <Link to={`/map?city=${encodeURIComponent(place.name || city)}`} className="hero-x-locate hero-x-full"><Icon name="compass" size={15} /> Explore the full map</Link>}
       {/* Nuel, Dec 20: people update their location from the map itself. */}
       {place && clear && user && (
         <Link to="/settings/preferences" className="hero-x-locate"><Icon name="map-pin" size={15} /> Update my location</Link>
@@ -338,12 +342,19 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
       <div className="hero-x-side">
         {me}
         {user ? (
-          <nav className="hero-x-stats" aria-label={`What’s on in ${city}`}>
+          <div className="hero-x-numbers">
+          {counts.country && city && (
+            <div className="hero-x-scope" role="group" aria-label="What the numbers cover">
+              {[['city', city], ['country', counts.country]].map(([id, label]) => <button key={id} type="button" aria-pressed={counts.scope === id} className={counts.scope === id ? 'on' : ''} onClick={() => counts.setScope(id)}>{label}</button>)}
+            </div>
+          )}
+          <nav className="hero-x-stats" aria-label={`What’s on in ${counts.scope === 'country' ? counts.country : city}`}>
             <Link to="/events"><b>{counts.events}</b><span>Events</span></Link>
             <Link to="/jobs"><b>{counts.jobs}</b><span>Open jobs</span></Link>
             <Link to="/communities"><b>{counts.communities}</b><span>Communities</span></Link>
             <Link to="/businesses"><b>{counts.businesses ?? '–'}</b><span>Businesses</span></Link>
           </nav>
+          </div>
         ) : (
           <nav className="hero-x-stats hero-x-tiles" aria-label="What you can do on VOIDAJ">
             {VISITOR_TILES.map((t) => (
@@ -467,7 +478,7 @@ export default function Home() {
 
 
   // Events members have planned come first, then the city calendar.
-  const events = [...madeEvents, ...[...EVENTS].sort((a, b) => a.date.localeCompare(b.date))].slice(0, 8)
+  const allEvents = [...madeEvents, ...[...EVENTS].sort((a, b) => a.date.localeCompare(b.date))]
   const people = USERS.filter((u) => u.id !== profile.id && !(profile.following ?? []).includes(u.id)).slice(0, 8)
   const trending = communities.filter((c) => c.trending || c.scope === 'global' || c.cover).slice(0, 8)
   // For visitors: communities that aren't tied to one city, so the page
@@ -486,14 +497,22 @@ export default function Home() {
   // city, spelled properly (David, Dec 3).
   const typed = place || profile.city || ''
   const city = (typed && findCity(typed, user?.country || profile.country)?.name) || typed
+  const countryCode = findCity(city, user?.country || profile.country)?.country || user?.country || profile.country || 'NG'
   // The fourth box on the Home card: businesses in this city (Nuel, Nov 28).
   const [bizCount, setBizCount] = useState(null)
+  // The numbers cover this city or the whole country, whichever you picked
+  // (Nuel, Dec 26), and always count what's really there.
+  const [scope, setScopeState] = useState(() => { try { return localStorage.getItem('voidaj-home-scope') === 'country' ? 'country' : 'city' } catch { return 'city' } })
+  const setScope = (v) => { setScopeState(v); try { localStorage.setItem('voidaj-home-scope', v) } catch { /* private window */ } }
   useEffect(() => {
     if (!user) return
-    api.listBusinesses({ city }).then((b) => setBizCount(b.length)).catch(() => setBizCount(null))
+    api.businessCount(city, countryCode).then(setBizCount).catch(() => setBizCount(null))
   }, [user?.id, city]) // eslint-disable-line react-hooks/exhaustive-deps
+  const inScope = (x) => (scope === 'country' ? (x.country || 'NG') === countryCode : samePlace(x.city, city, countryCode))
   const homeName = (profile.city && findCity(profile.city, user?.country || profile.country)?.name) || profile.city || ''
   const away = !!homeName && city.toLowerCase() !== homeName.toLowerCase()
+  const row = eventsRow(allEvents, { city, country: findCity(city, user?.country || profile.country)?.country || user?.country || 'NG', away })
+  const here = { ...row, events: row.events.slice(0, 8) }
   // Nearby: posts for your city and from local communities.
   const shown = feed && (tab === 'nearby'
     ? feed.filter((p) => p.audience === 'city' || (p.community && findCommunity(p.community.id)?.scope !== 'global'))
@@ -504,7 +523,12 @@ export default function Home() {
   // further down would never show, so any not reached go after the last
   // post (events in the feed, Nuel, Dec 3).
   const rowsAfter = (n) => [
-    n === 1 && events.length > 0 && <div key="events" className="feed-inline"><Row title={`Happening in ${city}`} to="/events">{events.map((e) => <EventTile key={e.id} event={e} />)}</Row></div>,
+    n === 1 && here.events.length > 0 && <div key="events" className="feed-inline"><Row title={here.title} to="/events">{here.events.map((e) => <EventTile key={e.id} event={e} />)}</Row></div>,
+    n === 1 && here.empty && (
+      <section key="events" className="home-row feed-inline">
+        <div className="row-head"><h2>{here.title}</h2><Link to="/events">All events <Icon name="arrow" size={13} /></Link></div>
+        <p className="meta-dim">{here.empty} <Link to="/add">Be the first to plan something</Link>.</p>
+      </section>),
     n === 3 && people.length > 0 && <div key="people" className="feed-inline"><Row title="People to follow" to="/explore?type=people">{people.map((u) => <PersonTile key={u.id} person={u} />)}</Row></div>,
     n === 5 && jobs.length > 0 && (
       <section key="jobs" className="home-row feed-inline">
@@ -519,7 +543,9 @@ export default function Home() {
       <em>{n ? `You’ve seen the ${n === 1 ? 'new post' : `${n} new posts`} since you were last here.` : 'No new posts since you were last here.'} Below: posts you’ve already seen.</em>
     </div>
   )
-  const feedAds = realAds(allAds)
+  const feedAds = feedAdsOf(allAds)
+    // Paying members see half as many.
+    const gap = user?.planGives?.fewerAds ? 16 : 8
   const weave = (all) => {
     const unseen = all.filter((p) => !seen.has(p.id))
     const old = all.filter((p) => seen.has(p.id))
@@ -530,7 +556,7 @@ export default function Home() {
         <FeedPost key={p.id} post={p} onLoomed={(np) => np.audience !== 'community' && setFeed((f) => [np, ...(f || [])])} />,
         ...rowsAfter(n),
         // A sponsored post after the 4th post, then every 8th.
-        ...(feedAds.length && n >= 3 && (n - 3) % 8 === 0 ? [<SponsoredPost key={`sp-${n}`} ad={feedAds[((n - 3) / 8) % feedAds.length]} />] : []),
+        ...(feedAds.length && n >= 3 && (n - 3) % gap === 0 ? [<SponsoredPost key={`sp-${n}`} ad={feedAds[((n - 3) / gap) % feedAds.length]} />] : []),
       ]),
       ...[1, 3, 5].filter((n) => n >= list.length).flatMap(rowsAfter),
     ]
@@ -541,10 +567,11 @@ export default function Home() {
   return (
     <div className="page home2 home3">
       <Hero user={user} first={first} city={city} home={away ? profile.city : null} onHome={() => setPlace(null)} me={user ? <YourSpace inHero /> : null} counts={{
-        events: [...madeEvents, ...EVENTS].length,
-        jobs: jobs.length,
-        communities: communities.filter((c) => (c.city || '').toLowerCase() === city.toLowerCase()).length || communities.length,
-        businesses: bizCount,
+        scope, setScope, country: countryName(countryCode),
+        events: allEvents.filter((e) => (scope === 'country' ? e.format !== 'online' && inScope(e) : eventInCity(e, city, countryCode))).length,
+        jobs: jobs.filter(inScope).length,
+        communities: communities.filter((c) => c.scope !== 'global' && inScope(c)).length,
+        businesses: bizCount?.[scope],
       }} />
 
       {/* Visitors who aren't signed in get a short tour, not the whole feed

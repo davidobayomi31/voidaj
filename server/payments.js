@@ -26,13 +26,13 @@
 // work as before (payment arranged between the two people).
 import { sweepUploads, moveInlineMedia } from './storage.js'
 import { keepActiveTick } from './dec18.js'
-import { expireOldChecks } from './id-checks.js'
 import crypto from 'crypto'
 import q, { getUserById } from './db.js'
 import { requireAuth } from './auth.js'
 import { baseUrl } from './social.js'
 import * as guard from './guard.js'
 import { noticeEmail } from './email-templates.js'
+import { paymentsStopped, STOPPED } from './pay-safety.js'
 import { accountHash, raiseFlag, eventsFor, logEvent } from './job-safety.js'
 import { STRIPE_COUNTRY, countryFor, priceHint, rulesFor, up } from './pay-rules.js'
 import * as S from './stripe.js'
@@ -114,6 +114,8 @@ export const money = (kobo, currency = 'NGN') => {
 
 // ── Paystack ─────────────────────────────────────────────────────────
 export async function paystack(path, { method = 'GET', body } = {}) {
+  // Every new charge goes through here, so the founders' emergency stop does too.
+  if (method === 'POST' && path.startsWith('/transaction/') && await paymentsStopped()) throw Object.assign(new Error(STOPPED), { status: 503 })
   const r = await fetch(API + path, {
     method,
     headers: { Authorization: `Bearer ${env('PAYSTACK_SECRET_KEY')}`, 'Content-Type': 'application/json' },
@@ -304,6 +306,8 @@ async function markDue(p, failure) {
 // attempt can run at a time for a payment: the status flips to 'charging'
 // first, and anyone who loses that race stops. Returns the payment row.
 export async function chargeSavedCard(paymentId, how = 'card') {
+  // Automatic charges wait out a stop instead of being counted as failed.
+  if (how === 'auto' && await paymentsStopped()) return q.get('SELECT * FROM job_payments WHERE id = ?', paymentId)
   const claimed = await q.run("UPDATE job_payments SET status = 'charging', charging_at = ? WHERE id = ? AND status IN ('awaiting', 'due', 'pending')", now(), paymentId)
   const row = () => q.get('SELECT * FROM job_payments WHERE id = ?', paymentId)
   if (!claimed.changes) return row()
@@ -879,8 +883,6 @@ export function paymentRoutes(app) {
     // Disappearing messages whose time is up are deleted for good.
     await q.run('DELETE FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at < ?', Date.now()).catch(() => {})
     await q.run("DELETE FROM message_reactions r WHERE r.kind = 'dm' AND NOT EXISTS (SELECT 1 FROM dm_messages m WHERE m.id = r.message_id)").catch(() => {})
-    // Face videos nobody reviewed within 14 days, as the Privacy policy says.
-    await expireOldChecks().catch((e) => console.error('expireOldChecks:', e.message))
     // Old photos still kept inside rows move out a few at a time (egress fix).
     const mediaMoved = await moveInlineMedia().catch((e) => { console.error('moveInlineMedia:', e.message); return 0 })
     // Keep Active: 7-day notices and moving old public posts to archives.

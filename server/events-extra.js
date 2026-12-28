@@ -124,10 +124,11 @@ export function eventRoutes(app) {
       try { next.cover = cleanCover(b.cover) } catch (e) { return err(res, 400, e.message) }
       if (next.cover === null) return err(res, 400, 'That cover photo can’t be used. Upload it again.')
     }
+    if (b.coverFit != null) next.cover_fit = b.coverFit === 'contain' ? 'contain' : ''
     await q.run(`UPDATE events SET title = ?, date = ?, time = ?, venue = ?, description = ?, category = ?, format = ?, capacity = ?,
-      invite_only = ?, timezone = ?, cover = ?, end_time = ?, updated_at = ? WHERE id = ?`,
+      invite_only = ?, timezone = ?, cover = ?, cover_fit = ?, end_time = ?, updated_at = ? WHERE id = ?`,
       next.title, next.date, next.time, next.venue, next.description, next.category, next.format, next.capacity,
-      next.invite_only || 0, next.timezone, next.cover || '', next.end_time || '', now(), event.id)
+      next.invite_only || 0, next.timezone, next.cover || '', next.cover_fit || '', next.end_time || '', now(), event.id)
     await geocodeEvent(event.id)
     // More places: people waiting move up.
     if (!event.paid && (next.capacity == null || next.capacity > (event.capacity || 0))) {

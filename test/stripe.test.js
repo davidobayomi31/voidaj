@@ -189,6 +189,18 @@ describe('stripe jobs', () => {
     expect((await never.flow()).status).toBe('due') // it hadn't
     expect(count('/payment_intents')).toBe(before)
   })
+  it('the founders’ emergency stop holds Stripe payments too', async () => {
+    const j = await started('100')
+    const before = count('/payment_intents')
+    await q.run("INSERT INTO site_settings (id, value) VALUES ('pay', '{\"stop\":true}') ON CONFLICT (id) DO UPDATE SET value = EXCLUDED.value")
+    try {
+      expect(await j.done()).toMatchObject({ status: 'due', failure: expect.stringContaining('paused') })
+      const page = await j.poster.agent.post(`/api/jobs/${j.job.id}/payment/checkout`).send({})
+      expect(page.status).toBeGreaterThanOrEqual(400)
+      expect(count('/payment_intents')).toBe(before)
+    } finally { await q.run("DELETE FROM site_settings WHERE id = 'pay'") }
+    expect((await j.poster.agent.post(`/api/jobs/${j.job.id}/payment/charge`).send({})).body.payment.status).toBe('paid')
+  })
   it('ignores a payment of the wrong amount', async () => {
     const j = await started('100')
     fake.charge = 'declined'
