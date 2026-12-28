@@ -38,8 +38,9 @@ function useWide() {
 function Go({ to, children }) {
   if (to.startsWith('mailto:')) return <a href={to}>{children}</a>
   if (to.startsWith('https:')) return <a href={to} target="_blank" rel="noopener noreferrer">{children}</a>
-  // From the bottom of one page to the top of the next.
-  return <Link to={to} onClick={() => { if (!to.includes('#')) window.scrollTo(0, 0) }}>{children}</Link>
+  // From the bottom of one page to the top of the next. Straight there: the
+  // site's usual glide is dropped by iPhones when the page changes under it.
+  return <Link to={to} onClick={() => { if (!to.includes('#')) window.scrollTo({ top: 0, behavior: 'instant' }) }}>{children}</Link>
 }
 
 export function Footer() {
@@ -52,7 +53,7 @@ export function Footer() {
   useEffect(() => {
     if (loading) return
     // If it can't be fetched, the one VOIDAJ came with is still right.
-    api.footer().then(setContent).catch(() => {})
+    api.footer().then((f) => { if (f?.sections) setContent(f) }).catch(() => {})
   }, [loading, signedIn])
   if (!kind) return null
   const { text, social, sections } = content || footerFor(FOOTER, signedIn)

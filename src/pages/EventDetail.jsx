@@ -57,7 +57,7 @@ export default function EventDetail() {
 
   const event = made ?? demo
   useSeo(event ? { title: event.title, description: event.description, noindex: !!demo || isSampleId(event.id) || !!event.sample } : {})
-  useEffect(() => { window.scrollTo(0, 0) }, [id])
+  useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }) }, [id])
   const [tick, setTick] = useState(0)
   useEffect(() => {
     const qs = new URLSearchParams()

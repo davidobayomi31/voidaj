@@ -28,7 +28,13 @@ async function req(path, opts = {}) {
   } catch {
     throw Object.assign(new Error(OFFLINE_MESSAGE), { code: 'offline', status: 0 })
   }
-  const data = await res.json().catch(() => ({}))
+  // An answer cut off half way (a weak signal, or leaving the page) isn't an
+  // empty one: pages would go on without what they asked for, and break.
+  const data = await res.json().catch((e) => {
+    const cut = !(e instanceof SyntaxError) || /json/.test(res.headers?.get?.('content-type') || '')
+    if (res.ok && cut) throw Object.assign(new Error(OFFLINE_MESSAGE), { code: 'offline', status: 0 })
+    return {}
+  })
   if (!res.ok) {
     // The admin code ran out: the dashboard asks for a new one.
     if (data.code === 'two_step' && typeof window !== 'undefined') window.dispatchEvent(new Event('voidaj:two-step'))
