@@ -1281,7 +1281,7 @@ button.me-tile { border: 0; background: none; font: inherit; font-size: 12px; fo
      narrower column doesn't squeeze the title. */
   .home-side-card .job-row { flex-wrap: wrap; row-gap: 8px; }
   .home-side-card .job-row-main { flex: 1 1 0; min-width: 0; }
-  .home-side-card .job-row-side { flex: 1 0 100%; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
+  .home-side-card .job-row-side { flex: 1 0 100%; max-width: none; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
 }
 
 /* Post edit + bigger photo previews (Nuel, Dec 4) */
