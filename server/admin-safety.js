@@ -11,9 +11,11 @@
 // Admins can't be suspended or banned (take their admin role away first),
 // and every action goes in the audit log.
 
-// Hidden by a suspension, so lifting it only brings back what it hid
-// (posts and takes a moderator removed stay removed).
-export const HIDDEN_BY_SUSPENSION = 2
+import { hideAccount, showAccount } from './account-care.js'
+import { recordSuspension, suspensionLifted, endsAfter } from './enforcement.js'
+
+// posts.hidden: 2 is hidden by a suspension, so lifting it only brings back
+// what it hid (server/account-care.js).
 // 3 is archived (dec18.js); 4 is hidden because its community is suspended.
 export const HIDDEN_WITH_COMMUNITY = 4
 
@@ -35,13 +37,15 @@ export function adminSafetyRoutes(app, { q, requireAuth, requireAdmin, err, audi
 
   app.post('/api/admin/users/:id/suspend', requireAuth, requireAdmin, async (req, res) => {
     const row = await target(req, res); if (!row) return
-    if (row.suspended_at) return res.json({ ok: true, suspended: true })
+    // Someone who paused their own account can still be suspended; signing in
+    // then no longer brings it back.
+    if (row.suspended_at && !row.paused_at) return res.json({ ok: true, suspended: true })
+    const endsAt = endsAfter(req.body?.days)
     const reason = String(req.body?.reason || '').trim().slice(0, 200)
     // Raising token_version ends every session they have open.
-    await q.run('UPDATE users SET suspended_at = ?, suspended_reason = ?, suspended_by = ?, token_version = COALESCE(token_version, 0) + 1 WHERE id = ?', now(), reason, req.userId, row.id)
-    await q.run('UPDATE posts SET hidden = ? WHERE author_id = ? AND COALESCE(hidden, 0) = 0', HIDDEN_BY_SUSPENSION, row.id)
-    await q.run('UPDATE comments SET hidden = ? WHERE author_id = ? AND COALESCE(hidden, 0) = 0', HIDDEN_BY_SUSPENSION, row.id)
-    await q.run("UPDATE jobs SET status = 'suspended' WHERE poster_id = ? AND status = 'open'", row.id)
+    await q.run('UPDATE users SET suspended_at = ?, suspended_reason = ?, suspended_by = ?, suspended_until = ?, paused_at = NULL, token_version = COALESCE(token_version, 0) + 1 WHERE id = ?', now(), reason, req.userId, endsAt, row.id)
+    await hideAccount(row.id)
+    await recordSuspension(row, { reason, note: String(req.body?.note || '').trim().slice(0, 500), endsAt, by: req.userId })
     await audit(q, req, 'member.suspended', `${row.name} (${row.id})${reason ? `: ${reason}` : ''}`)
     res.json({ ok: true, suspended: true })
   })
@@ -49,10 +53,11 @@ export function adminSafetyRoutes(app, { q, requireAuth, requireAdmin, err, audi
   app.post('/api/admin/users/:id/unsuspend', requireAuth, requireAdmin, async (req, res) => {
     const row = await getUserById(req.params.id)
     if (!row || row.deleted_at) return err(res, 404, 'Account not found.')
-    await q.run('UPDATE users SET suspended_at = NULL, suspended_reason = NULL, suspended_by = NULL WHERE id = ?', row.id)
-    await q.run('UPDATE posts SET hidden = 0 WHERE author_id = ? AND hidden = ?', row.id, HIDDEN_BY_SUSPENSION)
-    await q.run('UPDATE comments SET hidden = 0 WHERE author_id = ? AND hidden = ?', row.id, HIDDEN_BY_SUSPENSION)
-    await q.run("UPDATE jobs SET status = 'open' WHERE poster_id = ? AND status = 'suspended'", row.id)
+    if (row.paused_at) return err(res, 400, 'They paused this account themselves. It comes back when they sign in.')
+    if (row.suspended_at) {
+      await showAccount(row.id)
+      await suspensionLifted(row, req.userId)
+    }
     await audit(q, req, 'member.unsuspended', `${row.name} (${row.id})`)
     res.json({ ok: true, suspended: false })
   })
@@ -77,11 +82,11 @@ export function adminSafetyRoutes(app, { q, requireAuth, requireAdmin, err, audi
   app.get('/api/admin/bans', requireAuth, requireAdmin, async (_req, res) => {
     const emails = await q.all('SELECT * FROM banned_emails ORDER BY created_at DESC LIMIT 300')
     const handles = await q.all("SELECT * FROM reserved_handles WHERE category = 'banned' ORDER BY created_at DESC LIMIT 300")
-    const suspended = await q.all('SELECT * FROM users WHERE suspended_at IS NOT NULL AND deleted_at IS NULL ORDER BY suspended_at DESC')
+    const suspended = await q.all('SELECT * FROM users WHERE suspended_at IS NOT NULL AND paused_at IS NULL AND deleted_at IS NULL ORDER BY suspended_at DESC')
     res.json({
       emails: emails.map((b) => ({ email: b.email, name: b.user_name, reason: b.reason, at: Number(b.created_at) })),
       handles: handles.map((h) => ({ handle: h.handle, note: h.note, at: Number(h.created_at) })),
-      suspended: suspended.map((u) => ({ ...publicUser(u), email: u.email || '', reason: u.suspended_reason || '', at: Number(u.suspended_at) })),
+      suspended: suspended.map((u) => ({ ...publicUser(u), email: u.email || '', reason: u.suspended_reason || '', at: Number(u.suspended_at), until: Number(u.suspended_until) || null })),
     })
   })
   app.delete('/api/admin/bans/email/:email', requireAuth, requireAdmin, async (req, res) => {

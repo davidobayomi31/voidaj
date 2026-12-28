@@ -69,7 +69,7 @@ export function InviteCard({ user, count, label = 'joined' }) {
   return (
     <section className="card bd-section bd-invite">
       <div className="row-head"><h2>Invite friends, rise faster</h2><span className="meta-dim">{count} {label}</span></div>
-      <p className="meta-dim">Every active friend adds <b>{REFERRAL_POINTS} points</b> to your bar and counts towards your unlocks: extras at 5, 15, 30 and 50 friends. A friend counts once they confirm their email and post or join a community in their first week. <Link to="/invite">See what you unlock</Link></p>
+      <p className="meta-dim">Every active friend adds <b>{REFERRAL_POINTS} points</b> to your bar and counts towards your next level.  A friend counts once they confirm their email and post or join a community in their first week. <Link to="/invite">See what you unlock</Link></p>
       <div className="bd-invite-row">
         <input readOnly value={link} aria-label="Your invite link" onFocus={(e) => e.target.select()} />
         <button className="btn primary small" onClick={share}><Icon name={copied ? 'check' : 'share'} size={14} /> {copied ? 'Copied' : 'Share link'}</button>

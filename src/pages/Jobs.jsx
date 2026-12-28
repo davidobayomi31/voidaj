@@ -26,6 +26,8 @@ import { JobHistory } from '../components/JobHistory.jsx'
 import PageTip from '../components/PageTip.jsx'
 import { ForwardButton } from '../components/ForwardButton.jsx'
 import { Overlay } from '../components/Overlay.jsx'
+import { SiteNote } from '../components/Notes.jsx'
+import { AskHere } from '../components/Asks.jsx'
 
 const catInfo = (id) => JOB_CATEGORIES.find((c) => c.id === id) || { label: id, icon: 'briefcase' }
 
@@ -192,7 +194,7 @@ export function PostJobForm({ onCreated, onClose, startCategory }) {
             <select value={form.currency} onChange={set('currency')} aria-label="Currency">
               {CURRENCIES.map((c) => <option key={c} value={c}>{currencySymbol(c) === c ? c : `${currencySymbol(c)} ${c}`}</option>)}
             </select>
-            <input className="job-input" value={form.budget} onChange={set('budget')} placeholder="Budget (e.g. 15,000) — or leave blank" />
+            <input className="job-input" value={form.budget} onChange={set('budget')} maxLength={60} placeholder="Budget (e.g. 15,000) — or leave blank" />
           </span>
         )}
       </div>
@@ -399,7 +401,7 @@ function JobSheet({ job, onInterest, onOffer, onClose, onChange }) {
               ) : job.opportunity !== 'paid' ? (
                 <button className="btn primary small" onClick={() => (user ? onInterest(job.id) : navigate('/auth'))}>{job.opportunity === 'volunteer' ? 'Volunteer' : job.opportunity === 'free' ? 'Offer help' : 'Propose an exchange'}</button>
               ) : job.budget && (
-                <button className="btn primary small" onClick={() => (user ? onInterest(job.id) : navigate('/auth'))}>Do it for {job.budget}</button>
+                <button className="btn primary small" onClick={() => (user ? onInterest(job.id) : navigate('/auth'))}>Do it for {job.budget.length > 18 ? 'this price' : job.budget}</button>
               )}
             </span>
           </div>
@@ -572,6 +574,8 @@ export default function Jobs() {
         <h1>Quick Jobs</h1>
         <p className="meta-dim">Find work, hire help, offer your skills, volunteer or swap skills — locally and online.</p>
       </header>
+      <SiteNote place="jobs" />
+      <AskHere place="jobs" />
 
       <div className="jobs-banner">
         <IconTile name="sparkle" tone="grad" size={40} />
@@ -687,7 +691,7 @@ export default function Jobs() {
 
           {!term && filter === 'all' && <CategoryTiles category={category} onPick={pickCategory} />}
 
-          {matched.length > 0 && !term && filter === 'all' && (
+          {matched.length > 0 && !term && filter === 'all' && kind !== 'service' && (
             <section className="section">
               <SectionHead icon="bell" title="Matches for you" sub="Jobs in the kinds of work you said you do"
                 action={matched.length > MATCH_PREVIEW

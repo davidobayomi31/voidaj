@@ -9,6 +9,7 @@ import { useSeo, isSampleId } from '../seo.js'
 import { findCommunity } from '../communities.js'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
+import { ShareLinkButton } from '../components/ShareLinkButton.jsx'
 import { Icon, IconTile } from '../components/Icons.jsx'
 import { EventFunds } from '../components/EventFunds.jsx'
 import { EventTickets } from '../components/Tickets.jsx'
@@ -44,7 +45,7 @@ function appleLink(event) {
 
 export default function EventDetail() {
   const { id } = useParams()
-  const { user } = useApp()
+  const { user, saveProfile } = useApp()
   const navigate = useNavigate()
   const demo = useMemo(() => EVENTS.find((e) => e.id === id), [id])
   const [made, setMade] = useState(null)
@@ -124,11 +125,6 @@ export default function EventDetail() {
     if (reason === null) return
     try { await api.reportEvent(event.id, reason); setReported(true) } catch (e) { alert(e.message) }
   }
-  const share = async () => {
-    const url = `${location.origin}/event/${event.id}`
-    try { if (navigator.share) await navigator.share({ title: event.title, url }); else await navigator.clipboard.writeText(url) } catch { /* closed */ }
-  }
-
   return (
     <div className="page evd-page">
       <article className="card evd-hero" style={{ '--accent': c?.accent ?? '#3B82F6' }}>
@@ -161,7 +157,7 @@ export default function EventDetail() {
                 : full ? 'Join the waitlist' : 'Join event'}
             </button>}
             <button className={`btn ghost${status === 'interested' ? ' ev-going' : ''}`} onClick={() => answer('interested')} aria-pressed={status === 'interested'}><Icon name="star" size={15} /> Interested</button>
-            <button className="btn ghost" onClick={share}><Icon name="share" size={15} /> Share</button>
+            <ShareLinkButton path={`/event/${event.id}`} title={event.title} className="btn ghost" />
             <ForwardButton path={`/event/${event.id}`} title={event.title} className="btn ghost" />
             <button className="btn ghost" onClick={addToCalendar}><Icon name="calendar" size={15} /> Add to calendar</button>
             {made && (status === 'going' || host) && <button className="btn ghost" onClick={openCircle}><Icon name="chat" size={15} /> Event Circle</button>}
@@ -171,6 +167,12 @@ export default function EventDetail() {
             <label className="evd-visible">
               <input type="checkbox" checked={visible} onChange={toggleVisible} />
               <span>Show me on the attendee list <em>Off by default — others only see how many people are going.</em></span>
+            </label>
+          )}
+          {going && made && user && (
+            <label className="evd-visible">
+              <input type="checkbox" checked={!(user.settings?.mute?.events || []).includes(event.id)} onChange={(ev) => { const m = user.settings?.mute?.events || []; saveProfile({ settings: { mute: { events: ev.target.checked ? m.filter((x) => x !== event.id) : [...m, event.id] } } }).catch((x) => window.alert(x.message)) }} />
+              <span>Remind me and tell me about updates</span>
             </label>
           )}
         </div>

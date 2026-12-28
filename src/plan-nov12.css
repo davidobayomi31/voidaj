@@ -219,10 +219,6 @@
 }
 .avatar-level b { font-weight: 800; }
 
-/* ── Notifications: collapsed section filter ── */
-.notif-filter-caret { transition: transform 0.18s; opacity: 0.7; }
-.notif-filter.open .notif-filter-caret { transform: rotate(180deg); }
-
 /* ── Quick Jobs: one toolbar, filters folded away ── */
 .jobs-toolbar {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
@@ -281,7 +277,6 @@
   .legal-section h2 { font-size: 17.5px; }
 }
 
-
 /* ── Ads panel: floats like the left menu, each ad its own soft card
    (Nuel, Nov 13 + 18: "make this just the same way the navigation area is
    and separate each from another", "more soft and interactive"). ── */
@@ -296,22 +291,6 @@
 }
 .ads-rail .ads-stack { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; scrollbar-width: none; padding: 2px; }
 .ads-rail .ads-stack::-webkit-scrollbar { display: none; }
-.ads-rail .ads-stack > .ad-card, :root[data-mode="dark"] .ads-rail .ads-stack > .ad-card {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
-  padding: 14px !important; border: 1px solid color-mix(in srgb, var(--accent, var(--brand)) 22%, var(--border)) !important;
-  border-radius: 18px !important;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--accent, var(--brand)) 14%, transparent), color-mix(in srgb, var(--text) 3%, transparent) 70%) !important;
-  box-shadow: 0 6px 18px -12px rgba(0, 0, 0, 0.5);
-  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
-}
-.ads-rail .ads-stack > .ad-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 14px 28px -14px color-mix(in srgb, var(--accent, var(--brand)) 70%, transparent);
-  border-color: color-mix(in srgb, var(--accent, var(--brand)) 55%, var(--border)) !important;
-}
-.ads-rail .ads-stack > .ad-card.enlarged { box-shadow: 0 10px 26px -14px color-mix(in srgb, var(--accent, var(--brand)) 65%, transparent); }
-.ads-rail .ad-card .meta-dim { font-size: 12.5px; line-height: 1.35; }
-.ads-rail .ad-card .ad-cta { margin-top: 4px; border-radius: 999px !important; padding: 6px 14px; }
 .ads-rail-foot { margin-top: 10px; padding: 12px; border-radius: 16px; border: 1px dashed var(--border); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 
 /* ── VOIDAJ ID as a physical card (Nuel, Nov 13: "more card looking") ── */
@@ -360,37 +339,6 @@
 /* ── Add to VOIDAJ as a bento of glowing tiles (Nuel, Nov 18) ── */
 .addhub2 { max-width: 880px; }
 .addhub-head h1 { font-size: clamp(26px, 4vw, 36px); letter-spacing: -0.02em; }
-.addhub-eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--brand); }
-.addhub-bento { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-@media (max-width: 760px) { .addhub-bento { grid-template-columns: repeat(2, 1fr); } }
-.addhub-tile {
-  position: relative; overflow: hidden; isolation: isolate; grid-column: span 2;
-  display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-height: 150px; padding: 18px;
-  text-align: left; color: var(--text); text-decoration: none; cursor: pointer; font: inherit;
-  border-radius: 22px; border: 1px solid color-mix(in srgb, var(--tone) 26%, var(--border));
-  background: linear-gradient(155deg, color-mix(in srgb, var(--tone) 16%, var(--surface, transparent)), var(--surface, transparent) 70%);
-  transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease;
-}
-.addhub-tile.big { min-height: 210px; }
-@media (min-width: 761px) { .addhub-tile:not(.big) { grid-column: span 1; } }
-@media (max-width: 760px) { .addhub-tile:not(.big) { grid-column: span 1; min-height: 160px; } }
-.addhub-tile:hover, .addhub-tile:focus-visible {
-  transform: translateY(-4px); border-color: color-mix(in srgb, var(--tone) 60%, var(--border));
-  box-shadow: 0 22px 40px -24px color-mix(in srgb, var(--tone) 80%, transparent);
-}
-.addhub-glow { position: absolute; z-index: -1; width: 220px; height: 220px; right: -70px; top: -80px; border-radius: 50%;
-  background: radial-gradient(circle, color-mix(in srgb, var(--tone) 45%, transparent), transparent 70%); opacity: .55; transition: opacity .3s, transform .4s; }
-.addhub-tile:hover .addhub-glow { opacity: 1; transform: scale(1.15); }
-.addhub-tile-text { display: flex; flex-direction: column; gap: 4px; margin-top: auto; }
-.addhub-tile-text b { font-size: 17px; }
-.addhub-tile.big .addhub-tile-text b { font-size: 22px; }
-.addhub-tile-text em { font-style: normal; font-size: 13px; color: var(--text-dim); line-height: 1.35; }
-.addhub-eg { font-size: 12px; font-weight: 600; color: var(--tone); }
-.addhub-go { position: absolute; right: 14px; bottom: 14px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
-  background: color-mix(in srgb, var(--tone) 22%, transparent); color: var(--tone); transform: translateX(-4px); opacity: 0; transition: .25s; }
-.addhub-tile:hover .addhub-go { opacity: 1; transform: none; }
-@media (hover: none) { .addhub-go { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .addhub-tile, .addhub-glow, .addhub-go { transition: none; } }
 
 /* ── Business form in sections, with a preview (Nuel, Nov 13 + 18) ── */
 .biz-form2 { display: flex; flex-direction: column; gap: 14px; max-width: 720px; }
@@ -452,7 +400,6 @@
 .ob-choice.on .ob-tick { background: var(--text); border-color: var(--text); color: var(--bg); }
 .ob-sub { font-weight: 600; font-size: 14px; margin-top: 8px; }
 .ob-place { display: flex; flex-direction: column; gap: 12px; }
-.ob-cities { flex-wrap: wrap; }
 .ob-pills { display: flex; flex-wrap: wrap; gap: 8px; }
 .ob-pills button { display: inline-flex; align-items: center; gap: 5px; padding: 8px 14px; border-radius: 999px; cursor: pointer; font: inherit; font-size: 14px;
   border: 1.5px solid var(--border); background: transparent; color: var(--text); transition: .15s; }
@@ -714,11 +661,8 @@ button.ad2 { font: inherit; text-align: left; width: 100%; }
 .ads-standout-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ads-standout-tag { display: inline-flex; align-items: center; gap: 5px; background: var(--ad-warm); color: #3D2400; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; }
 .ads-standout-tag .icon { color: inherit; }
-.ads-standout-sub { font-size: 13px; font-weight: 600; color: var(--ad-warm-ink); }
 .ads-standout .ad2 { background: #fff; border-color: rgba(180, 110, 0, 0.18); }
 .ads-standout .ad2-tag { background: var(--ad-warm); color: #fff; }
-.btn.ads-standout-cta { background: var(--ad-warm); color: #fff; border: 0; font-weight: 700; justify-content: center; }
-.btn.ads-standout-cta:hover { background: #D97706; }
 :root[data-theme="dark"] .partners-panel.ads-standout { --ad-warm-ink: #FCD34D; background: linear-gradient(160deg, #3A2A0A 0%, #2A1E08 100%); box-shadow: none; }
 :root[data-theme="dark"] .ads-standout .ad2 { background: var(--surface); }
 :root:not([data-theme="dark"]) .ads-standout .ad2 strong { color: #141414; }
@@ -766,8 +710,11 @@ button.ad2 { font: inherit; text-align: left; width: 100%; }
 .xp-head-tile.pop { background: linear-gradient(135deg, #F43F5E, #EC4899); }
 .xp-hot-card { position: relative; border: 1px solid var(--border); border-radius: 22px; background: var(--surface); overflow: hidden; }
 .xp-hot-card a { height: 240px; display: flex; color: var(--text); text-decoration: none; animation: xp-hot-in .35s ease; }
-.xp-hot-photo { flex: 0 0 42%; min-width: 0; overflow: hidden; }
-.xp-hot-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.xp-hot-photo { position: relative; flex: 0 0 42%; min-width: 0; overflow: hidden; }
+/* The whole picture, with a blurred copy filling the sides: posters lost
+   their first and last lines (Nuel, Dec 28: "should fit?"). */
+.xp-hot-photo img { position: relative; width: 100%; height: 100%; object-fit: contain; display: block; }
+.xp-hot-photo img.xp-hot-blur { position: absolute; inset: 0; object-fit: cover; filter: blur(18px) brightness(.6); transform: scale(1.15); }
 .xp-hot-photo.none { display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #F97316, #EF4444); }
 .xp-hot-text { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 20px 28px 40px; }
 .xp-hot-label { display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; color: #EA580C; }
@@ -782,8 +729,8 @@ button.ad2 { font: inherit; text-align: left; width: 100%; }
 @keyframes xp-hot-in { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .xp-hot-card a { animation: none; } }
 @media (max-width: 640px) {
-  .xp-hot-card a { height: 300px; flex-direction: column; }
-  .xp-hot-photo { flex: 0 0 140px; }
+  .xp-hot-card a { height: 350px; flex-direction: column; }
+  .xp-hot-photo { flex: 0 0 200px; }
   .xp-hot-text { justify-content: flex-start; gap: 6px; padding: 12px 16px 34px; }
   .xp-rank { font-size: 32px; }
   .xp-hot-title { gap: 10px; }
@@ -858,23 +805,15 @@ button.ad2 { font: inherit; text-align: left; width: 100%; }
 .adm-bar i.zero { background: var(--border); }
 .adm-bar small { order: -1; margin-bottom: 3px; font-size: 10.5px; font-weight: 700; line-height: 1; color: var(--text-dim); }
 .adm-bar em { position: absolute; bottom: 0; font-style: normal; font-size: 10.5px; color: var(--text-dim); }
-.adm-content-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
-.adm-content-grid div { display: flex; flex-direction: column; padding: 12px; border-radius: 12px; background: rgba(127,127,127,.07); }
-.adm-content-grid b { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.adm-content-grid span { font-size: 12.5px; color: var(--text-dim); }
-.adm-content-grid em { font-style: normal; font-size: 11.5px; color: #1E7A47; }
 .adm-people li { display: flex; align-items: center; gap: 10px; }
 .adm-people li > span:last-child { display: flex; flex-direction: column; min-width: 0; }
 .adm-avatar { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; overflow: hidden; background: var(--c); color: #fff; font-weight: 700; font-size: 14px; }
 .adm-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .adm-member-cards { display: none; }
-.admin-page.adm .admin-stats { margin-top: 18px; }
-.admin-page.adm .view-switch { display: none; }
 
 :root[data-theme="dark"] .adm-link.on { background: #fff; color: #111; }
 :root[data-theme="dark"] .adm-todo-icon { background: rgba(229,72,77,.18); color: #FF8A8E; }
 :root[data-theme="dark"] .adm-clear { background: rgba(46,160,100,.16); color: #7CD9A5; }
-:root[data-theme="dark"] .adm-content-grid div { background: rgba(255,255,255,.05); }
 
 @media (max-width: 1080px) {
   .admin-page.adm { grid-template-columns: minmax(0, 1fr); gap: 0; padding-top: 12px; }
@@ -898,7 +837,6 @@ button.ad2 { font: inherit; text-align: left; width: 100%; }
   .adm-kpi b { font-size: 24px; }
   .adm-kpi.adm-lead b { font-size: 32px; }
   .adm-bars { gap: 3px; height: 130px; }
-  .admin-page.adm .admin-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .admin-page.adm .admin-table { display: none; }
   .admin-page.adm .admin-table-wrap { background: none; border: 0; overflow: visible; }
   .admin-page.adm .admin-tools .search-pill { min-width: 0; max-width: none; flex-basis: 100%; }
@@ -912,14 +850,7 @@ button.ad2 { font: inherit; text-align: left; width: 100%; }
 }
 
 /* Home search and the map take turns on phones (Nuel, Dec 1). */
-.home-search-row { display: flex; align-items: center; gap: 8px; }
-.home-search-row .search-pill { flex: 1; min-width: 0; }
-.home-search-map { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
 @media (max-width: 680px) {
-  :root:root .home-search.home-search-float { position: fixed; left: 0; right: 0; top: var(--float-top, 64px); z-index: 60; margin: 0; padding: 8px 12px 10px; border-radius: 0; border: 0; border-bottom: 1px solid var(--border); background: var(--bg); box-shadow: 0 6px 16px rgba(0,0,0,.08);
-    opacity: 0; transform: translateY(-10px); pointer-events: none; visibility: hidden; }
-  :root:root .home-search.home-search-float.on { opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition: opacity .18s ease, transform .18s ease; }
-  .home-search-float .home-search-results { max-height: 60vh; overflow-y: auto; box-shadow: 0 12px 30px rgba(0,0,0,.18); }
   /* The map button now sits beside the search bar instead of in the top bar. */
   .topbar .topbar-map { display: none; }
 }
@@ -950,15 +881,6 @@ button.ad2 { font: inherit; text-align: left; width: 100%; }
   animation: auth-show-pop 0.5s var(--ease-out) both 0.25s;
 }
 .auth-show-chip svg { color: #4F46E5; }
-.auth-show-caption {
-  position: absolute; left: 50%; top: 48%; transform: translateX(-50%); margin: 0; white-space: nowrap;
-  display: flex; gap: 2px; padding: 10px 16px; border-radius: 18px;
-  background: rgba(255, 255, 255, 0.86); color: #111; font-size: 19px; font-weight: 600;
-  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 16px 40px -16px rgba(0,0,0,0.7);
-  animation: auth-show-rise 0.55s var(--ease-out) both 0.35s;
-}
-.auth-show-caption span { padding: 1px 4px; border-radius: 6px; transition: background 0.2s, color 0.2s; }
-.auth-show-caption span.on { background: #6D5BF6; color: #fff; }
 
 .auth-show-copy { position: absolute; left: 32px; right: 32px; bottom: 92px; animation: auth-show-rise 0.6s var(--ease-out) both 0.15s; }
 .auth-show-tag { display: inline-block; padding: 4px 11px; border-radius: 999px; background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.2); font-size: 12px; font-weight: 700; margin-bottom: 10px; }
@@ -981,7 +903,6 @@ button.ad2 { font: inherit; text-align: left; width: 100%; }
 @media (prefers-reduced-motion: reduce) {
   .auth-show-img, .auth-show-chip, .auth-show-caption, .auth-show-copy { transition: none; animation: none; }
 }
-
 
 /* Profile (Nuel, Dec 2): Posts · Followers · Following together, Connections
    on its own beside them; Follow and Connect side by side; ••• in the corner. */
@@ -1197,7 +1118,6 @@ body.sheet-open { overflow: hidden; }
 button.me-tile { border: 0; background: none; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .me-tile:active, .me-tile:hover { background: var(--surface-2); }
 .me-tile-icon { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: var(--brand-soft, rgba(76,141,255,.14)); color: var(--brand); }
-.me-tile-icon .menu-badge { position: absolute; top: -4px; right: -6px; }
 .me-sheet-list { display: flex; flex-direction: column; border-top: 1px solid var(--border-soft, var(--border)); padding-top: 6px; }
 .me-sheet-list a, .me-sheet-list button { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 8px; border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; text-decoration: none; text-align: left; border-radius: 12px; cursor: pointer; }
 .me-sheet-list .danger { color: #EF4444; }
@@ -1260,9 +1180,15 @@ button.me-tile { border: 0; background: none; font: inherit; font-size: 12px; fo
 /* Spark / Take / Loom / Stash always fit across a phone (they overflowed by
    14px once posts got more padding). */
 @media (max-width: 699px) {
-  .eg-bar { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
-  .eg-act { padding: 0 6px; gap: 5px; min-width: 0; height: 42px; }
+  /* Spark's column is wider: it holds the arrow too, and "Insight" ran out of its box (Dec 28). */
+  .eg-bar { grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .eg-act { padding: 0 4px; gap: 5px; min-width: 0; height: 42px; }
   .eg-spark { min-width: 0; }
+}
+@media (max-width: 380px) {
+  .eg-bar { grid-template-columns: minmax(0, 1.65fr) repeat(3, minmax(0, 1fr)); gap: 3px; }
+  .eg-act { padding: 0 2px; gap: 3px; font-size: 12px; }
+  .eg-more { width: 20px; }
 }
 
 /* "You're all caught up" between new posts and ones you've seen (Dec 3). */
@@ -1281,7 +1207,7 @@ button.me-tile { border: 0; background: none; font: inherit; font-size: 12px; fo
      narrower column doesn't squeeze the title. */
   .home-side-card .job-row { flex-wrap: wrap; row-gap: 8px; }
   .home-side-card .job-row-main { flex: 1 1 0; min-width: 0; }
-  .home-side-card .job-row-side { flex: 1 0 100%; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
+  .home-side-card .job-row-side { flex: 1 0 100%; max-width: none; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
 }
 
 /* Post edit + bigger photo previews (Nuel, Dec 4) */
@@ -1291,11 +1217,9 @@ button.me-tile { border: 0; background: none; font: inherit; font-size: 12px; fo
 .media-tray.large.one .media-chip img, .media-tray.large.one .media-chip video { height: auto; max-height: 340px; object-fit: contain; background: var(--surface-2); }
 .media-tray.large .media-chip.audio { width: auto; height: 44px; }
 .media-tray.large .media-chip-x { top: 8px; right: 8px; width: 28px; height: 28px; }
-.media-chip-first { position: absolute; left: 8px; bottom: 8px; border: 0; border-radius: 999px; padding: 4px 10px; font-size: 12px; background: rgba(0,0,0,.65); color: #fff; cursor: pointer; }
 .edit-post { max-width: 520px; display: grid; }
 .edit-post h3 { margin: 0; }
 .edit-post textarea { width: 100%; }
-
 
 /* Shared "are you sure?" box */
 /* Above every sheet (the phone account sheet is 1000): a question must be tappable. */

@@ -17,9 +17,12 @@ test('tapping a notification opens the take, tapping the face opens the person',
   await page.goto('/notifications')
   const card = page.locator('.notif3-item', { hasText: 'left a take' }).first()
   await card.waitFor()
-  // The far corner of the card. `click` waits for it to stop moving first.
-  const { width, height } = await card.boundingBox()
-  await card.click({ position: { x: width - 14, y: height - 10 } })
+  // The far corner of the card. The adverts column can load after the card is
+  // measured and make it narrower, so measure again if the tap misses.
+  await expect(async () => {
+    const { width, height } = await card.boundingBox()
+    await card.click({ position: { x: width - 14, y: height - 10 }, timeout: 3000 })
+  }).toPass({ timeout: 20_000 })
   await expect(page).toHaveURL(/\/post\/.+take=/)
   await expect(page.locator('.comment.found')).toBeInViewport()
 

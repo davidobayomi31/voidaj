@@ -643,7 +643,7 @@ export default function Profile() {
           {user.bio && !picked && <p className="pf2-bio">{user.bio}</p>}
           <div className="pf-meta">
             {user.worksAt && !picked && <span><Icon name="briefcase" size={13} /> Works at {user.worksAt}</span>}
-            <span><Icon name="map-pin" size={13} /> {locationFor(user, isMe)}{user.country && (isMe ? user.privacy !== 'hidden' : true) && ` ${flagOf(placeCountry(user))}`}</span>
+            {!user.locked && <span><Icon name="map-pin" size={13} /> {locationFor(user, isMe)}{user.country && (isMe ? user.privacy !== 'hidden' : true) && ` ${flagOf(placeCountry(user))}`}</span>}
             {genderLabel(user.gender) && <span><Icon name="user" size={13} /> {genderLabel(user.gender)}</span>}
             {joined(user.joinedAt) && <span><Icon name="calendar" size={13} /> Joined {joined(user.joinedAt)}</span>}
             {seen && <span className={`presence-text ${user.active ? 'on' : ''}`}>{user.active && <span className="presence-dot" aria-hidden="true" />}{seen}</span>}
@@ -662,14 +662,14 @@ export default function Profile() {
         )}
 
         {/* Nuel, Dec 2: Connections sit apart from Posts · Followers · Following. */}
-        <div className="pf2-counts">
+        {!user.locked && <div className="pf2-counts">
           <div className="pf2-stats three">
             {counts.filter((c) => c.id !== 'connections').map((c) => <button key={c.id} onClick={c.onClick}><b>{short(c.n)}</b><span>{c.label}</span></button>)}
           </div>
           {counts.filter((c) => c.id === 'connections').map((c) => (
             <button key={c.id} className="pf2-conn-count" onClick={c.onClick}><Icon name="users" size={15} /><b>{short(c.n)}</b><span>{c.label}</span></button>
           ))}
-        </div>
+        </div>}
 
         <div className="pf2-actions">
           {isMe ? (
@@ -735,13 +735,13 @@ export default function Profile() {
             <Link to="/saved"><Icon name="bookmark" size={17} /> My Stash</Link>
             <Link to="/tickets"><Icon name="ticket" size={17} /> My tickets</Link>
             <Link to="/badges"><Icon name="award" size={17} /> My Badges</Link>
-            <Link to="/invite"><Icon name="user-plus" size={17} /> Invite &amp; unlock</Link>
+            <Link to="/journey"><Icon name="rocket" size={17} /> VOIDAJ Journey</Link>
             <Link to="/id"><Icon name="badge-check" size={17} /> VOIDAJ ID</Link>
           </div>
         )}
       </section>
 
-      <IdMini user={user} isMe={isMe} />
+      {!user.locked && <IdMini user={user} isMe={isMe} />}
       </div>
 
       <div className="pf2-content">
@@ -749,6 +749,12 @@ export default function Profile() {
 
       {picked ? (
         <VoicePanel voice={picked} resolved={resolved} />
+      ) : user.locked ? (
+        <div className="card ghost-card left pf-locked">
+          <Icon name="lock" size={22} />
+          <p><strong>{user.locked === 'members' ? 'Only members can see this profile.' : 'This profile is private.'}</strong><br />
+            {user.locked === 'members' ? <><Link to="/auth">Sign in or join VOIDAJ</Link> to see it.</> : `Only people ${user.name.split(' ')[0]} has connected with can see their posts and details.`}</p>
+        </div>
       ) : <>
         <nav className="pf-tabs pf2-tabs" role="tablist" aria-label="Profile">
           {visibleTabs.map((t) => (

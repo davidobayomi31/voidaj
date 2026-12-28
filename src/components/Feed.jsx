@@ -54,7 +54,7 @@ function LoomedPost({ post }) {
   )
 }
 
-export function FeedPost({ post: first, onLoomed, role }) {
+export function FeedPost({ post: first, onLoomed, onDeleted, role }) {
   const navigate = useNavigate()
   const { user: me } = useApp()
   // After an edit the card shows the saved version straight away.
@@ -94,7 +94,7 @@ export function FeedPost({ post: first, onLoomed, role }) {
           </span>
         </div>
         <ReportButton targetType="post" targetId={post.id} />
-        <PostActions post={post} onEdited={setEdited} onDeleted={() => setGone('deleted')} onHidden={() => setGone('hidden')} />
+        <PostActions post={post} onEdited={setEdited} onDeleted={() => { setGone('deleted'); onDeleted?.() }} onHidden={() => setGone('hidden')} />
       </header>
       {(post.body || (post.title && !loomed)) && (
         <div className="fp-text">

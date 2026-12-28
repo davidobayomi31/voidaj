@@ -114,7 +114,6 @@ select:focus, textarea:focus { outline: none; border-color: var(--brand) !import
 /* ── Bottom bar (phones) ── */
 @media (max-width: 680px) {
   .topbar { padding: 10px 16px; background: rgba(255, 255, 255, 0.94); }
-  .topbar-right .bar-chat { display: none; }
   .mobile-nav {
     background: rgba(255, 255, 255, 0.97); border-top: 1px solid var(--border-soft);
     box-shadow: 0 -6px 20px -16px rgba(30, 70, 140, 0.4); padding-top: 8px;
@@ -136,24 +135,11 @@ select:focus, textarea:focus { outline: none; border-color: var(--brand) !import
 .row-head h2 { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
 .row-head a { color: var(--brand); font-size: 13px; }
 .home2 { gap: 22px; padding-top: 14px; }
-.home-greeting h1 { font-size: 24px; }
 
 .search-pill { background: var(--surface-2); border-color: transparent; height: 46px; border-radius: 14px; color: #7D8BA3; }
 .search-pill:focus-within { background: var(--surface); border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
 .search-pill input { font-size: 14.5px; }
 
-.city-hero {
-  min-height: 150px; padding: 20px; align-items: flex-end; border-radius: 18px;
-  background: var(--night); box-shadow: 0 14px 30px -18px rgba(30, 80, 200, 0.75);
-}
-.city-hero::after {
-  content: ''; position: absolute; inset: 0; z-index: 0;
-  background: linear-gradient(180deg, rgba(11, 31, 59, 0) 30%, rgba(11, 31, 59, 0.85) 100%);
-}
-.city-hero-text strong { font-size: 21px; font-weight: 700; }
-.city-hero-text span { color: #D6E2F8; font-size: 13px; }
-.city-hero-go { background: var(--brand); box-shadow: 0 0 0 4px rgba(56, 120, 246, 0.3); }
-.city-hero-skyline { top: auto; bottom: 0; height: 78%; }
 .rail { scroll-padding-inline: 16px; }
 
 .shortcut {
@@ -161,7 +147,6 @@ select:focus, textarea:focus { outline: none; border-color: var(--brand) !import
   box-shadow: var(--shadow); font-size: 13px; color: var(--ink);
 }
 .shortcut:hover { border-color: var(--border); }
-.shortcut-icon { width: 40px; height: 40px; border-radius: 12px; background: var(--tone); color: #fff; box-shadow: 0 6px 14px -8px var(--tone); }
 
 /* Event cards: picture left, details right */
 .tile { border: 1px solid var(--border-soft); border-radius: 16px; box-shadow: var(--shadow); }
@@ -203,61 +188,25 @@ select:focus, textarea:focus { outline: none; border-color: var(--brand) !import
 @media (max-width: 680px) { .community-tile .btn { display: none; } }
 
 .person-tile { border-radius: 16px; }
-
-/* Quick actions: soft blue tiles with a solid icon */
-.quick-actions { gap: 10px; }
-.quick-action {
-  gap: 8px; padding: 12px 4px 10px; border-radius: 14px; background: var(--tone-soft);
-  font-size: 11.5px; color: var(--ink);
-}
-.quick-action-icon { width: 36px; height: 36px; background: var(--tone); color: #fff; box-shadow: 0 6px 14px -8px var(--tone); }
-
-/* Signed-out welcome, like the splash screen */
-.welcome-card { background: var(--night); border-radius: 20px; padding: 30px 24px; box-shadow: 0 18px 36px -20px rgba(30, 80, 200, 0.8); }
-.welcome-card p { color: #D6E2F8; }
-.welcome-card .btn.ghost { background: transparent; color: #fff; border-color: rgba(255, 255, 255, 0.35); }
-.welcome-card .btn.ghost:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
-
-@media (max-width: 680px) {
-  .home2 .home-greeting { display: none; }
-  .home2 .welcome-card + .home-search { margin-top: 0; }
-}
 @media (min-width: 900px) {
   .home2 { gap: 30px; padding-top: 28px; }
-  .city-hero { min-height: 220px; padding: 28px; }
-  .city-hero-text strong { font-size: 28px; }
   .shortcut { flex-direction: row; justify-content: flex-start; padding: 14px 16px; }
   .rail { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
   .rail:has(.community-tile) { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   .event-tile { width: auto; }
-  .quick-actions { grid-template-columns: repeat(4, minmax(0, 150px)); }
 }
 
 /* ── Page heads, chips, tabs ── */
 .page-head h1 { font-size: 24px; font-weight: 700; }
-.city-chip { background: var(--brand-soft); color: var(--brand-strong); }
 .chip-row button, .filter-row button { border-color: var(--border); border-radius: 999px; }
 .chip-row button.on, .filter-row button.on, .filter-row button.active { background: var(--brand); border-color: var(--brand); color: #fff; }
-.view-switch { background: var(--surface-2); }
-.view-switch button.on { color: var(--brand-strong); }
 .tabs button.active, .tabs a.active { color: var(--brand); border-color: var(--brand); }
 
 /* ── Profile ── */
-.pf-hero { border: 1px solid var(--border-soft); border-radius: 20px; box-shadow: var(--shadow); }
-.pf-cover { background: var(--night) !important; position: relative; }
-.pf-gear { background: rgba(255, 255, 255, 0.92); color: var(--ink); box-shadow: var(--shadow); }
 .pf-tick { background: var(--brand); }
-.pf-id h1 { font-size: 24px; font-weight: 700; }
-.pf-stats b { font-size: 20px; font-weight: 700; }
-.pf-badge.tone-blue, .pf-badge.tone-terracotta { background: var(--brand-soft); color: var(--brand-strong); }
-.pf-badge.tone-green, .pf-badge.tone-teal { background: var(--green-soft); color: var(--green); }
-.pf-badge.tone-gold, .pf-badge.tone-purple { background: var(--purple-soft); color: var(--purple); }
-.pf-badge.tone-ink { background: var(--surface-2); color: var(--ink); }
-.pf-badge { --tone: var(--brand); }
 .pf-tabs { border-bottom-color: var(--border-soft); }
 .pf-tabs button { font-size: 14px; font-weight: 600; }
 .pf-tabs button.on { color: var(--brand); border-bottom-color: var(--brand); }
-.pf-id-link { color: var(--brand); }
 .pf-activity-icon { background: var(--brand-soft); color: var(--brand); }
 .pf-impact-tile { border-color: var(--border-soft); box-shadow: var(--shadow); }
 .pf-impact-tile .icon { color: var(--brand); }
@@ -273,20 +222,11 @@ select:focus, textarea:focus { outline: none; border-color: var(--brand) !import
 .footer { border-top: 1px solid var(--border-soft); background: var(--surface); }
 
 /* ── Admin ── */
-.admin-stat:first-child { background: var(--night); border-color: transparent; }
-.admin-stat:first-child span { color: #D6E2F8; }
 .acct-warning { background: var(--gold-soft); }
-
-/* VIS switch on a profile */
-.profile-voice-tabs { background: var(--surface-2); border-color: transparent; box-shadow: none; }
-.profile-voice-tabs button, .profile-voice-add { font-family: var(--font-body); text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--text-dim); }
-.profile-voice-tabs button.on { background: var(--surface); color: var(--brand-strong); box-shadow: 0 1px 3px rgba(11, 31, 59, 0.12); }
-.profile-voice-add { color: var(--brand); }
 
 /* Selected chips and switches: blue rather than the old near-black. */
 .hx-tabs button.on, .mod-scope button.on, .filter-row button.on, .settings-tag.on,
 .category-chip.on, .camera-modes button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
-.hx-dots button.on { background: var(--brand); }
 .role-badge.owner, .mod-activity-icon.role, .mod-activity-icon.community { background: var(--ink); color: #fff; }
 
 /* ══════════════════════════════════════════════════════════════════════
@@ -349,18 +289,13 @@ select:focus, textarea:focus { outline: none; border-color: var(--brand) !import
 :root[data-theme="dark"] .btn.ghost:hover, :root[data-theme="dark"] .btn.brand-outline:hover { background: var(--border); color: var(--text); }
 :root[data-theme="dark"] .btn.primary:disabled { background: var(--surface-2); color: var(--text-dim); }
 :root[data-theme="dark"] .tile-date, :root[data-theme="dark"] .tile .tile-fav, :root[data-theme="dark"] .pf-gear, :root[data-theme="dark"] .city-line-mark, :root[data-theme="dark"] .choice-icon, :root[data-theme="dark"] .mod-scope button, :root[data-theme="dark"] .role-select, :root[data-theme="dark"] .profile-voice-tabs button.on { background: var(--surface-2); color: var(--text); }
-:root[data-theme="dark"] .profile-voice-tabs { background: var(--bg-raised); }
-:root[data-theme="dark"] .profile-voice-tabs button.on { color: var(--brand-strong); }
 :root[data-theme="dark"] .tile-faces .avatar, :root[data-theme="dark"] .me-chip .avatar { box-shadow: 0 0 0 2px var(--surface); }
 :root[data-theme="dark"] .dm { --dm-line: var(--border); --dm-soft: var(--surface-2); --dm-hover: var(--surface-2); --dm-muted: var(--text-dim); background: var(--surface); }
 :root[data-theme="dark"] .dm-modal, :root[data-theme="dark"] .profile-menu-list, :root[data-theme="dark"] .report-menu, :root[data-theme="dark"] .assistant-drawer { background: var(--surface); color: var(--text); border-color: var(--border); }
 :root[data-theme="dark"] .dm-person:hover { background: var(--surface-2); }
-:root[data-theme="dark"] .hx-ideas button:hover, :root[data-theme="dark"] .hx-link, :root[data-theme="dark"] .hx-label { color: var(--text); }
 :root[data-theme="dark"] .role-badge.owner, :root[data-theme="dark"] .mod-activity-icon.role, :root[data-theme="dark"] .mod-activity-icon.community { background: var(--brand); }
 :root[data-theme="dark"] .tone-navy, :root[data-theme="dark"] .tone-ink { --tone: #fff; --tone-soft: var(--brand); }
 :root[data-theme="dark"] .pf-tick { border-color: var(--surface); }
-:root[data-theme="dark"] .pf-photo .avatar { border-color: var(--surface); }
-:root[data-theme="dark"] .pf-badge.tone-ink { background: var(--surface-2); color: var(--text); }
 :root[data-theme="dark"] .acct-warning { color: #F7D9A0; }
 :root[data-theme="dark"] .welcome-card, :root[data-theme="dark"] .city-hero, :root[data-theme="dark"] .id-card { color: #fff; }
 :root[data-theme="dark"] .card .card { background: var(--surface-2); }
@@ -377,18 +312,13 @@ select:focus, textarea:focus { outline: none; border-color: var(--brand) !import
   :root:not([data-theme="light"]) .btn.ghost:hover, :root:not([data-theme="light"]) .btn.brand-outline:hover { background: var(--border); color: var(--text); }
   :root:not([data-theme="light"]) .btn.primary:disabled { background: var(--surface-2); color: var(--text-dim); }
   :root:not([data-theme="light"]) .tile-date, :root:not([data-theme="light"]) .tile .tile-fav, :root:not([data-theme="light"]) .pf-gear, :root:not([data-theme="light"]) .city-line-mark, :root:not([data-theme="light"]) .choice-icon, :root:not([data-theme="light"]) .mod-scope button, :root:not([data-theme="light"]) .role-select, :root:not([data-theme="light"]) .profile-voice-tabs button.on { background: var(--surface-2); color: var(--text); }
-  :root:not([data-theme="light"]) .profile-voice-tabs { background: var(--bg-raised); }
-  :root:not([data-theme="light"]) .profile-voice-tabs button.on { color: var(--brand-strong); }
   :root:not([data-theme="light"]) .tile-faces .avatar, :root:not([data-theme="light"]) .me-chip .avatar { box-shadow: 0 0 0 2px var(--surface); }
   :root:not([data-theme="light"]) .dm { --dm-line: var(--border); --dm-soft: var(--surface-2); --dm-hover: var(--surface-2); --dm-muted: var(--text-dim); background: var(--surface); }
   :root:not([data-theme="light"]) .dm-modal, :root:not([data-theme="light"]) .profile-menu-list, :root:not([data-theme="light"]) .report-menu, :root:not([data-theme="light"]) .assistant-drawer { background: var(--surface); color: var(--text); border-color: var(--border); }
   :root:not([data-theme="light"]) .dm-person:hover { background: var(--surface-2); }
-  :root:not([data-theme="light"]) .hx-ideas button:hover, :root:not([data-theme="light"]) .hx-link, :root:not([data-theme="light"]) .hx-label { color: var(--text); }
   :root:not([data-theme="light"]) .role-badge.owner, :root:not([data-theme="light"]) .mod-activity-icon.role, :root:not([data-theme="light"]) .mod-activity-icon.community { background: var(--brand); }
   :root:not([data-theme="light"]) .tone-navy, :root:not([data-theme="light"]) .tone-ink { --tone: #fff; --tone-soft: var(--brand); }
   :root:not([data-theme="light"]) .pf-tick { border-color: var(--surface); }
-  :root:not([data-theme="light"]) .pf-photo .avatar { border-color: var(--surface); }
-  :root:not([data-theme="light"]) .pf-badge.tone-ink { background: var(--surface-2); color: var(--text); }
   :root:not([data-theme="light"]) .acct-warning { color: #F7D9A0; }
   :root:not([data-theme="light"]) .welcome-card, :root:not([data-theme="light"]) .city-hero, :root:not([data-theme="light"]) .id-card { color: #fff; }
   :root:not([data-theme="light"]) .card .card { background: var(--surface-2); }
@@ -426,8 +356,6 @@ select:focus, textarea:focus { outline: none; border-color: var(--brand) !import
 .tile-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; }
 .tile-top > :not(.tile-photo) { position: relative; z-index: 1; }
 .tile-top:has(.tile-photo) > .icon { display: none; }
-.city-hero-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; }
-.city-hero:has(.city-hero-photo) .city-hero-skyline { display: none; }
 
 /* Community page: the cover photo across the top of the banner. */
 .community-banner-art { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 8%, var(--surface)), var(--surface)) !important; }

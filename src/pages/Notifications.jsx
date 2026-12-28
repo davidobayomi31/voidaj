@@ -82,7 +82,7 @@ export default function Notifications() {
           to: `/jobs?job=${n.jobId}`,
         })
       }
-      for (const j of matched.slice(0, 5)) {
+      for (const j of matched.filter((x) => (x.createdAt || 0) > (social.clearedAt || 0)).slice(0, 5)) {
         list.push({
           key: `job-${j.id}`, section: 'jobs', at: j.createdAt,
           text: <>New job that matches what you do: <strong>{j.title}</strong>{j.area ? ` in ${j.area}` : ''}{j.budget ? ` · ${j.budget}` : ''}</>,

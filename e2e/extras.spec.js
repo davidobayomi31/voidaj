@@ -31,6 +31,7 @@ test('buy one extra for a month', async ({ page }) => {
   await page.route('**/api/payments/verify', (r) => { addons = { decor: Date.now() + 30 * DAY }; return r.fulfill({ json: { ok: true, kind: 'addon' } }) })
   await page.goto('/settings/plan')
   await page.getByRole('button', { name: 'Decorative badge: ₦300 for a month' }).click()
+  await page.getByRole('dialog', { name: 'Decorative badge' }).getByRole('button', { name: 'Pay ₦300' }).click()
   await expect(page.getByText('Payment received. Thank you!')).toBeVisible()
   await expect(page.getByText(/^You have it until /)).toBeVisible()
   await page.getByRole('heading', { name: 'Just want one extra?' }).scrollIntoViewIfNeeded()

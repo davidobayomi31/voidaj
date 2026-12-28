@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { ReportButton } from './ReportButton.jsx'
+import { fitMenu } from '../menuFit.js'
 import { Icon } from './Icons.jsx'
 import { MediaButtons, MediaTray } from './Media.jsx'
 import { MentionTextarea } from './Mentions.jsx'
@@ -81,17 +82,17 @@ export function PostActions({ post, onDeleted, onHidden, onEdited, size = 15 }) 
       <button type="button" className="report-btn post-actions-btn" onClick={() => (open ? close() : setOpen(true))}
         aria-label="Post actions" aria-expanded={open}><Icon name="more" size={size} /></button>
       {open && (
-        <div className="report-menu post-actions-menu" role="menu">
+        <div className="report-menu post-actions-menu" role="menu" ref={fitMenu}>
           {mine && !post.loomOf && !confirm && (
             <button type="button" className="report-reason" onClick={() => { setOpen(false); setEditing(true) }}><Icon name="edit" size={14} /> Edit post</button>
           )}
           {/* Keep Active: a public post leaves the feed after a while. */}
           {mine && !confirm && post.activeUntil && !post.archived && (renewed
             ? <div className="report-menu-head" role="status">Stays up until {day(renewed)}.</div>
-            : user.planGives?.renewPosts && <button type="button" className="report-reason" disabled={busy} onClick={renew}><Icon name="clock" size={14} /> {busy ? 'Renewing…' : 'Keep it up longer'}</button>)}
+            : (user.planGives?.renewPosts || user.credits?.keep > 0) && <button type="button" className="report-reason" disabled={busy} onClick={renew}><Icon name="clock" size={14} /> {busy ? 'Renewing…' : user.planGives?.renewPosts ? 'Keep it up longer' : 'Keep it up longer, with your reward'}</button>)}
           {mine ? (confirm ? (
             <>
-              <div className="report-menu-head">Delete this post for everyone? This can’t be undone.</div>
+              <div className="report-menu-head">Delete this post? You can get it back for a few days in Settings → Data.</div>
               <button type="button" className="report-reason danger" onClick={del} disabled={busy}>{busy ? 'Deleting…' : 'Yes, delete it'}</button>
               <button type="button" className="report-reason" onClick={() => setConfirm(false)}>Keep it</button>
             </>

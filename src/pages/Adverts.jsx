@@ -1,11 +1,11 @@
 // Your adverts: what you've asked for, where each one is up to, and Pay once
 // it's approved (server/ads.js).
 import { useEffect, useState } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
-import { AdvertiseForm, adWhere } from '../components/AdsRail.jsx'
+import { adWhere } from '../components/AdsRail.jsx'
 import { money, usePaid, PaidNote } from '../components/Plans.jsx'
 
 const day = (t) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -21,7 +21,6 @@ function status(a) {
 export default function Adverts() {
   const { user, loading } = useApp()
   const [list, setList] = useState(null)
-  const [form, setForm] = useState(false)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const load = () => api.myAds().then(setList).catch((e) => { setError(e.message); setList([]) })
@@ -37,7 +36,7 @@ export default function Adverts() {
     <div className="page adv-page">
       <header className="page-head svc-head">
         <div><h1>Your adverts</h1><p className="meta-dim">Every advert is reviewed before it goes live.</p></div>
-        <button type="button" className="btn primary" onClick={() => setForm(true)}><Icon name="plus" size={15} /> New advert</button>
+        <Link to="/adverts/new" className="btn primary"><Icon name="plus" size={15} /> New advert</Link>
       </header>
       <PaidNote state={paid}>Payment received. Your advert is live.</PaidNote>
       {error && <p className="auth-error" role="alert">{error}</p>}
@@ -58,7 +57,6 @@ export default function Adverts() {
           })}
         </div>
       )}
-      {form && <AdvertiseForm onClose={() => { setForm(false); load() }} />}
     </div>
   )
 }

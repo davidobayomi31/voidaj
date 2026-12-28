@@ -9,6 +9,7 @@ import * as api from '../api.js'
 import { Icon } from '../components/Icons.jsx'
 import { naira, useBusinessMeta } from '../components/BusinessBits.jsx'
 import { priceText } from '../countries.js'
+import { SiteNote, useNotes } from '../components/Notes.jsx'
 
 const num = (n) => Number(n).toLocaleString('en-NG')
 
@@ -16,6 +17,7 @@ export default function Promote() {
   const { id } = useParams()
   const [params] = useSearchParams()
   const { user, loading } = useApp()
+  const notes = useNotes('promote.buy')
   const meta = useBusinessMeta()
   const [biz, setBiz] = useState(null)
   const [error, setError] = useState('')
@@ -42,6 +44,8 @@ export default function Promote() {
   const listing = biz.listings.find((l) => l.id === form.listingId)
   const price = offer?.prices[form.days] || 0
   const free = !price || (offer.freeLeft > 0 && form.days <= (offer.freeDays || 0))
+  // A free promotion from VOIDAJ Journey, when there's one long enough.
+  const reward = !free && !!offer?.rewards?.some((r) => r.days >= form.days)
   const audienceLabel = (a) => (a.id === 'nearby' ? `${biz.city} and nearby areas` : a.id === 'city' ? biz.city : a.label)
 
   if (done) {
@@ -72,7 +76,7 @@ export default function Promote() {
   const submit = async () => {
     setBusy(true); setError('')
     try {
-      const r = await api.promoteListing(biz.id, form)
+      const r = await api.promoteListing(biz.id, { ...form, reward })
       if (r.url) window.location.assign(r.url)
       else setDone(r.promotion)
     } catch (e) { setError(e.message); setBusy(false) }
@@ -118,10 +122,10 @@ export default function Promote() {
               </select>
             </label>
             <div className="field"><span><Icon name="calendar" size={14} /> Duration</span><Chips k="days" options={meta.promotion.days} label={(d) => `${d} Days`} /></div>
-            {offer && <p className="promo-beta"><Icon name="wallet" size={14} /> {!price ? <span><b>Free</b> for now.</span> : free ? <span><b>Free</b> with your plan this month.</span> : <span><b>{priceText(price, offer.currency)}</b> for {form.days} days, paid once through Paystack.</span>}</p>}
-            <p className="meta-dim">Promoting shows it to more people. It doesn’t guarantee sales or enquiries.</p>
+            {offer && <p className="promo-beta"><Icon name="wallet" size={14} /> {!price ? <span><b>Free</b> for now.</span> : free ? <span><b>Free</b> with your plan this month.</span> : reward ? <span><b>Free</b> with your Journey reward.</span> : <span><b>{priceText(price, offer.currency)}</b> for {form.days} days, paid once through Paystack.</span>}</p>}
+            <SiteNote place="promote.buy" />
             {error && <div className="auth-error"><Icon name="info" size={14} /> {error}</div>}
-            <button className="btn primary large full" onClick={submit} disabled={busy || !offer || !listing || listing.promoted}>{busy ? 'One moment…' : <>{free ? 'Start promotion' : `Pay ${priceText(price, offer.currency)}`} <Icon name="arrow" size={16} /></>}</button>
+            <button className="btn primary large full" onClick={submit} disabled={busy || !offer || !listing || listing.promoted || notes.blocked}>{busy ? 'One moment…' : <>{free || reward ? 'Start promotion' : `Pay ${priceText(price, offer.currency)}`} <Icon name="arrow" size={16} /></>}</button>
           </>
         )}
       </section>

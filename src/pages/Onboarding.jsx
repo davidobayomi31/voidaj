@@ -9,7 +9,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { useApp } from '../state.jsx'
-import { TAGS, JOB_CATEGORIES } from '../data/seed.js'
+import { JOB_CATEGORIES } from '../data/seed.js'
+import { ALL_INTERESTS, interestList } from '../interests.js'
+import { useInterests } from '../components/Asks.jsx'
 import { extractTags, tagLabel, matchCommunities, matchPeople, matchEvents } from '../ai.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
 import { VoidajLockup } from '../components/VoidajMark.jsx'
@@ -38,12 +40,7 @@ const PRIVACY = [
   { id: 'city-only', icon: 'globe', label: 'Just my city', sub: 'The city, nothing closer' },
   { id: 'hidden', icon: 'lock', label: 'Hide it', sub: 'Nobody sees where I am' },
 ]
-const EXTRA_INTERESTS = { faith: 'Faith', sport: 'Sport', education: 'Education', health: 'Health', travel: 'Travel', film: 'Film & TV', gaming: 'Gaming', parenting: 'Parenting' }
-const INTEREST_CHOICES = [
-  ...['tech', 'business', 'food', 'fashion', 'music', 'photography', 'art', 'fitness', 'farming', 'design', 'writing', 'learning', 'mentorship', 'sustainability'].filter((t) => TAGS[t]),
-  ...Object.keys(EXTRA_INTERESTS),
-]
-const interestLabel = (t) => EXTRA_INTERESTS[t] || tagLabel(t)
+const interestLabel = (t) => ALL_INTERESTS[t] || tagLabel(t)
 const PARTICIPATE = [
   { id: 'join', icon: 'community', label: 'Join communities' },
   { id: 'post', icon: 'edit', label: 'Post and share' },
@@ -80,6 +77,7 @@ function Choice({ on, icon, label, sub, onClick, multi }) {
 export default function Onboarding() {
   const { user, profile, loading, saveProfile, setAssistantOpen } = useApp()
   const navigate = useNavigate()
+  const choices = useInterests()
   useEffect(() => { if (!loading && !user) navigate('/auth') }, [user, loading]) // eslint-disable-line
 
   const [i, setI] = useState(0)
@@ -241,9 +239,9 @@ export default function Onboarding() {
             {step.id === 'interests' && (
               <>
                 <div className="ob-pills">
-                  {INTEREST_CHOICES.map((t) => (
+                  {interestList(choices, { first: true }).map(([t, label]) => (
                     <button key={t} type="button" className={a.interests.includes(t) ? 'on' : ''} aria-pressed={a.interests.includes(t)} onClick={() => flip('interests', t)}>
-                      {a.interests.includes(t) && <Icon name="check" size={12} />} {interestLabel(t)}
+                      {a.interests.includes(t) && <Icon name="check" size={12} />} {label}
                     </button>
                   ))}
                 </div>

@@ -7,7 +7,11 @@ export function activeAddons(row, at = Date.now()) {
   try { all = JSON.parse(row?.addons || '{}') || {} } catch { /* none */ }
   return Object.fromEntries(Object.entries(all).filter(([, until]) => Number(until) > at))
 }
-export const withAddons = (row, gives) => ({ ...gives, ...Object.fromEntries(Object.keys(activeAddons(row)).map((id) => [id, true])) })
+// Tools and a frame from Journey rewards (users.perks, server/journey.js).
+const perksOf = (row) => { try { return JSON.parse(row?.perks || '{}') || {} } catch { return {} } }
+export const activePerks = (row, at = Date.now()) => Object.fromEntries(Object.entries(perksOf(row).tools || {}).filter(([, until]) => Number(until) > at))
+export const frameOf = (row, at = Date.now()) => { const f = perksOf(row).frame; return f && Number(f.until) > at ? f.id : '' }
+export const withAddons = (row, gives) => ({ ...gives, ...Object.fromEntries(Object.keys({ ...activeAddons(row), ...activePerks(row) }).map((id) => [id, true])) })
 export const infoOf = (row) => {
   const info = planInfo[activePlan(row).plan || 'basic'] || planInfo.basic || { name: '', gives: {} }
   return { ...info, gives: withAddons(row, info.gives) }

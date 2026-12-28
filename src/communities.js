@@ -43,7 +43,6 @@ export function setCommunityCover(id, cover) {
 
 const withCover = (c) => (seedCovers[c.id] ? { ...c, cover: seedCovers[c.id] } : c)
 export const allCommunities = () => [...COMMUNITIES.map(withCover), ...created]
-export const createdCommunities = () => created
 export function findCommunity(id) {
   const seeded = COMMUNITIES.find((c) => c.id === id)
   return seeded ? withCover(seeded) : created.find((c) => c.id === id)
