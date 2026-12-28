@@ -18,12 +18,12 @@ export async function previewFor(path) {
   const p = url.pathname
   let m
   if ((m = /^\/event\/([\w-]{1,80})$/.exec(p))) {
-    const e = await q.get('SELECT id, title, date, time, venue, description, cover, invite_only FROM events WHERE id = ?', m[1]).catch(() => null)
+    const e = await q.get('SELECT id, title, date, time, venue, description, cover, invite_only FROM events WHERE id = ? AND suspended_at IS NULL AND removed_at IS NULL', m[1]).catch(() => null)
     if (!e || Number(e.invite_only)) return null
     return { kind: 'event', path: p, title: e.title, sub: [e.date, e.time, e.venue].filter(Boolean).join(' · '), text: clip(e.description, 160), image: usable(e.cover), cta: 'See event' }
   }
   if ((m = /^\/community\/([\w-]{1,80})$/.exec(p))) {
-    const c = await q.get('SELECT id, name, tagline, description, city, cover FROM communities WHERE id = ?', m[1]).catch(() => null)
+    const c = await q.get('SELECT id, name, tagline, description, city, cover FROM communities WHERE id = ? AND suspended_at IS NULL', m[1]).catch(() => null)
     if (!c) return null
     const n = await q.get('SELECT COUNT(*)::int AS n FROM memberships WHERE community_id = ?', c.id).catch(() => ({ n: 0 }))
     return { kind: 'community', path: p, title: c.name, sub: [c.city, `${n?.n || 0} members`].filter(Boolean).join(' · '), text: clip(c.tagline || c.description, 160), image: usable(c.cover), cta: 'Join community' }

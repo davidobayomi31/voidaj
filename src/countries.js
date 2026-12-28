@@ -2,7 +2,7 @@
 // The list itself is shared with the server (server/countries.js); this
 // adds what the screens need: flags, money, and event times.
 export {
-  COUNTRIES, DEFAULT_COUNTRY, findCountry, currencyOf, CURRENCIES, featureOn, normalisePhone,
+  COUNTRIES, DEFAULT_COUNTRY, findCountry, currencyOf, CURRENCIES, priceText, featureOn, normalisePhone,
 } from '../server/countries.js'
 import { COUNTRIES, DEFAULT_COUNTRY, findCountry } from '../server/countries.js'
 

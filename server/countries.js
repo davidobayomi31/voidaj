@@ -44,18 +44,23 @@ export const findCountry = (code) => COUNTRIES.find((c) => c.code === code) || n
 export const cleanCountry = (v) => (COUNTRY_CODES.includes(String(v || '').toUpperCase()) ? String(v).toUpperCase() : null)
 export const currencyOf = (code) => findCountry(code)?.currency || 'NGN'
 
+// An amount in hundredths, as people there write it: ₦1,500, CA$4.99, ¥600.
+const SYMBOL = { NGN: '₦', GHS: 'GH₵', KES: 'KSh ', ZAR: 'R', EGP: 'E£', RWF: 'RF ', UGX: 'USh ', TZS: 'TSh ', ETB: 'Br ', JMD: 'J$', SGD: 'S$', CNY: 'CN¥', XOF: 'CFA ', XAF: 'CFA ' }
+export function priceText(amount, currency = 'NGN') {
+  const n = (Number(amount) || 0) / 100
+  const digits = { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }
+  if (SYMBOL[currency]) return SYMBOL[currency] + n.toLocaleString('en', digits)
+  try { return new Intl.NumberFormat('en', { style: 'currency', currency, ...digits }).format(n) } catch { return `${currency} ${n.toLocaleString('en', digits)}` }
+}
+
 export const CURRENCIES = [...new Set(COUNTRIES.map((c) => c.currency))]
 export const cleanCurrency = (v) => (CURRENCIES.includes(String(v || '').toUpperCase()) ? String(v).toUpperCase() : null)
 
 // What works where. A feature missing from this map works everywhere.
-// ID verification checks a Nigerian NIN, and paid ads and business
-// promotions are priced and paid in naira, so those are Nigeria-only until
-// they're set up for somewhere else.
-export const COUNTRY_FEATURES = {
-  idVerification: ['NG'],
-  paidAds: ['NG'],
-  promotions: ['NG'],
-}
+// Nothing is held back now: adverts and promotions are open everywhere, priced
+// in the account's own currency, and charged once that currency can be
+// (chargeable() in pricing.js).
+export const COUNTRY_FEATURES = {}
 export const featureOn = (feature, country) => !COUNTRY_FEATURES[feature] || COUNTRY_FEATURES[feature].includes(country || DEFAULT_COUNTRY)
 export const featuresFor = (country) => Object.fromEntries(Object.keys(COUNTRY_FEATURES).map((f) => [f, featureOn(f, country)]))
 

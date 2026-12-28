@@ -96,7 +96,7 @@ const ticketsOf = (eventId, userId) => q.all(`SELECT k.*, t.name AS type_name, t
 export function ticketRoutes(app) {
   const load = async (req, res) => {
     const ev = await q.get('SELECT * FROM events WHERE id = ?', String(req.params.id).slice(0, 80))
-    if (!ev || ev.removed_at) { err(res, 404, 'Event not found.'); return null }
+    if (!ev || ev.removed_at || ev.suspended_at) { err(res, 404, 'Event not found.'); return null }
     return ev
   }
   const view = async (ev, userId) => {
@@ -121,7 +121,7 @@ export function ticketRoutes(app) {
 
   app.get('/api/events/:id/tickets', async (req, res) => {
     const ev = await q.get('SELECT * FROM events WHERE id = ?', String(req.params.id).slice(0, 80))
-    if (!ev || ev.removed_at) return res.json({ paid: false, types: [], mine: [] })
+    if (!ev || ev.removed_at || ev.suspended_at) return res.json({ paid: false, types: [], mine: [] })
     res.json(await view(ev, req.userId))
   })
 

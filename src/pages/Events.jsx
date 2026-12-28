@@ -8,7 +8,7 @@ import { findCommunity } from '../communities.js'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
-import { Avatar } from '../components/bits.jsx'
+import { Avatar, EventPhoto } from '../components/bits.jsx'
 import { categoryOf, tagOf } from '../categories.js'
 import { CategoryChips, CategoryTag } from '../components/Categories.jsx'
 import { ReachChips, useReach } from '../components/Reach.jsx'
@@ -35,7 +35,7 @@ function EventBig({ event, status, count, onJoin, onInterested, focused }) {
   return (
     <article id={`event-${event.id}`} className={`ev-card card-link${focused ? ' ev-focused' : ''}`} style={{ '--accent': c?.accent ?? '#3B82F6' }}>
       <Link to={`/event/${event.id}`} className="ev-photo" aria-label={event.title}>
-        {cover ? <img src={cover} alt="" loading="lazy" /> : <span className="ev-photo-fallback"><Icon name="calendar" size={36} /></span>}
+        {cover ? <EventPhoto src={cover} fit={event.cover && event.coverFit} lazy /> : <span className="ev-photo-fallback"><Icon name="calendar" size={36} /></span>}
         <span className="ev-date"><b>{d.toLocaleDateString('en-GB', { day: 'numeric' })}</b>{d.toLocaleDateString('en-GB', { month: 'short' })}</span>
         {soon >= -0.5 && soon < 1 && <span className="ev-live">TODAY</span>}
       </Link>

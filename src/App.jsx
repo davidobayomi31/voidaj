@@ -11,7 +11,7 @@ import { VoidajLockup } from './components/VoidajMark.jsx'
 import { Eagle } from './components/Eagle.jsx'
 import { Avatar } from './components/bits.jsx'
 import Assistant from './components/Assistant.jsx'
-import { AdsRail } from './components/AdsRail.jsx'
+import { AdsRail, AdPopup } from './components/AdsRail.jsx'
 import AgeGate from './components/AgeGate.jsx'
 import EmailConfirm from './components/EmailConfirm.jsx'
 import Home from './pages/Home.jsx'
@@ -53,6 +53,7 @@ const IdCard = lazy(() => import('./pages/IdCard.jsx'))
 const Privacy = lazy(() => import('./pages/Privacy.jsx'))
 const Terms = lazy(() => import('./pages/Terms.jsx'))
 const About = lazy(() => import('./pages/About.jsx'))
+const Accessibility = lazy(() => import('./pages/Accessibility.jsx'))
 const Activity = lazy(() => import('./pages/Activity.jsx'))
 const Year = lazy(() => import('./pages/Year.jsx'))
 const Guide = lazy(() => import('./pages/Guide.jsx'))
@@ -60,11 +61,12 @@ const NewEventPage = lazy(() => import('./pages/Create.jsx').then((m) => ({ defa
 const NewJobPage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.NewJobPage })))
 const ServicePage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.ServicePage })))
 const MyTickets = lazy(() => import('./components/Tickets.jsx'))
+const Drafts = lazy(() => import('./pages/Drafts.jsx'))
+const MapPage = lazy(() => import('./pages/MapPage.jsx'))
 const Adverts = lazy(() => import('./pages/Adverts.jsx'))
 import { Toaster } from './components/Toast.jsx'
 import UploadProgress from './components/UploadProgress.jsx'
-import { COMPANY, COMPANY_COUNTRY } from './company.js'
-import { SOCIAL } from './social.js'
+import { Footer } from './components/Footer.jsx'
 import LoadingScreen from './components/LoadingScreen.jsx'
 import * as api from './api.js'
 import { FEATURES } from './features.js'
@@ -149,11 +151,19 @@ function BackBar() {
 // page change and when you come back to the tab), shared by the badges and the
 // new-message pop-up. Before, it only refreshed when you moved page, so
 // messages seemed to arrive only when you did something yourself (Nuel, Nov 28).
-const inbox = { list: [], subs: new Set(), timer: null, userId: null }
+// `ready` is false until the first answer, so messages that were already
+// waiting when the page opened don't pop up again on every refresh (Nuel, Dec 25).
+const inbox = { list: [], ready: false, subs: new Set(), timer: null, userId: null, asked: 0, shown: 0 }
 const pushInbox = (list) => { inbox.list = list; inbox.subs.forEach((f) => f(list)) }
 function refreshInbox() {
   if (!inbox.userId) return
-  api.listConversations().then(pushInbox).catch(() => {})
+  // Answers can come back out of order; an older one would undo a newer one.
+  const n = ++inbox.asked
+  const who = inbox.userId
+  api.listConversations().then((list) => {
+    if (n < inbox.shown || who !== inbox.userId) return
+    inbox.shown = n; inbox.ready = true; pushInbox(list)
+  }).catch(() => {})
 }
 function useInbox() {
   const { user } = useApp()
@@ -165,7 +175,7 @@ function useInbox() {
   }, [])
   useEffect(() => {
     inbox.userId = user?.id || null
-    if (!user) { pushInbox([]); return }
+    if (!user) { inbox.ready = false; pushInbox([]); return }
     refreshInbox()
     // One timer for the whole page, started once; it does nothing while signed out.
     if (inbox.timer) return
@@ -192,6 +202,7 @@ function MessageAlert() {
   const seen = useRef(null)
   const [alert, setAlert] = useState(null)
   useEffect(() => {
+    if (!inbox.ready) { seen.current = null; return }
     const now = Object.fromEntries(list.map((c) => [c.other.id, c.unread || 0]))
     const before = seen.current
     seen.current = now
@@ -216,7 +227,7 @@ function MessageAlert() {
     <div className="msg-alert" role="status">
       <button type="button" className="msg-alert-body" onClick={() => { setAlert(null); navigate(`/chats?dm=${alert.other.id}`) }}>
         <Avatar user={alert.other} size={34} />
-        <span><b>{alert.other.name}</b><em>{alert.lastMessage || 'Sent you a message'}</em></span>
+        <span><b>{alert.other.name}</b><em>{(list.find((c) => c.other.id === alert.other.id) || alert).lastMessage || 'Sent you a message'}</em></span>
       </button>
       <button type="button" className="msg-alert-x" aria-label="Dismiss" onClick={() => setAlert(null)}><Icon name="x" size={16} /></button>
     </div>
@@ -557,35 +568,6 @@ function AdsForMembers() {
   return <AdsRail />
 }
 
-function Footer() {
-  const location = useLocation()
-  if (IMMERSIVE.includes(location.pathname)) return null
-  // Not under a chat: on phones it showed below the message box (Nuel's
-  // "Bug found" video, Dec 3).
-  if (location.pathname.startsWith('/chats')) return null
-  return (
-    // Nuel's new footer (Dec 3), now that the company is registered.
-    <footer className="footer">
-      <span className="footer-mark"><VoidajLockup size={16} /></span>
-      <div className="footer-text">
-        <div className="footer-brand"><em>Connect. Discover. Grow.</em></div>
-        <nav className="footer-links" aria-label="About VOIDAJ">
-          <Link to="/about">About</Link>
-          <Link to="/terms">Terms</Link>
-          <Link to="/privacy">Privacy</Link>
-          <Link to="/terms#charter">Community Guidelines</Link>
-          <Link to="/about#help">Help</Link>
-        </nav>
-        <nav className="footer-social" aria-label="VOIDAJ elsewhere">
-          {SOCIAL.map((x) => <a key={x.id} href={x.url} target="_blank" rel="noopener noreferrer" aria-label={`${x.label} ${x.handle}`}>{x.label} <span className="meta-dim">{x.handle}</span></a>)}
-        </nav>
-        <div className="footer-line">VOIDAJ is operated by {COMPANY.toUpperCase()}, a company registered in {COMPANY_COUNTRY}.</div>
-        <div className="footer-line footer-copy">© {new Date().getFullYear()} {COMPANY.toUpperCase()}. All rights reserved.</div>
-      </div>
-    </footer>
-  )
-}
-
 // The page's own address for search engines (see seo.js).
 function CanonicalLink() {
   const { pathname } = useLocation()
@@ -621,6 +603,8 @@ export default function App() {
               <Route path="/home" element={<Home />} />
               <Route path="/space" element={<Navigate to="/home" replace />} />
               <Route path="/explore" element={<Explore />} />
+              <Route path="/drafts" element={<Drafts />} />
+              <Route path="/map" element={<MapPage />} />
               <Route path="/suggestions" element={<Suggestions />} />
               <Route path="/communities" element={<Communities />} />
               <Route path="/events" element={<Events />} />
@@ -668,6 +652,7 @@ export default function App() {
               <Route path="/privacy" element={<Privacy />} />
               <Route path="/terms" element={<Terms />} />
               <Route path="/about" element={<About />} />
+              <Route path="/accessibility" element={<Accessibility />} />
               <Route path="/activity" element={<Activity />} />
               <Route path="/year" element={<Year />} />
               <Route path="/guide" element={<Guide />} />
@@ -680,6 +665,7 @@ export default function App() {
           <Toaster />
           <UploadProgress />
           <AdsForMembers />
+          <AdPopup />
           {FEATURES.companion && <Assistant />}
           <MobileNav />
           <MessageAlert />

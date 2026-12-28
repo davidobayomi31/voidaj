@@ -119,8 +119,7 @@ describe('the admin switch', () => {
     expect((await agent.post('/api/communities').send({ name: 'Still Locked Club' })).status).toBe(403)
     await agent.post(`/api/communities/${communityId}/join`).expect(200)
     const live = await agent.post(`/api/communities/${communityId}/live/start`).send({ title: 'Open mic' })
-    expect(live.status).toBe(200)
-    await agent.post(`/api/live/${live.body.stream.id}/stop`).expect(200)
+    expect(live.status).toBe(503) // past the lock; live itself is off in tests
   })
 
   it('switches them all back off at once', async () => {
@@ -294,8 +293,7 @@ describe('what each tier unlocks', () => {
     expect((await unlocks(agent)).tier).toBe(4)
     expect((await agent.get('/api/auth/me')).body.user.ring).toBe('gold')
     const live = await agent.post(`/api/communities/${communityId}/live/start`).send({ title: 'Hello' })
-    expect(live.status).toBe(200)
-    await agent.post(`/api/live/${live.body.stream.id}/stop`).expect(200)
+    expect(live.status).toBe(503) // past the lock; live itself is off in tests
   })
 
   it('opens everything for admins, so the team can try each one', async () => {

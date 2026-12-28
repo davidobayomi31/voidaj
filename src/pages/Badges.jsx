@@ -172,7 +172,7 @@ export default function Badges() {
       </div></div>
     )
   }
-  // Making badges comes with the paid plans (server/plans.js).
+  // How many someone can make is a creation limit (server/plans.js).
   const room = j ? j.canMakeBadge : null
   const mine = j ? [...j.badges, ...j.custom] : []
   const create = async (e) => {
@@ -247,7 +247,7 @@ export default function Badges() {
             <div className="bd-soon"><Icon name="clock" size={18} /><span><b>Coming soon</b><em>{mode === 'gift' ? 'Send a badge to someone (they accept it before it shows).' : 'Exclusive badges you can buy.'} This opens when payments go live.</em></span></div>
           )}
           {mode === 'create' && room === false && (
-            <div className="bd-soon"><Icon name="lock" size={18} /><span><b>{j.custom.length ? 'You’ve made the badges your plan allows' : 'Make your own badge with a paid plan'}</b><em>{j.custom.length ? 'Yours stay. Delete one to make another. ' : 'Pro and Business each let you design one badge for your profile. '}<Link to="/settings/plan">See plans</Link></em></span></div>
+            <div className="bd-soon"><Icon name="lock" size={18} /><span><b>You’ve made all the badges your account allows</b><em>Yours stay. Delete one to make another, or see if you can add more room in <Link to="/settings/plan">Subscription &amp; Plans</Link>.</em></span></div>
           )}
           {mode === 'create' && room && (
             <form onSubmit={create} className="bd-form">

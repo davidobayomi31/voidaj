@@ -327,11 +327,6 @@ export async function seedExtras() {
     }
   }
 
-  if ((await q.get('SELECT COUNT(*) AS n FROM live_streams')).n === 0) {
-    await q.run('INSERT INTO live_streams (id, community_id, host_id, title, started_at, viewer_count) VALUES (?, ?, ?, ?, ?, ?)',
-      uid2('live'), 'naija-devs', 'u-tunde', 'Live code review: your PRs, roasted kindly', now - 8 * 60 * 1000, 34)
-  }
-
   if ((await q.get('SELECT COUNT(*) AS n FROM chats')).n === 0) {
     const CHAT_SQL = 'INSERT INTO chats (id, name, description, community_id, creator_id, accent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING'
     const CHAT_MEMBER_SQL = 'INSERT INTO chat_members (chat_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
