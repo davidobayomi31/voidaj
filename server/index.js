@@ -1286,10 +1286,15 @@ const HOST_HERE = "(COALESCE(creator_id, '') NOT IN (SELECT id FROM users WHERE 
 const OPEN_EVENT = `(suspended_at IS NULL AND ${HOST_HERE} AND (community_id IS NULL OR community_id NOT IN (SELECT id FROM communities WHERE suspended_at IS NOT NULL)))`
 app.get('/api/events', async (req, res) => {
   const { community } = req.query
+  const today = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10) // a day's grace, for people behind UTC
   // Events past their "keep up" time are taken down from the lists.
   const rows = community
     ? await q.all(`SELECT * FROM events WHERE community_id = ? AND suspended_at IS NULL AND ${HOST_HERE} AND (expires_at IS NULL OR expires_at > ?) ORDER BY date, created_at`, community, now())
-    : await q.all(`SELECT * FROM events WHERE (expires_at IS NULL OR expires_at > ?) AND ${OPEN_EVENT} ORDER BY date, created_at LIMIT 50`, now())
+    // What's coming up first, then the latest that have passed. The 50 oldest
+    // were picked before, so after 50 events new ones would never have shown.
+    : (await q.all(`SELECT * FROM events WHERE (expires_at IS NULL OR expires_at > ?) AND ${OPEN_EVENT}
+        ORDER BY (date < ?), CASE WHEN date < ? THEN NULL ELSE date END, date DESC, created_at LIMIT 200`, now(), today, today))
+      .sort((a, b) => a.date.localeCompare(b.date) || Number(a.created_at) - Number(b.created_at))
   res.json({ events: rows.map(serializeEvent) })
 })
 

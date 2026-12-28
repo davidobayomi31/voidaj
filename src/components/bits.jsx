@@ -228,7 +228,7 @@ export function EventCard({ event, shared = [], source, because }) {
         <div>
           <Link to={`/event/${event.id}`} className="card-title stretched">{event.title}</Link>
           <div className="meta-dim">
-            <Icon name="clock" size={12} /> {event.time} · <Icon name="map-pin" size={12} /> {event.venue}
+            <Icon name="clock" size={12} /> {event.time}{event.venue && <> · <Icon name="map-pin" size={12} /> {event.venue}</>}
           </div>
           {community && (
             <Link to={`/community/${community.id}`} className="event-community" style={{ color: community.accent }}>

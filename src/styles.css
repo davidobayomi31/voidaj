@@ -2283,8 +2283,8 @@ html.pref-reduce-motion *, html.pref-reduce-motion *::before, html.pref-reduce-m
 .rec-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--brand); animation: rec-blink 1s ease-in-out infinite; }
 @keyframes rec-blink { 50% { opacity: 0.45; } }
 .voice-stage { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px 0; }
-.voice-btn { width: 72px; height: 72px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--brand); color: #fff; }
-.voice-btn.recording { background: #111; }
+.voice-btn { width: 72px; height: 72px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--brand); color: var(--on-brand, #fff); }
+.voice-btn.recording { background: #B91C1C; color: #fff; }
 .voice-preview { width: 100%; }
 
 /* ── Side nav: the main places, down the left of the screen ──

@@ -89,3 +89,25 @@
 .buy-sheet .modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 /* A box is as wide as its column, whatever the font makes it want to be. */
 .admin-codes .price-in { grid-template-columns: minmax(0, 1fr); } .admin-codes .price-in > input, .admin-codes .price-in > select { width: 100%; min-width: 0; box-sizing: border-box; }
+
+/* People's own long words and links wrap instead of pushing buttons off the
+   card or under each other (found by the QA robot, Dec 28). */
+.job-sheet, .lst-detail, .adm-manage-list li > span, .job-offer-item > span { overflow-wrap: anywhere; min-width: 0; }
+/* An event's title and its time ran together on one line in Suggestions. */
+.event-head > div:last-child { min-width: 0; overflow-wrap: anywhere; }
+.event-head .card-title { display: block; }
+/* A long link in a description made its card wider than the phone, and the
+   Save button went off the screen (QA robot, Dec 28). */
+.card { overflow-wrap: break-word; }
+.card-grid > *, .stack > * { min-width: 0; }
+/* A pop-up taller than the screen scrolls. Once the camera opened in "Get
+   verified", the consent box, Send and Close were below the edge of a phone
+   with no way to reach them (QA robot, Dec 28). "safe" keeps its top on
+   screen too. */
+.modal-backdrop { overflow: hidden auto; overscroll-behavior: contain; align-items: safe center; }
+/* The same for a service, a hand-over and a group chat's name. */
+.svc-sheet, .handover-sheet { overflow-wrap: anywhere; }
+.svc-sheet > *, .handover-sheet > * { min-width: 0; max-width: 100%; }
+.svc-sheet [class*="price"] { white-space: normal; }
+
+.gp-open.dm-pane-who strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

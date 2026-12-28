@@ -19,6 +19,9 @@ const port = Number(process.env.E2E_PORT || 8790)
 // E2E_CHANNEL=chrome runs the two Chrome projects in the Chrome already on
 // this machine, with nothing to download.
 const channel = process.env.E2E_CHANNEL || undefined
+// The QA robot gets a pretend camera and microphone (Chrome only), so taking a
+// photo and recording a voice message can be pressed too.
+const pretend = process.env.QA ? { launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }, permissions: ['camera', 'microphone', 'clipboard-read', 'clipboard-write'] } : {}
 const baseURL = live || `http://localhost:${port}`
 // Vercel previews can sit behind Vercel's login. Its "Protection Bypass for
 // Automation" secret lets tests through (Vercel → Settings → Deployment
@@ -52,10 +55,10 @@ export default defineConfig({
   },
   projects: [
     // Most VOIDAJ members are on Android phones.
-    { name: 'android-phone', use: { ...devices['Pixel 7'], channel } },
+    { name: 'android-phone', use: { ...devices['Pixel 7'], channel, ...pretend } },
     // iPhone Safari's engine.
     { name: 'iphone', use: { ...devices['iPhone 13'] } },
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], channel, viewport: { width: 1366, height: 800 } } },
+    { name: 'desktop', use: { ...devices['Desktop Chrome'], channel, viewport: { width: 1366, height: 800 }, ...pretend } },
   ],
   webServer: live ? undefined : {
     command: 'node server/index.js',

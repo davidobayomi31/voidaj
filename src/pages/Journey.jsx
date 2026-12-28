@@ -110,7 +110,7 @@ function Rewards({ d, onChange }) {
       {past.length > 0 && <section className="jn-group"><h2>History</h2><ul className="jn-past">{past.map((g) => (
         <li key={g.id}><b>{g.name}</b><span className="meta-dim">{g.status === 'used' ? `Used ${day(g.closedAt || g.at)}${g.usedOn[0]?.on ? ` on ${g.usedOn.map((u) => u.on).join(', ')}` : ''}` : g.status === 'expired' ? `Ended ${day(g.until)}` : `Taken back: ${g.reason}`}</span></li>
       ))}</ul></section>}
-      <label className="settings-toggle"><span><b>Tell me about new levels and rewards</b></span><input type="checkbox" role="switch" checked={d.news} onChange={async (e) => { const on = e.target.checked; onChange({ ...d, news: on }); try { setUser(await api.updateMe({ settings: { journeyNews: on } })) } catch (x) { onChange({ ...d, news: !on }); setState({ error: x.message }) } }} /><i className="switch" aria-hidden="true" /></label>
+      <label className="settings-toggle"><span><b>Tell me about new levels and rewards</b></span><input type="checkbox" role="switch" checked={d.news} onChange={async (e) => { const on = e.target.checked; onChange({ ...d, news: on }); try { setUser(await api.patchMe({ settings: { journeyNews: on } })) } catch (x) { onChange({ ...d, news: !on }); setState({ error: x.message }) } }} /><i className="switch" aria-hidden="true" /></label>
     </>
   )
 }

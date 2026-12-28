@@ -21,7 +21,7 @@ export function overlapProblems({ words = true } = {}) {
     const label = words ? (el.getAttribute?.('aria-label') || (el.innerText || el.textContent || '').trim()).slice(0, 30).replace(/\s+/g, ' ') : ''
     return `${el.tagName.toLowerCase()}${cls ? `.${cls}` : ''}${label ? ` "${label}"` : ''}`
   }
-  const POPUP = '.modal-backdrop, .me-sheet-backdrop'
+  const POPUP = '.modal-backdrop, .me-sheet-backdrop, .vcam'
   const popups = [...document.querySelectorAll(POPUP)].filter((el) => el.getBoundingClientRect().width > 0)
   // The one in front: whichever the browser draws in the middle of the screen.
   const centre = document.elementFromPoint(W / 2, H / 2)?.closest(POPUP)
@@ -174,7 +174,10 @@ export function overflowProblems() {
     const clip = clippedSideways(el)
     if (clip) {
       const c = clip.getBoundingClientRect()
-      if (c.right <= vw + 1 && c.left >= -1) continue // clipped inside the screen on purpose
+      // Clipped by something smaller than the screen: on purpose. A button
+      // cut off by the page itself is one nobody can reach.
+      const cut = c.width >= vw - 2 && el.matches('button, a[href], input, select, textarea') && !['fixed', 'absolute'].includes(cs.position)
+      if (!cut && c.right <= vw + 1 && c.left >= -1) continue
     }
     out.push(`${name(el)} runs past the screen edge (${Math.round(r.left)} to ${Math.round(r.right)} on a ${vw}px screen)`)
   }
@@ -189,6 +192,10 @@ export function overflowProblems() {
     let menu = null
     for (let p = el.parentElement; p && p !== holder; p = p.parentElement) if (getComputedStyle(p).position === 'absolute') menu = p
     if (menu) continue
+    // Tabs and chips that swipe sideways: the row has to fit, not each tab.
+    let row = null
+    for (let p = el.parentElement; p && p !== holder; p = p.parentElement) if (['auto', 'scroll'].includes(getComputedStyle(p).overflowX)) row = p
+    if (row && row.getBoundingClientRect().right <= holder.getBoundingClientRect().right + 1) continue
     if (['auto', 'scroll'].includes(getComputedStyle(holder).overflowX) && holder.scrollWidth > holder.clientWidth + 1) {
       out.push(`${name(holder)} scrolls sideways because of ${name(el)}`)
       continue

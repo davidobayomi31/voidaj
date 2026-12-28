@@ -25,6 +25,13 @@ for (const [what, budget] of [['a sentence', 'Event coordinaton - 100,000 (negot
     expect(main.width).toBeGreaterThan(row.width * 0.3)
     expect(row.height).toBeLessThan(260)
     await shot(them, `job-price-${what.replace(/ /g, '-')}`)
+    // The narrow card beside Home on computers: the price has its own line.
+    if (test.info().project.name === 'desktop') {
+      await them.goto('/home')
+      const side = them.locator('.home-side-card .job-price').first()
+      await expect(side).toBeVisible()
+      expect((await side.locator('xpath=..').boundingBox()).width).toBeGreaterThan(150)
+    }
     await them.goto(`/jobs?job=${job.id}`)
     const go = them.getByRole('button', { name: /^Do it for/ })
     await go.scrollIntoViewIfNeeded()

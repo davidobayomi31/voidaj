@@ -62,7 +62,7 @@ export async function screenProblems(page) {
   // Words that only show when something in the code went wrong.
   const raw = await page.evaluate(() => (document.body.innerText.match(/\[object Object\]|\bundefined\b|\bNaN\b|Invalid Date|\bnull null\b/g) || []))
   // (The founder's list of names nobody may take has "undefined" on it.)
-  for (const w of new Set(raw)) if (!/usernames/.test(page.url())) out.push(`“${w}” is written on the page`)
+  for (const w of new Set(raw)) if (!/usernames/.test(page.url())) out.push(`“${w}” is written on the page (${await page.evaluate((x) => { const t = document.body.innerText; const i = t.indexOf(x); return t.slice(Math.max(0, i - 40), i + 30).replace(/\s+/g, ' ') }, w)})`)
   return [...out, ...await page.evaluate(overflowProblems), ...await page.evaluate(overlapProblems, {}), ...await page.evaluate(squeezedProblems)]
 }
 // Waits until the site has finished: nothing being fetched (its own code
@@ -93,7 +93,7 @@ export async function settle(page, still = 160) {
 // twenty Spark buttons, and one press tells us about all of them. `mark`
 // finds the same one again after a reload.
 function controls({ mark, frame, popup }) {
-  const POP = '.modal-backdrop, .me-sheet-backdrop, [role="dialog"], [role="menu"], [role="alertdialog"]'
+  const POP = '.modal-backdrop, .me-sheet-backdrop, [role="dialog"], [role="menu"], [role="alertdialog"], .vcam'
   const root = popup ? [...document.querySelectorAll(POP)].filter((e) => e.getBoundingClientRect().width).at(-1) : document.body
   if (!root) return []
   const found = new Map()
@@ -103,7 +103,7 @@ function controls({ mark, frame, popup }) {
     if (r.width < 2 || r.height < 2 || cs.visibility === 'hidden' || cs.pointerEvents === 'none' || el.closest('[aria-hidden="true"], .auth-trap, .maplibregl-map')) continue
     if (el.disabled || el.getAttribute('aria-disabled') === 'true' || el.querySelector('input:disabled')) continue
     if (!frame && !popup && el.closest('.topbar, .sidenav, .mobile-nav, .footer, header.app-header')) continue
-    const words = (el.getAttribute('aria-label') || el.innerText || el.title || '').replace(/\s+/g, ' ').trim()
+    const words = (el.getAttribute('aria-label') || el.innerText || el.title || el.querySelector('input')?.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim()
     const box = el.closest('section, form, article, li, [role="tablist"], [role="radiogroup"], .card')
     const kind = `${el.tagName}|${el.getAttribute('role') || ''}|${[...el.classList].filter((c) => !/^(on|active|open|selected|busy)$/.test(c)).join('.')}|${box ? [...box.classList].slice(0, 2).join('.') : ''}`
     // Same shape and the same words, numbers aside.
@@ -117,7 +117,7 @@ function controls({ mark, frame, popup }) {
   const count = {}
   return [...found.values()].filter((c) => { const k = c.key.split('|').slice(0, 4).join('|'); count[k] = (count[k] || 0) + 1; return count[k] <= 8 })
 }
-const POPUP = '.modal-backdrop, .me-sheet-backdrop, [role="dialog"], [role="menu"], [role="alertdialog"]'
+const POPUP = '.modal-backdrop, .me-sheet-backdrop, [role="dialog"], [role="menu"], [role="alertdialog"], .vcam'
 const openPopups = (page) => page.evaluate((q) => [...document.querySelectorAll(q)].filter((e) => e.getBoundingClientRect().width).length, POPUP)
 
 export class Robot {
@@ -146,21 +146,23 @@ export class Robot {
     await page.evaluate(controls, { mark: c.key, frame: !!o.frame, popup: !!o.popup })
     const at = page.locator('[data-qa]')
     if (!(await at.count())) return false
-    await page.evaluate(() => { window.__qa = 0; window.__qo?.disconnect(); window.__qo = new MutationObserver((m) => { window.__qa += m.length }); window.__qo.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true }) })
+    await page.evaluate(() => { window.__qa = 0; window.__qc = [...document.querySelectorAll('input')].map((i) => `${i.checked}${i.value}`).join(); window.__qo?.disconnect(); window.__qo = new MutationObserver((m) => { window.__qa += m.length }); window.__qo.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true }) })
     const began = Date.now(); const was = page.url(); const y = await page.evaluate(() => window.scrollY)
     let sent = 0; let chooser = 0
     const onReq = (r) => { if (r.url().includes('/api/')) sent++ }
     const onFile = () => { chooser++ }
     const onPop = (p) => { chooser++; p.close().catch(() => {}) }
     page.on('request', onReq); page.on('filechooser', onFile); page.on('popup', onPop)
-    try { await at.click({ timeout: 4000 }) } catch (e) {
+    page.on('download', onFile); page.on('dialog', onFile)
+    try { await at.click({ timeout: 8000 }) } catch (e) {
       const by = e.message.match(/<([^>]{0,120})>.*intercepts pointer events/)
-      this.bug(by ? `“${c.words}” can’t be pressed: <${by[1]}> is on top of it` : `“${c.words}” can’t be pressed: ${e.message.split('\n')[0]}`)
+      this.bug(by ? `“${c.words}” can’t be pressed: <${by[1]}> is on top of it` : `“${c.words}” can’t be pressed: ${e.message.split('\n').filter((l) => /Timeout|- (element|waiting|locator)/.test(l)).slice(-4).join(' ').replace(/\s+/g, ' ').slice(0, 300)}`)
     }
     await settle(page)
     page.off('request', onReq); page.off('filechooser', onFile); page.off('popup', onPop)
+    page.off('download', onFile); page.off('dialog', onFile)
     this.pressed++; this.took.press += Date.now() - began
-    const did = await page.evaluate((y0) => window.__qa === undefined || window.__qa > 0 || Math.abs(window.scrollY - y0) > 2, y).catch(() => true)
+    const did = await page.evaluate((y0) => window.__qa === undefined || window.__qa > 0 || window.__qc !== [...document.querySelectorAll('input')].map((i) => `${i.checked}${i.value}`).join() || Math.abs(window.scrollY - y0) > 2, y).catch(() => true)
     if (!did && !sent && !chooser && page.url() === was && !c.on) this.note(`“${c.words}” does nothing when pressed`)
     return true
   }
@@ -171,7 +173,9 @@ export class Robot {
     await this.open(path)
     await this.look()
     for (const h of await page.evaluate(() => [...document.querySelectorAll('a[href^="/"]')].map((a) => a.getAttribute('href')))) this.links.add(h)
-    const all = (await this.list({ frame })).slice(0, most)
+    // Opened on a pop-up (a job, say): what's in it is what can be pressed.
+    const popup = !!(await openPopups(page))
+    const all = (await this.list({ frame, popup })).slice(0, most)
     if (!all.length) this.note('no buttons found on this page')
     for (const c of all) if (!c.named) this.note(`a button with no name: ${c.words}`)
     const start = page.url()
@@ -180,7 +184,7 @@ export class Robot {
       if (page.url() !== start || this.dirty) { await this.open(path); this.dirty = false }
       if (/\/auth/.test(page.url()) && !/\/auth/.test(path)) { this.bug('signed out'); return }
       const before = await openPopups(page)
-      if (!(await this.press(c, { frame }))) continue
+      if (!(await this.press(c, { frame, popup }))) continue
       this.dirty = true
       await this.look()
       if ((await openPopups(page)) <= before) continue
@@ -195,7 +199,7 @@ export class Robot {
         // Open it again only if the last press closed it or went elsewhere.
         if (!fresh || page.url() !== here || (await openPopups(page)) <= before || !(await this.list({ popup: true })).some((y) => y.key === x.key)) {
           await this.open(path)
-          if (!(await this.press(c, { frame }))) break
+          if (!(await this.press(c, { frame, popup }))) break
           fresh = true
         }
         if (!(await this.press(x, { popup: true }))) continue
