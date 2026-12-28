@@ -12,7 +12,7 @@ export function ShareLinkButton({ path, title, text = '', label = 'Share', class
     try {
       if (navigator.share) { await navigator.share({ title, text, url }); setNote('Shared') }
       else { await navigator.clipboard.writeText(url); setNote('Link copied') }
-    } catch { /* closed the share sheet */ }
+    } catch (e) { if (e?.name !== 'AbortError') setNote('Couldn’t copy') } // AbortError: closed the share sheet
     setTimeout(() => setNote(''), 2500)
   }
   return (

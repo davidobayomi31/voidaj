@@ -78,8 +78,9 @@ export const accountHash = (bankCode, accountNumber) =>
 
 // Two names that share at least two words ("Ada Okafor" and "OKAFOR ADA
 // CHIOMA") are treated as the same person. One shared surname isn't enough:
-// family members hire each other.
-const nameWords = (s) => new Set(String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z\s]/g, ' ').split(/\s+/).filter((w) => w.length >= 3))
+// family members hire each other. Accents go first, so "Ọláyinká" stays one
+// word and matches a bank's "OLAYINKA".
+const nameWords = (s) => new Set(String(s || '').toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z\s]/g, ' ').split(/\s+/).filter((w) => w.length >= 3))
 export function sameName(a, b) {
   const x = nameWords(a)
   let shared = 0
@@ -381,11 +382,6 @@ export function jobSafetyRoutes(app, { loadJob, roleIn, flowFor, payments }) {
       records: { poster: await recordFor(job.poster_id), worker: job.worker_id ? await recordFor(job.worker_id) : null },
     }
   }
-  app.get('/api/admin/jobs/:id/record', requireAuth, admin, async (req, res) => {
-    const r = await jobRecord(String(req.params.id).slice(0, 80))
-    if (!r) return err(res, 404, 'Job not found.')
-    res.json(r)
-  })
   app.get('/api/admin/disputes/:id', requireAuth, admin, async (req, res) => {
     const d = await q.get('SELECT * FROM job_disputes WHERE id = ?', req.params.id)
     if (!d) return err(res, 404, 'Dispute not found.')

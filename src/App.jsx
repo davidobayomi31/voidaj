@@ -1,7 +1,9 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { CatchPage } from './components/Catch.jsx'
 import { Canonical } from './seo.js'
 import { Tour, startTour } from './components/Tour.jsx'
 import { ConfirmHost, askConfirm } from './components/ConfirmHost.jsx'
+import { BACK } from './components/AccountCare.jsx'
 import { createPortal } from 'react-dom'
 import { Snow } from './components/Snow.jsx'
 import { BrowserRouter, Routes, Route, NavLink, Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -11,7 +13,7 @@ import { VoidajLockup } from './components/VoidajMark.jsx'
 import { Eagle } from './components/Eagle.jsx'
 import { Avatar } from './components/bits.jsx'
 import Assistant from './components/Assistant.jsx'
-import { AdsRail } from './components/AdsRail.jsx'
+import { AdsRail, AdPopup } from './components/AdsRail.jsx'
 import AgeGate from './components/AgeGate.jsx'
 import EmailConfirm from './components/EmailConfirm.jsx'
 import Home from './pages/Home.jsx'
@@ -19,6 +21,7 @@ import Home from './pages/Home.jsx'
 // one page's code instead of the whole site's before anything shows
 // (the single 900 KB bundle was most of the mobile LCP; Dec 18).
 const Onboarding = lazy(() => import('./pages/Onboarding.jsx'))
+const Handovers = lazy(() => import('./pages/Handovers.jsx'))
 const Community = lazy(() => import('./pages/Community.jsx'))
 const Profile = lazy(() => import('./pages/Profile.jsx'))
 const Thread = lazy(() => import('./pages/Thread.jsx'))
@@ -37,7 +40,7 @@ const EventDetail = lazy(() => import('./pages/EventDetail.jsx'))
 const EventManage = lazy(() => import('./pages/EventManage.jsx'))
 const Tag = lazy(() => import('./pages/Tag.jsx'))
 const Badges = lazy(() => import('./pages/Badges.jsx'))
-const Invite = lazy(() => import('./pages/Invite.jsx'))
+const Journey = lazy(() => import('./pages/Journey.jsx'))
 const Business = lazy(() => import('./pages/Business.jsx'))
 const Businesses = lazy(() => import('./pages/Businesses.jsx'))
 const BusinessNew = lazy(() => import('./pages/BusinessNew.jsx'))
@@ -53,21 +56,26 @@ const IdCard = lazy(() => import('./pages/IdCard.jsx'))
 const Privacy = lazy(() => import('./pages/Privacy.jsx'))
 const Terms = lazy(() => import('./pages/Terms.jsx'))
 const About = lazy(() => import('./pages/About.jsx'))
+const Accessibility = lazy(() => import('./pages/Accessibility.jsx'))
 const Activity = lazy(() => import('./pages/Activity.jsx'))
 const Year = lazy(() => import('./pages/Year.jsx'))
 const Guide = lazy(() => import('./pages/Guide.jsx'))
 const NewEventPage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.NewEventPage })))
+const NewAdvertPage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.NewAdvertPage })))
 const NewJobPage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.NewJobPage })))
 const ServicePage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.ServicePage })))
 const MyTickets = lazy(() => import('./components/Tickets.jsx'))
+const Drafts = lazy(() => import('./pages/Drafts.jsx'))
+const MapPage = lazy(() => import('./pages/MapPage.jsx'))
 const Adverts = lazy(() => import('./pages/Adverts.jsx'))
-import { Toaster } from './components/Toast.jsx'
+import { Toaster, toast } from './components/Toast.jsx'
 import UploadProgress from './components/UploadProgress.jsx'
-import { COMPANY, COMPANY_COUNTRY } from './company.js'
-import { SOCIAL } from './social.js'
+import { Footer } from './components/Footer.jsx'
 import LoadingScreen from './components/LoadingScreen.jsx'
 import * as api from './api.js'
 import { FEATURES } from './features.js'
+import { isQuiet } from './alertKinds.js'
+import { SiteWatch, SiteBanner, MaintenanceOr } from './site.jsx'
 
 const IMMERSIVE = ['/welcome', '/auth']
 
@@ -149,11 +157,19 @@ function BackBar() {
 // page change and when you come back to the tab), shared by the badges and the
 // new-message pop-up. Before, it only refreshed when you moved page, so
 // messages seemed to arrive only when you did something yourself (Nuel, Nov 28).
-const inbox = { list: [], subs: new Set(), timer: null, userId: null }
+// `ready` is false until the first answer, so messages that were already
+// waiting when the page opened don't pop up again on every refresh (Nuel, Dec 25).
+const inbox = { list: [], ready: false, subs: new Set(), timer: null, userId: null, asked: 0, shown: 0 }
 const pushInbox = (list) => { inbox.list = list; inbox.subs.forEach((f) => f(list)) }
 function refreshInbox() {
   if (!inbox.userId) return
-  api.listConversations().then(pushInbox).catch(() => {})
+  // Answers can come back out of order; an older one would undo a newer one.
+  const n = ++inbox.asked
+  const who = inbox.userId
+  api.listConversations().then((list) => {
+    if (n < inbox.shown || who !== inbox.userId) return
+    inbox.shown = n; inbox.ready = true; pushInbox(list)
+  }).catch(() => {})
 }
 function useInbox() {
   const { user } = useApp()
@@ -165,7 +181,7 @@ function useInbox() {
   }, [])
   useEffect(() => {
     inbox.userId = user?.id || null
-    if (!user) { pushInbox([]); return }
+    if (!user) { inbox.ready = false; pushInbox([]); return }
     refreshInbox()
     // One timer for the whole page, started once; it does nothing while signed out.
     if (inbox.timer) return
@@ -184,6 +200,19 @@ function useUnreadMessages() {
 // A small pop-up when a new message arrives while you're elsewhere on the
 // site, and a phone/computer notification if you've turned those on and the
 // tab is in the background.
+// Two soft notes. Browsers keep it silent until someone has tapped the page.
+function ding() {
+  try {
+    const a = new (window.AudioContext || window.webkitAudioContext)()
+    for (const [hz, at] of [[660, 0], [880, 0.12]]) {
+      const o = a.createOscillator(), g = a.createGain()
+      o.frequency.value = hz; o.connect(g).connect(a.destination)
+      g.gain.setValueAtTime(0.0001, a.currentTime + at); g.gain.exponentialRampToValueAtTime(0.12, a.currentTime + at + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + at + 0.25)
+      o.start(a.currentTime + at); o.stop(a.currentTime + at + 0.3)
+    }
+    setTimeout(() => a.close(), 700)
+  } catch { /* no sound on this device */ }
+}
 function MessageAlert() {
   const { user } = useApp()
   const list = useInbox()
@@ -192,6 +221,7 @@ function MessageAlert() {
   const seen = useRef(null)
   const [alert, setAlert] = useState(null)
   useEffect(() => {
+    if (!inbox.ready) { seen.current = null; return }
     const now = Object.fromEntries(list.map((c) => [c.other.id, c.unread || 0]))
     const before = seen.current
     seen.current = now
@@ -200,9 +230,12 @@ function MessageAlert() {
     if (!fresh) return
     const open = location.pathname === '/chats' && new URLSearchParams(location.search).get('dm') === fresh.other.id
     if (open) return
+    // Quiet hours, or paused: the chat list still counts it.
+    if (isQuiet(user.settings)) return
     setAlert(fresh)
+    if (user.settings?.sound) ding()
     const notify = user.settings?.notify ?? {}
-    if (document.hidden && notify.push && notify.messages !== false && 'Notification' in window && Notification.permission === 'granted') {
+    if (document.hidden && !api.pushSaved() && notify.push && notify.messages !== false && 'Notification' in window && Notification.permission === 'granted') {
       try { new Notification(`New message from ${fresh.other.name}`, { body: fresh.lastMessage || '', tag: `dm-${fresh.other.id}` }) } catch { /* some phones only allow these from a service worker */ }
     }
   }, [list]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -216,7 +249,7 @@ function MessageAlert() {
     <div className="msg-alert" role="status">
       <button type="button" className="msg-alert-body" onClick={() => { setAlert(null); navigate(`/chats?dm=${alert.other.id}`) }}>
         <Avatar user={alert.other} size={34} />
-        <span><b>{alert.other.name}</b><em>{alert.lastMessage || 'Sent you a message'}</em></span>
+        <span><b>{alert.other.name}</b><em>{(list.find((c) => c.other.id === alert.other.id) || alert).lastMessage || 'Sent you a message'}</em></span>
       </button>
       <button type="button" className="msg-alert-x" aria-label="Dismiss" onClick={() => setAlert(null)}><Icon name="x" size={16} /></button>
     </div>
@@ -394,6 +427,24 @@ function HeaderSearch() {
   )
 }
 
+// "Welcome back" after signing in to a paused account. Google and Apple
+// sign-in come back with ?back=.
+function CameBack() {
+  const [params, setParams] = useSearchParams()
+  const back = params.get('back')
+  useEffect(() => {
+    const say = (e) => { if (BACK[e.detail]) toast(BACK[e.detail]) }
+    window.addEventListener('voidaj:back', say)
+    return () => window.removeEventListener('voidaj:back', say)
+  }, [])
+  useEffect(() => {
+    if (!BACK[back]) return
+    toast(BACK[back])
+    setParams((p) => { p.delete('back'); return p }, { replace: true })
+  }, [back]) // eslint-disable-line react-hooks/exhaustive-deps
+  return null
+}
+
 function Header() {
   const { user } = useApp()
   const location = useLocation()
@@ -557,35 +608,6 @@ function AdsForMembers() {
   return <AdsRail />
 }
 
-function Footer() {
-  const location = useLocation()
-  if (IMMERSIVE.includes(location.pathname)) return null
-  // Not under a chat: on phones it showed below the message box (Nuel's
-  // "Bug found" video, Dec 3).
-  if (location.pathname.startsWith('/chats')) return null
-  return (
-    // Nuel's new footer (Dec 3), now that the company is registered.
-    <footer className="footer">
-      <span className="footer-mark"><VoidajLockup size={16} /></span>
-      <div className="footer-text">
-        <div className="footer-brand"><em>Connect. Discover. Grow.</em></div>
-        <nav className="footer-links" aria-label="About VOIDAJ">
-          <Link to="/about">About</Link>
-          <Link to="/terms">Terms</Link>
-          <Link to="/privacy">Privacy</Link>
-          <Link to="/terms#charter">Community Guidelines</Link>
-          <Link to="/about#help">Help</Link>
-        </nav>
-        <nav className="footer-social" aria-label="VOIDAJ elsewhere">
-          {SOCIAL.map((x) => <a key={x.id} href={x.url} target="_blank" rel="noopener noreferrer" aria-label={`${x.label} ${x.handle}`}>{x.label} <span className="meta-dim">{x.handle}</span></a>)}
-        </nav>
-        <div className="footer-line">VOIDAJ is operated by {COMPANY.toUpperCase()}, a company registered in {COMPANY_COUNTRY}.</div>
-        <div className="footer-line footer-copy">© {new Date().getFullYear()} {COMPANY.toUpperCase()}. All rights reserved.</div>
-      </div>
-    </footer>
-  )
-}
-
 // The page's own address for search engines (see seo.js).
 function CanonicalLink() {
   const { pathname } = useLocation()
@@ -602,16 +624,20 @@ export default function App() {
     <AppProvider>
       <Snow />
       <StartScreen />
+      <SiteWatch />
       <ConfirmHost />
       <BrowserRouter>
+        <MaintenanceOr>
         <div className="app-shell">
           <SideNav />
           <Header />
           <main className="main">
+            <SiteBanner />
             <BackBar />
             <CanonicalLink />
             <Tour />
             <EmailConfirm />
+            <CatchPage>
             <Suspense fallback={<div className="page-loading" aria-busy="true" />}>
             <Routes>
               {/* My City merged into Home; the old address lands there. */}
@@ -621,17 +647,22 @@ export default function App() {
               <Route path="/home" element={<Home />} />
               <Route path="/space" element={<Navigate to="/home" replace />} />
               <Route path="/explore" element={<Explore />} />
+              <Route path="/drafts" element={<Drafts />} />
+              <Route path="/handovers" element={<Handovers />} />
+              <Route path="/map" element={<MapPage />} />
               <Route path="/suggestions" element={<Suggestions />} />
               <Route path="/communities" element={<Communities />} />
               <Route path="/events" element={<Events />} />
               <Route path="/events/new" element={<NewEventPage />} />
               <Route path="/tickets" element={<MyTickets />} />
               <Route path="/adverts" element={<Adverts />} />
+              <Route path="/adverts/new" element={<NewAdvertPage />} />
               <Route path="/event/:id" element={<EventDetail />} />
               <Route path="/event/:id/manage" element={<EventManage />} />
               <Route path="/tag/:tag" element={<Tag />} />
               <Route path="/badges" element={<Badges />} />
-              <Route path="/invite" element={<Invite />} />
+              <Route path="/journey" element={<Journey />} />
+              <Route path="/invite" element={<Navigate to="/journey?tab=invite" replace />} />
               <Route path="/unlocks" element={<Navigate to="/invite" replace />} />
               <Route path="/businesses" element={<Businesses />} />
               <Route path="/business/new" element={<BusinessNew />} />
@@ -668,6 +699,7 @@ export default function App() {
               <Route path="/privacy" element={<Privacy />} />
               <Route path="/terms" element={<Terms />} />
               <Route path="/about" element={<About />} />
+              <Route path="/accessibility" element={<Accessibility />} />
               <Route path="/activity" element={<Activity />} />
               <Route path="/year" element={<Year />} />
               <Route path="/guide" element={<Guide />} />
@@ -675,16 +707,20 @@ export default function App() {
               <Route path="*" element={<Navigate to="/home" replace />} />
             </Routes>
             </Suspense>
+            </CatchPage>
           </main>
           <Footer />
           <Toaster />
+          <CameBack />
           <UploadProgress />
           <AdsForMembers />
+          <AdPopup />
           {FEATURES.companion && <Assistant />}
           <MobileNav />
           <MessageAlert />
           <AgeGate />
         </div>
+        </MaintenanceOr>
       </BrowserRouter>
     </AppProvider>
   )

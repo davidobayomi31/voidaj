@@ -28,7 +28,13 @@ async function req(path, opts = {}) {
   } catch {
     throw Object.assign(new Error(OFFLINE_MESSAGE), { code: 'offline', status: 0 })
   }
-  const data = await res.json().catch(() => ({}))
+  // An answer cut off half way (a weak signal, or leaving the page) isn't an
+  // empty one: pages would go on without what they asked for, and break.
+  const data = await res.json().catch((e) => {
+    const cut = !(e instanceof SyntaxError) || /json/.test(res.headers?.get?.('content-type') || '')
+    if (res.ok && cut) throw Object.assign(new Error(OFFLINE_MESSAGE), { code: 'offline', status: 0 })
+    return {}
+  })
   if (!res.ok) {
     // The admin code ran out: the dashboard asks for a new one.
     if (data.code === 'two_step' && typeof window !== 'undefined') window.dispatchEvent(new Event('voidaj:two-step'))
@@ -36,6 +42,8 @@ async function req(path, opts = {}) {
     // week away, or signed out from another device): the app checks again
     // and shows the signed-out screens (src/state.jsx).
     if (data.code === 'signed_out' && typeof window !== 'undefined') window.dispatchEvent(new Event('voidaj:signed-out'))
+    // The site was closed or switched to read-only since the page opened.
+    if (['maintenance', 'read_only'].includes(data.code) && typeof window !== 'undefined') window.dispatchEvent(new Event('voidaj:site'))
     // `locked` says which referral unlock a refused request needs (server/unlocks.js).
     throw Object.assign(new Error(data.error || plainHttpError(res.status)), { code: data.code, status: res.status, locked: data.locked })
   }
@@ -50,7 +58,6 @@ export const register = (body) => req('/auth/register', { method: 'POST', body }
 export const resendSignupCode = (email) => req('/auth/register/resend', { method: 'POST', body: { email } })
 // `age` is { over16: true } (the tick box) or an older date-of-birth string.
 export const setAge = (age, ref, country) => req('/me/age', { method: 'PUT', body: { ...(typeof age === 'string' ? { birthDate: age } : age), ref, country } }).then((d) => d.user)
-export const myReferrals = () => req('/me/referrals')
 // Referral unlocks (server/unlocks.js): the tiers, where you stand, and the
 // custom title Resident unlocks.
 export const unlockTiers = () => req('/unlocks')
@@ -59,10 +66,12 @@ export const setCustomTitle = (title) => req('/me/custom-title', { method: 'PUT'
 // Admin: which unlocks are locked. `locks` is { id: true (locked) | false (open) }.
 export const adminUnlocks = () => req('/admin/unlocks')
 export const setAdminUnlocks = (locks) => req('/admin/unlocks', { method: 'PUT', body: { locks } })
-export const login = (body) => req('/auth/login', { method: 'POST', body }).then((d) => d.user)
+// Signing in brings a paused account back; say so (src/state.jsx shows it).
+const cameBack = (d) => { if (d.back) window.dispatchEvent(new CustomEvent('voidaj:back', { detail: d.back })); return d.user }
+export const login = (body) => req('/auth/login', { method: 'POST', body }).then(cameBack)
 // Forgot password: email a code, then set a new password with it (Dec 3).
 export const forgotPassword = (email) => req('/auth/forgot', { method: 'POST', body: { email } })
-export const resetPassword = (email, code, password) => req('/auth/reset', { method: 'POST', body: { email, code, password } }).then((d) => d.user)
+export const resetPassword = (email, code, password) => req('/auth/reset', { method: 'POST', body: { email, code, password } }).then(cameBack)
 export const logout = () => req('/auth/logout', { method: 'POST' })
 // Which of Google / Apple sign-in are set up on this server.
 export const authProviders = () => req('/auth/providers')
@@ -79,14 +88,32 @@ export const exportUrl = '/api/me/export'
 export const adminUsers = () => req('/admin/users').then((d) => d.users)
 export const adminRemoveUser = (id) => req(`/admin/users/${id}`, { method: 'DELETE' })
 // Suspend, ban and take down (Dec 3, server/admin-safety.js).
-export const adminSuspend = (id, reason) => req(`/admin/users/${id}/suspend`, { method: 'POST', body: { reason } })
+export const adminSuspend = (id, reason, days, note) => req(`/admin/users/${id}/suspend`, { method: 'POST', body: { reason, days, note } })
+// Warnings, limits and what's waiting in Recently deleted (Dec 28).
+export const adminStanding = (id) => req(`/admin/users/${encodeURIComponent(id)}/standing`)
+export const adminEnforce = (id, body) => req(`/admin/users/${encodeURIComponent(id)}/enforce`, { method: 'POST', body }).then((d) => d.items)
+export const adminLift = (id) => req(`/admin/enforcement/${encodeURIComponent(id)}/lift`, { method: 'POST' }).then((d) => d.items)
+export const adminEnforcement = () => req('/admin/enforcement').then((d) => d.items)
+export const adminDeleted = () => req('/admin/deleted')
+export const adminDeletedDays = (body) => req('/admin/deleted/days', { method: 'PUT', body })
+export const adminRestoreDeleted = (id) => req(`/admin/deleted/${encodeURIComponent(id)}/restore`, { method: 'POST' })
+export const adminClearDeleted = (id) => req(`/admin/deleted/${encodeURIComponent(id)}`, { method: 'DELETE' })
+export const myStanding = () => req('/me/standing').then((d) => d.items)
+export const myDeleted = () => req('/me/deleted')
+export const restoreDeleted = (id) => req(`/me/deleted/${encodeURIComponent(id)}/restore`, { method: 'POST' })
+export const clearDeleted = (id) => req(`/me/deleted/${encodeURIComponent(id)}`, { method: 'DELETE' })
+export const pauseAccount = (proof) => req('/me/pause', { method: 'POST', body: proof })
+export const deleteAccountLater = (proof) => req('/me/delete-later', { method: 'POST', body: proof })
 export const adminUnsuspend = (id) => req(`/admin/users/${id}/unsuspend`, { method: 'POST' })
 export const adminBan = (id, reason) => req(`/admin/users/${id}/ban`, { method: 'POST', body: { reason } })
 export const adminBans = () => req('/admin/bans')
 export const adminLiftEmailBan = (email) => req(`/admin/bans/email/${encodeURIComponent(email)}`, { method: 'DELETE' })
 export const adminLiftHandleBan = (handle) => req(`/admin/bans/handle/${encodeURIComponent(handle)}`, { method: 'DELETE' })
 export const adminRemovePost = (id) => req(`/admin/posts/${id}/remove`, { method: 'POST' })
-export const adminRemoveEvent = (id) => req(`/admin/events/${id}/remove`, { method: 'POST' })
+export const adminRemoveEvent = (id, reason) => req(`/admin/events/${id}/remove`, { method: 'POST', body: { reason } })
+// Communities and events: list, suspend, put back (Nuel, Dec 27).
+export const adminManage = (kind, q = '') => req(`/admin/manage/${kind}?q=${encodeURIComponent(q)}`).then((d) => d.items)
+export const adminPause = (kind, id, on, reason) => req(`/admin/${kind}/${encodeURIComponent(id)}/suspend`, { method: 'POST', body: { on, reason } })
 export const adminUsernames = () => req('/admin/usernames')
 export const adminCheckUsername = (h) => req(`/admin/usernames/check?h=${encodeURIComponent(h)}`)
 export const adminReserveUsername = (body) => req('/admin/usernames', { method: 'POST', body })
@@ -150,6 +177,7 @@ export const myPosts = (kind = 'viewed') => req(`/me/posts?kind=${kind}`).then((
 export const rsvp = (id, body = {}) => req(`/events/${id}/rsvp`, { method: 'POST', body })
 export const reportEvent = (id, reason) => req(`/events/${encodeURIComponent(id)}/report`, { method: 'POST', body: { reason } })
 export const uploadImage = (image, kind) => withRetry('Uploading photo', () => req('/uploads', { method: 'POST', body: { image, kind } })).then((d) => d.url)
+export const setCommunityPhoto = (id, photo) => req(`/communities/${id}/photo`, { method: 'PUT', body: { photo } }).then((d) => d.community)
 export const setCommunityCover = (id, cover) => req(`/communities/${id}/cover`, { method: 'PUT', body: { cover } }).then((d) => d.community)
 export const createEvent = (communityId, body) => req(`/communities/${communityId}/events`, { method: 'POST', body }).then((d) => d.event)
 export const createOpenEvent = (body) => req('/events', { method: 'POST', body }).then((d) => d.event)
@@ -164,11 +192,17 @@ export const deleteComment = (id) => req(`/comments/${encodeURIComponent(id)}`, 
 export const hidePost = (id) => req(`/posts/${encodeURIComponent(id)}/hide`, { method: 'POST' })
 export const unhidePost = (id) => req(`/posts/${encodeURIComponent(id)}/hide`, { method: 'DELETE' })
 export const suggestions = () => req('/suggestions')
-export const peopleMatches = () => req('/people/matches').then((d) => d.people)
 // Attachments are uploaded first; the post carries only their links (src/upload.js).
 const withMedia = async (body, purpose) => (body?.media?.length ? { ...body, media: await prepareMedia(body.media, purpose) } : body)
 export const editPost = async (id, body) => req(`/posts/${encodeURIComponent(id)}`, { method: 'PATCH', body: await withMedia(body, 'post') }).then((d) => d.post)
 export const createPost = async (body) => req('/posts', { method: 'POST', body: await withMedia(body, 'post') }).then((d) => d.post)
+// Saved drafts and scheduled posts (server/drafts.js).
+export const listDrafts = () => req('/drafts')
+export const getDraft = (id) => req(`/drafts/${encodeURIComponent(id)}`).then((d) => d.draft)
+export const saveDraft = async (body, id) => req(id ? `/drafts/${encodeURIComponent(id)}` : '/drafts', { method: id ? 'PUT' : 'POST', body: await withMedia(body, 'post') }).then((d) => d.draft)
+export const timeDraft = (id, publishAt) => req(`/drafts/${encodeURIComponent(id)}`, { method: 'PUT', body: { publishAt } }).then((d) => d.draft)
+export const postDraft = (id) => req(`/drafts/${encodeURIComponent(id)}/post`, { method: 'POST' }).then((d) => d.post)
+export const deleteDraft = (id) => req(`/drafts/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const feed = (tab = 'foryou') => req(`/feed?tab=${tab}`).then((d) => d.posts)
 export const listStatuses = () => req('/statuses').then((d) => d.groups)
 export const postStatus = (body) => req('/statuses', { method: 'POST', body })
@@ -240,7 +274,17 @@ export const listAds = (params = {}) => {
   return req(`/ads${qs ? `?${qs}` : ''}`).then((d) => d.ads)
 }
 export const getAd = (id) => req(`/ads/${id}`).then((d) => d.ad)
-export const listMyAds = () => req('/ads/mine').then((d) => d.ads)
+export const mapItems = (params) => req(`/map?${new URLSearchParams(params)}`)
+export const mapPlace = (words) => req(`/map/place?q=${encodeURIComponent(words)}`).then((d) => d.place)
+export const adminPaySafety = () => req('/admin/pay-safety')
+export const savePaySafety = (body) => req('/admin/pay-safety', { method: 'PUT', body })
+export const decidePayHold = (id, allow) => req(`/admin/pay-holds/${id}`, { method: 'POST', body: { allow } })
+export const adminMap = () => req('/admin/map')
+export const saveAdminMap = (body) => req('/admin/map', { method: 'PUT', body })
+export const footer = () => req('/footer')
+export const adminFooter = () => req('/admin/footer')
+export const saveAdminFooter = (body) => req('/admin/footer', { method: 'PUT', body })
+export const adFeed = () => req('/ads') // { ads, popup }
 export const createAd = (body) => req('/ads', { method: 'POST', body }).then((d) => d.ad)
 export const payAd = (id) => req(`/ads/${id}/pay`, { method: 'POST' })
 export const myAds = () => req('/ads/mine').then((d) => d.ads)
@@ -250,9 +294,15 @@ export const deleteAd = (id) => req(`/admin/ads/${id}`, { method: 'DELETE' })
 
 // Live streaming
 export const listLive = () => req('/live').then((d) => d.streams)
-export const getCommunityLive = (id) => req(`/communities/${id}/live`).then((d) => d.stream)
-export const startLive = (communityId, title) => req(`/communities/${communityId}/live/start`, { method: 'POST', body: { title } }).then((d) => d.stream)
+export const getCommunityLive = (id) => req(`/communities/${id}/live`) // { stream, ready }
+export const startLive = (communityId, body) => req(`/communities/${communityId}/live/start`, { method: 'POST', body }).then((d) => d.stream)
 export const stopLive = (id) => req(`/live/${id}/stop`, { method: 'POST' })
+export const joinLive = (id) => req(`/live/${id}/join`, { method: 'POST' })
+export const liveRoom = (id) => req(`/live/${id}`)
+export const liveBeat = (id) => req(`/live/${id}/beat`, { method: 'POST' })
+export const liveSay = (id, body) => req(`/live/${id}/say`, { method: 'POST', body: { body } }).then((d) => d.said)
+export const liveHand = (id, up) => req(`/live/${id}/hand`, { method: 'POST', body: { up } })
+export const livePerson = (id, userId, action) => req(`/live/${id}/people/${userId}`, { method: 'POST', body: { action } })
 
 // Companion
 export const companion = (message) => req('/companion', { method: 'POST', body: { message } })
@@ -262,9 +312,8 @@ export const spark = (postId, kind) => req(`/posts/${postId}/spark`, { method: '
 export const postsSeen = (ids) => req('/posts/seen', { method: 'POST', body: { ids } })
 export const loom = (postId, body) => req(`/posts/${postId}/loom`, { method: 'POST', body }).then((d) => d.post)
 export const tagPosts = (tag) => req(`/tags/${encodeURIComponent(tag)}`)
-export const userByHandle = (handle) => req(`/handles/${encodeURIComponent(handle.replace(/^@/, ''))}`).then((d) => d.user)
 export const eventsMap = () => req('/events/map').then((d) => d.events)
-export const searchPeople = (q = '') => req(`/people/search?q=${encodeURIComponent(q)}`).then((d) => d.people)
+export const searchPeople = (q = '', { city, checked } = {}) => req(`/people/search?${new URLSearchParams({ q, ...(city ? { city } : {}), ...(checked ? { checked: '1' } : {}) })}`).then((d) => d.people)
 export const searchHandles = (q) => req(`/handles?q=${encodeURIComponent(q)}`).then((d) => d.users)
 // Hashtags in use now, most used first, for the # suggestions (src/components/Mentions.jsx).
 export const popularTags = (q = '') => req(`/hashtags?q=${encodeURIComponent(q)}`).then((d) => d.tags)
@@ -353,7 +402,6 @@ export const userReviews = (userId) => req(`/users/${userId}/reviews`)
 export const adminDisputes = () => req('/admin/disputes').then((d) => d.disputes)
 export const resolveDispute = (id, body) => req(`/admin/disputes/${id}/resolve`, { method: 'POST', body: typeof body === 'string' ? { outcome: body } : body })
 export const adminDispute = (id) => req(`/admin/disputes/${id}`)
-export const adminJobRecord = (id) => req(`/admin/jobs/${id}/record`)
 export const adminFlags = () => req('/admin/flags').then((d) => d.flags)
 export const clearFlag = (id) => req(`/admin/flags/${id}/clear`, { method: 'POST' })
 
@@ -371,7 +419,7 @@ export const toggleBell = (id) => req(`/users/${encodeURIComponent(id)}/bell`, {
 export const communitySettings = (id, body) => req(`/communities/${id}/settings`, { method: 'PATCH', body }).then((d) => d.community)
 export const joinRequests = (id) => req(`/communities/${id}/requests`).then((d) => d.requests)
 export const answerJoinRequest = (id, userId, accept) => req(`/communities/${id}/requests/${encodeURIComponent(userId)}`, { method: 'POST', body: { accept } })
-export const deleteCommunity = (id) => req(`/communities/${id}`, { method: 'DELETE' })
+export const deleteCommunity = (id, reason) => req(`/communities/${id}`, { method: 'DELETE', body: { reason } })
 
 // ── Dec 18 (server/dec18.js) ──
 export const twoStepStatus = () => req('/admin/two-step')
@@ -390,6 +438,7 @@ export const policies = () => req('/policies').then((d) => d.policies)
 export const savePolicy = (id, title, body) => req(`/admin/policies/${id}`, { method: 'PUT', body: { title, body } })
 export const adminLimits = () => req('/admin/limits').then((d) => d.limits)
 export const myArchive = () => req('/posts/archive/mine').then((d) => d.posts)
+export const renewPost = (id) => req(`/posts/${id}/renew`, { method: 'POST' })
 export const restorePost = (id) => req(`/posts/${id}/restore`, { method: 'POST' })
 // The year-in-review globe (server/globe.js).
 export const myYear = (year) => req(`/me/year${year ? `?year=${year}` : ''}`)
@@ -406,25 +455,31 @@ export const checkInTicket = (id, code) => req(`${ticketsOf(id)}/check-in`, { me
 export const eventTicketsIHold = () => req('/me/tickets').then((d) => d.events)
 
 export const prices = () => req('/prices')
-export const planCheckout = (plan, period) => req('/plans/checkout', { method: 'POST', body: { plan, period } })
+export const planCheckout = (plan, period, extra) => req('/plans/checkout', { method: 'POST', body: { plan, period, ...extra } })
 export const myPlan = () => req('/me/plan')
-export const adminPrices = () => req('/admin/prices')
-export const saveAdminPrices = (list) => req('/admin/prices', { method: 'PUT', body: { prices: list } })
+export const saveAdSettings = (body, currency) => req(`/admin/ad-settings?currency=${currency}`, { method: 'PUT', body })
+export const adminPrices = (currency = 'NGN') => req(`/admin/prices?currency=${currency}`)
+export const saveAdminPrices = (list, currency = 'NGN') => req('/admin/prices', { method: 'PUT', body: { prices: list, currency } })
 export const promotionOffer = () => req('/promotions/offer')
 
 export const reactToMessage = (kind, id, emoji) => req(`/chat-messages/${kind}/${id}/reaction`, { method: 'PUT', body: { emoji } }).then((d) => d.message)
 export const editMessage = (kind, id, body) => req(`/chat-messages/${kind}/${id}`, { method: 'PATCH', body: { body } }).then((d) => d.message)
+export const votePoll = (id, choice) => req(`/posts/${id}/poll`, { method: 'POST', body: { choice } }).then((d) => d.poll)
+export const communityMembers = (id) => req(`/communities/${id}/members`)
+export const deleteMessage = (kind, id, forEveryone) => req(`/chat-messages/${kind}/${id}?for=${forEveryone ? 'everyone' : 'me'}`, { method: 'DELETE' }).then((d) => d.message)
+export const deleteChatForMe = (kind, id) => req(`/chat-prefs/${kind}/${id}`, { method: 'DELETE' })
+export const businessCount = (city, country) => req(`/businesses/count?${new URLSearchParams({ city, country })}`)
 export const setChatPrefs = (kind, id, prefs) => req(`/chat-prefs/${kind}/${id}`, { method: 'PUT', body: prefs })
 export const knownPeople = () => req('/people/known').then((d) => d.people)
 export const chatPreview = (id) => req(`/communities/${id}/chat-preview`).then((d) => d.messages)
 
 // ── Dec 24, evening: subscriptions, business team ──
-export const slotCheckout = (entitlement, period, quantity) => req('/slots/checkout', { method: 'POST', body: { entitlement, period, quantity } })
-export const bumpListing = (id) => req(`/jobs/${encodeURIComponent(id)}/bump`, { method: 'POST' })
+export const slotCheckout = (entitlement, quantity, extra) => req('/slots/checkout', { method: 'POST', body: { entitlement, quantity, ...extra } })
+export const bumpListing = (id, reward = false) => req(`/jobs/${encodeURIComponent(id)}/bump`, { method: 'POST', body: { reward } })
 export const cancelPlan = (cancelled) => req('/plans/cancel', { method: 'POST', body: { cancelled } })
 export const saveTicketRate = (body) => req('/admin/ticket-rates', { method: 'PUT', body })
 export const removeTicketRate = (scope, ref) => req(`/admin/ticket-rates/${scope}/${encodeURIComponent(ref)}`, { method: 'DELETE' })
-export const addonCheckout = (addon) => req('/addons/checkout', { method: 'POST', body: { addon } })
+export const addonCheckout = (addon, extra) => req('/addons/checkout', { method: 'POST', body: { addon, ...extra } })
 export const eventInsights = (id) => req(`/events/${encodeURIComponent(id)}/insights`)
 export const setLook = (body) => req('/me/look', { method: 'PUT', body }).then((d) => d.user)
 export const saveAdminPlans = (body) => req('/admin/plans', { method: 'PUT', body })
@@ -433,3 +488,82 @@ export const businessTeam = (id) => req(`/businesses/${id}/team`)
 export const addToTeam = (id, userId) => req(`/businesses/${id}/team`, { method: 'POST', body: { userId } })
 export const removeFromTeam = (id, userId) => req(`/businesses/${id}/team/${encodeURIComponent(userId)}`, { method: 'DELETE' })
 export const businessPerformance = (id) => req(`/businesses/${id}/performance`)
+
+// ── Dec 28: site switches (server/site-switches.js) ──
+export const siteStatus = () => req('/site')
+export const adminSite = () => req('/admin/site')
+export const saveSite = (body) => req('/admin/site', { method: 'PUT', body })
+
+// ── Dec 28: privacy (server/privacy.js) ──
+export const setMute = (id, kind) => req(`/users/${encodeURIComponent(id)}/mute`, { method: 'PUT', body: { kind } })
+export const myMutes = () => req('/me/mutes').then((d) => d.people)
+
+// ── Dec 28: handing things over (server/handover.js) ──
+export const myHandovers = () => req('/handovers').then((d) => d.handovers)
+export const handoversOf = (kind, id) => req(`/handovers/${kind}/${encodeURIComponent(id)}`)
+export const offerHandover = (body) => req('/handovers', { method: 'POST', body }).then((d) => d.handover)
+export const cancelHandover = (id) => req(`/handovers/${id}/cancel`, { method: 'POST' })
+export const answerHandover = (id, accept) => req(`/handovers/${id}/answer`, { method: 'POST', body: { accept } })
+export const adminHandovers = () => req('/admin/handovers').then((d) => d.handovers)
+export const decideHandover = (id, allow, note) => req(`/admin/handovers/${id}`, { method: 'POST', body: { allow, note } })
+
+// ── Dec 28: notifications someone controls (server/alerts.js) ──
+export const pushState = () => req('/push')
+export const pushOn = (subscription) => req('/push', { method: 'POST', body: { subscription } })
+export const pushOff = (endpoint) => req('/push/off', { method: 'POST', body: { endpoint } })
+export const pushTest = () => req('/push/test', { method: 'POST' })
+export const pushSaved = () => { try { return localStorage.getItem('voidaj-push-key') } catch { return null } }
+export const clearNotifications = () => req('/notifications/clear', { method: 'POST' })
+export const adminAlerts = () => req('/admin/alerts')
+export const saveAdminAlerts = (body) => req('/admin/alerts', { method: 'PUT', body })
+
+// ── Dec 28: notices around the site (server/site-notes.js) ──
+export const siteNotes = () => req('/notes')
+export const agreeNote = (id, version) => req(`/notes/${id}/agree`, { method: 'POST', body: { version } })
+export const adminNotes = () => req('/admin/notes')
+export const addNote = (body) => req('/admin/notes', { method: 'POST', body })
+export const editNote = (id, body) => req(`/admin/notes/${id}`, { method: 'PUT', body })
+export const deleteNote = (id) => req(`/admin/notes/${id}`, { method: 'DELETE' })
+export const noteAgreed = (id) => req(`/admin/notes/${id}/agreed`)
+
+// ── Dec 28: questions a few at a time (server/asks.js) ──
+export const interestChoices = () => req('/interests')
+export const asksHere = (place) => req(`/asks?place=${encodeURIComponent(place)}`)
+export const answerAsk = (id, picked) => req(`/asks/${id}`, { method: 'POST', body: { picked } })
+export const myAsks = () => req('/me/asks')
+export const adminAsks = () => req('/admin/asks')
+export const addAsk = (body) => req('/admin/asks', { method: 'POST', body })
+export const editAsk = (id, body) => req(`/admin/asks/${id}`, { method: 'PUT', body })
+export const deleteAsk = (id) => req(`/admin/asks/${id}`, { method: 'DELETE' })
+export const saveInterests = (body) => req('/admin/interests', { method: 'PUT', body })
+
+// ── Dec 28: emails to a group of members (server/mailings.js) ──
+export const mailings = () => req('/admin/mailings')
+export const mailingDomain = () => req('/admin/mailings/domain')
+export const mailingSettings = (body) => req('/admin/mailings/settings', { method: 'PUT', body })
+export const previewMailing = (body) => req('/admin/mailings/preview', { method: 'POST', body })
+export const addMailing = (body) => req('/admin/mailings', { method: 'POST', body })
+export const saveMailing = (id, body) => req(`/admin/mailings/${id}`, { method: 'PUT', body })
+export const testMailing = (id) => req(`/admin/mailings/${id}/test`, { method: 'POST' })
+export const sendMailing = (id, body) => req(`/admin/mailings/${id}/send`, { method: 'POST', body })
+export const stopMailing = (id) => req(`/admin/mailings/${id}/stop`, { method: 'POST' })
+export const deleteMailing = (id) => req(`/admin/mailings/${id}`, { method: 'DELETE' })
+
+// ── Dec 28: VOIDAJ Journey (server/journey.js) ──
+export const journeyLevels = () => req('/journey')
+export const myJourney = () => req('/me/journey')
+export const claimReward = (id) => req(`/me/journey/claim/${id}`, { method: 'POST' })
+export const wearFrame = (id) => req('/me/journey/frame', { method: 'PUT', body: { id } })
+export const adminJourney = () => req('/admin/journey')
+export const saveJourney = (part, value) => req(`/admin/journey/${part}`, { method: 'PUT', body: { value } })
+export const decideInvite = (id, body) => req(`/admin/journey/invites/${id}`, { method: 'POST', body })
+export const journeyPerson = (who) => req(`/admin/journey/person?who=${encodeURIComponent(who)}`)
+export const journeyAct = (id, body) => req(`/admin/journey/person/${id}`, { method: 'POST', body })
+
+// Discount codes, renewals and plans the team gives (server/plan-money.js).
+export const checkCode = (code) => req('/codes/check', { method: 'POST', body: { code } })
+export const setRenewal = (body) => req('/plans/renewal', { method: 'POST', body })
+export const adminCodes = () => req('/admin/codes')
+export const addCode = (body) => req('/admin/codes', { method: 'POST', body })
+export const switchCode = (id, on) => req(`/admin/codes/${id}`, { method: 'PUT', body: { on } })
+export const givePlan = (body) => req('/admin/plan-gifts', { method: 'POST', body })

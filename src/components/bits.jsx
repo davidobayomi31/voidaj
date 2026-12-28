@@ -20,9 +20,9 @@ const LiveBadge = () => <span className="live-badge"><span className="live-dot" 
 
 // A member who's been around in the last few minutes gets a blinking green
 // dot on their avatar. `active` comes from the API (see publicUser).
-// `ring: 'gold'` (a Community Pillar referral unlock) adds a gold ring.
+// `ring: 'gold'` (a Connector referral unlock) adds a gold ring.
 // `level` adds the citizen-level badge in the corner. Levels are 0-based on
-// the server (New Citizen is 0), so it shows one higher to read as "Lv 1".
+// the server (Explorer is 0), so it shows one higher to read as "Lv 1".
 export function Avatar({ user, size = 40, level = false }) {
   const color = user.color || '#888'
   const initials = user.name.split(' ').map((w) => w[0]).slice(0, 2).join('')
@@ -34,7 +34,7 @@ export function Avatar({ user, size = 40, level = false }) {
   const showLevel = lv && (chosen === 'level' ? size >= 34 : level && !chosen)
   return (
     <div
-      className={`avatar ${user.ring === 'gold' ? 'ring-gold' : ''}`}
+      className={`avatar ${user.ring ? `ring-${user.ring}` : ''}`}
       style={{
         width: size, height: size, fontSize: size * 0.38,
         background: `linear-gradient(135deg, ${color}33, ${color}18)`,
@@ -205,6 +205,13 @@ export function PersonCard({ user: person, shared = [], source, because }) {
   )
 }
 
+// An event's picture. "Show it all" keeps a poster whole, over a blurred copy
+// of itself, instead of cutting its edges off (Nuel, Dec 25).
+export function EventPhoto({ src, fit, lazy }) {
+  if (fit !== 'contain') return <img src={src} alt="" loading={lazy ? 'lazy' : undefined} />
+  return <><img className="ev-fit-back" src={src} alt="" aria-hidden="true" loading={lazy ? 'lazy' : undefined} /><img className="ev-fit-all" src={src} alt="" loading={lazy ? 'lazy' : undefined} /></>
+}
+
 export function EventCard({ event, shared = [], source, because }) {
   const community = findCommunity(event.communityId)
   const d = new Date(event.date + 'T00:00:00')
@@ -212,7 +219,7 @@ export function EventCard({ event, shared = [], source, because }) {
   const month = d.toLocaleDateString('en-GB', { month: 'short' })
   return (
     <div className="card event-card card-link">
-      {(event.cover ?? community?.cover) && <img className="event-card-photo" src={event.cover ?? community.cover} alt="" loading="lazy" />}
+      {(event.cover ?? community?.cover) && <img className="event-card-photo" src={event.cover ?? community.cover} alt="" loading="lazy" style={event.cover && event.coverFit === 'contain' ? { objectFit: 'contain' } : undefined} />}
       <div className="event-head">
         <div className="date-block" style={{ '--accent': community?.accent ?? 'var(--gold)' }}>
           <span className="date-day">{day}</span>
@@ -221,7 +228,7 @@ export function EventCard({ event, shared = [], source, because }) {
         <div>
           <Link to={`/event/${event.id}`} className="card-title stretched">{event.title}</Link>
           <div className="meta-dim">
-            <Icon name="clock" size={12} /> {event.time} · <Icon name="map-pin" size={12} /> {event.venue}
+            <Icon name="clock" size={12} /> {event.time}{event.venue && <> · <Icon name="map-pin" size={12} /> {event.venue}</>}
           </div>
           {community && (
             <Link to={`/community/${community.id}`} className="event-community" style={{ color: community.accent }}>
@@ -258,8 +265,8 @@ export function PostCard({ post, community, because }) {
               {comm && <> · in <Link to={`/community/${comm.id}`} style={{ color: comm.accent }}>{comm.name}</Link></>}
             </div>
           </div>
-          <Link to={`/post/${post.id}`} className="post-title stretched">{post.title}</Link>
-          {post.body && <p className="card-desc">{post.body}</p>}
+          <Link to={`/post/${post.id}`} className="post-title stretched">{post.title || post.body?.slice(0, 90) || 'Photo'}</Link>
+          {post.title && post.body && <p className="card-desc">{post.body}</p>}
           <MediaView media={post.media} compact />
           <Trace because={because} />
           <div className="post-stats">
@@ -270,27 +277,6 @@ export function PostCard({ post, community, because }) {
             <FavoriteButton item={{ kind: 'post', id: post.id, title: post.title, subtitle: comm ? `in ${comm.name}` : '', href: `/post/${post.id}` }} />
           </div>
         </div>
-      </div>
-    </div>
-  )
-}
-
-export function OpportunityCard({ opp, shared = [], source, because }) {
-  const community = findCommunity(opp.via)
-  return (
-    <div className="card opp-card">
-      <div className="opp-type">{opp.type}</div>
-      <div className="card-title">{opp.title}</div>
-      <div className="meta-dim">{opp.org}</div>
-      <p className="card-desc">{opp.detail}</p>
-      <Trace shared={shared} source={source} because={because} />
-      <div className="card-actions">
-        {community && (
-          <Link to={`/community/${community.id}`} className="meta-dim">
-            via <span style={{ color: community.accent }}>{community.name}</span>
-          </Link>
-        )}
-        <button className="btn primary small">I’m interested</button>
       </div>
     </div>
   )

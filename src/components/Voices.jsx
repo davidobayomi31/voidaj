@@ -42,7 +42,7 @@ export function VoicesSection({ profile }) {
   useEffect(() => { load() }, [])
 
   const remove = async (v) => {
-    if (!window.confirm(`Delete your “${v.name}” voice? Anyone with @${v.handle} won’t be able to open it.`)) return
+    if (!window.confirm(`Delete your “${v.name}” voice? Anyone with @${v.handle} won’t be able to open it. You can get it back for a while in Settings → Data.`)) return
     try { await api.deleteVoice(v.id); load() } catch (e) { setError(e.message) }
   }
 

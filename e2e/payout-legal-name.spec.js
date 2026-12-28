@@ -38,7 +38,7 @@ test('a new bank account needs a legal name, and a mismatch is pointed out', asy
 
 test('a bank account added before legal names were asked for gets a reminder that doesn’t block anything', async ({ page }) => {
   await quickAccount(page)
-  const payout = { bankName: 'Guaranty Trust Bank', accountName: 'AKINYEDE BOLUWATIFE EMMANUEL', last4: '4321', legalName: '' }
+  const payout = { bankName: 'Guaranty Trust Bank', accountName: 'SAMPLETON ADAEZE GRACE', last4: '4321', legalName: '' }
   let sent = null
   await page.route('**/api/payments/me', (r) => r.fulfill({ json: { enabled: true, payout, pendingPayout: null, card: null } }))
   await page.route('**/api/payments/payout/legal-name', (r) => {
@@ -50,14 +50,14 @@ test('a bank account added before legal names were asked for gets a reminder tha
   // The rest of the page still works: the account can be changed as before.
   await expect(page.getByRole('button', { name: 'Change' })).toBeVisible()
   expect(await fitsScreen(page)).toBe(true)
-  await page.getByLabel(LABEL).fill('Boluwatife Akinyede')
+  await page.getByLabel(LABEL).fill('Adaeze Sampleton')
   await page.getByRole('button', { name: 'Save legal name' }).click()
-  await expect(page.getByText('Legal name: Boluwatife Akinyede')).toBeVisible()
+  await expect(page.getByText('Legal name: Adaeze Sampleton')).toBeVisible()
   await expect(page.getByText(/Add your legal name, so we can check that/)).toBeHidden()
-  expect(sent).toEqual({ legalName: 'Boluwatife Akinyede' })
+  expect(sent).toEqual({ legalName: 'Adaeze Sampleton' })
   // It can be corrected later.
   await page.getByRole('button', { name: 'Edit name' }).click()
-  await expect(page.getByLabel(LABEL)).toHaveValue('Boluwatife Akinyede')
+  await expect(page.getByLabel(LABEL)).toHaveValue('Adaeze Sampleton')
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(page.getByLabel(LABEL)).toBeHidden()
   expect(await fitsScreen(page)).toBe(true)

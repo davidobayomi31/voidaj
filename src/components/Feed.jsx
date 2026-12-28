@@ -9,6 +9,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
+import { Poll } from './Poll.jsx'
 import { Icon } from './Icons.jsx'
 import { Avatar } from './bits.jsx'
 import { EngageBar, RichText } from './Engage.jsx'
@@ -19,6 +20,7 @@ import { PostActions } from './PostActions.jsx'
 import { findCommunity } from '../communities.js'
 import { showVerifiedTick } from '../verification.js'
 import { NameBadges } from './Badges.jsx'
+import { SaveForLater, sendPost, useDraft } from './Drafts.jsx'
 import { MentionTextarea } from './Mentions.jsx'
 import { PostOptions, PostDetails, noOptions, photosFor, lifespanFor } from './PostOptions.jsx'
 
@@ -52,7 +54,7 @@ function LoomedPost({ post }) {
   )
 }
 
-export function FeedPost({ post: first, onLoomed }) {
+export function FeedPost({ post: first, onLoomed, onDeleted, role }) {
   const navigate = useNavigate()
   const { user: me } = useApp()
   // After an edit the card shows the saved version straight away.
@@ -88,11 +90,11 @@ export function FeedPost({ post: first, onLoomed }) {
           <Link to={`/profile/${post.author.id}`} aria-hidden="true" tabIndex={-1}><Avatar user={post.author} size={42} /></Link>
           <span>
             <Link to={`/profile/${post.author.id}`}><b>{post.author.name}<NameBadges user={post.author} /></b></Link>
-            <em>{post.ago} ago{post.editedAt ? ' · edited' : ''} · <Audience post={{ ...post, community: c }} />{post.activeUntil && post.author.id === me?.id ? <> · <span title="Public posts stay up for 90 days, then move to your archive (Settings → Data)">{Math.max(0, Math.ceil((post.activeUntil - Date.now()) / 86400000))} days left</span></> : null}</em>
+            <em>{role && <><span className="cm-role">{role}</span> · </>}{post.ago} ago{post.editedAt ? ' · edited' : ''} · <Audience post={{ ...post, community: c }} />{post.activeUntil && post.author.id === me?.id ? <> · <span title="Public posts stay up for 90 days, then move to your archive (Settings → Data)">{Math.max(0, Math.ceil((post.activeUntil - Date.now()) / 86400000))} days left</span></> : null}</em>
           </span>
         </div>
         <ReportButton targetType="post" targetId={post.id} />
-        <PostActions post={post} onEdited={setEdited} onDeleted={() => setGone('deleted')} onHidden={() => setGone('hidden')} />
+        <PostActions post={post} onEdited={setEdited} onDeleted={() => { setGone('deleted'); onDeleted?.() }} onHidden={() => setGone('hidden')} />
       </header>
       {(post.body || (post.title && !loomed)) && (
         <div className="fp-text">
@@ -101,6 +103,7 @@ export function FeedPost({ post: first, onLoomed }) {
           {post.body && <LinkCard text={post.body} />}
         </div>
       )}
+      {post.poll && <Poll key={post.id} postId={post.id} poll={post.poll} />}
       <PostDetails post={post} />
       <MediaView media={post.media} />
       {loomed && <LoomedPost post={post.loomOf} />}
@@ -123,17 +126,24 @@ export function FeedComposer({ onPosted, onCancel, start = false, defaultAudienc
   const [busy, setBusy] = useState(false)
   const [preparing, setPreparing] = useState(false)
   const [error, setError] = useState('')
+  const clear = () => { setOpts(noOptions); setTitle(''); setBody(''); setMedia([]) }
+  const [timing, setTiming] = useState(false)
+  const { draft, problem, done } = useDraft((d) => {
+    setOpen(true); setAudience(d.audience); if (d.communityId) setCommunityId(d.communityId)
+    setTitle(d.title); setBody(d.body); setMedia(d.media); setOpts({ location: d.location, category: d.category || '', takesOff: d.takesOff })
+  })
+  const payload = () => ({ audience, communityId: audience === 'community' ? communityId : undefined, title, body, media, ...opts })
   const city = profile.city || 'your city'
   const mine = profile.communities.map(findCommunity).filter(Boolean)
 
   const canPost = audience === 'community' ? title.trim() && communityId : (body.trim() || title.trim() || media.length)
   const submit = async (e) => {
     e.preventDefault()
-    if (!canPost || busy || preparing) return
+    if (!canPost || busy || preparing || timing) return
     setBusy(true); setError('')
     try {
-      const post = await api.createPost({ audience, communityId: audience === 'community' ? communityId : undefined, title, body, media, ...opts })
-      setOpts(noOptions); setTitle(''); setBody(''); setMedia([]); setOpen(false)
+      const post = await sendPost(payload(), draft)
+      clear(); done(); setOpen(false)
       onPosted?.(post)
     } catch (err) { setError(err.message) }
     setBusy(false)
@@ -148,7 +158,7 @@ export function FeedComposer({ onPosted, onCancel, start = false, defaultAudienc
       </button>
     )
   }
-  if (!open) {
+  if (!open && !problem) {
     // The desktop concepts put Photo · Video · Event · Opportunity under
     // "What's on your mind?"; a tap goes straight to the right place.
     return (
@@ -156,7 +166,6 @@ export function FeedComposer({ onPosted, onCancel, start = false, defaultAudienc
         <button className="composer-teaser" onClick={() => setOpen(true)}>
           <Avatar user={user} size={36} />
           <span>What’s happening in {city}?</span>
-          <Icon name="image" size={18} />
         </button>
         <div className="composer-quick">
           <button type="button" onClick={() => setOpen(true)}><Icon name="image" size={15} className="q-photo" /> Photo</button>
@@ -197,11 +206,12 @@ export function FeedComposer({ onPosted, onCancel, start = false, defaultAudienc
       {audience === 'followers' && <p className="meta-dim fc-lifespan"><Icon name="lock" size={12} /> Only people who follow you can see this. It can’t be loomed.</p>}
       {['public', 'city'].includes(audience) && <p className="meta-dim fc-lifespan"><Icon name="clock" size={12} /> Active for {lifespanFor(user)}, then it moves to your archive, where you can bring it back.</p>}
       {error && <p className="auth-error" role="alert">{error}</p>}
+      <SaveForLater payload={payload} ready={!!(body.trim() || title.trim() || media.length) && !preparing} draft={draft} busy={busy} problem={problem} onPicking={setTiming} onSaved={() => { clear(); done() }} />
       <div className="composer-foot">
         <MediaButtons media={media} setMedia={setMedia} onBusy={setPreparing} max={photosFor(user)} />
         <span className="fc-spacer" />
-        <button type="button" className="btn ghost small" onClick={() => (onCancel ? onCancel() : setOpen(false))}>Cancel</button>
-        <button className="btn primary small" disabled={!canPost || busy || preparing}>{busy ? 'Posting…' : 'Post'}</button>
+        <button type="button" className="btn ghost small" onClick={() => { if (draft || problem) { clear(); done() } if (onCancel) onCancel(); else setOpen(false) }}>Cancel</button>
+        <button className="btn primary small" disabled={!canPost || busy || preparing || timing}>{busy ? 'Posting…' : 'Post'}</button>
       </div>
     </form>
   )

@@ -26,6 +26,8 @@ import { JobHistory } from '../components/JobHistory.jsx'
 import PageTip from '../components/PageTip.jsx'
 import { ForwardButton } from '../components/ForwardButton.jsx'
 import { Overlay } from '../components/Overlay.jsx'
+import { SiteNote } from '../components/Notes.jsx'
+import { AskHere } from '../components/Asks.jsx'
 
 const catInfo = (id) => JOB_CATEGORIES.find((c) => c.id === id) || { label: id, icon: 'briefcase' }
 
@@ -80,7 +82,7 @@ const whereLabel = (job) => {
   return place
 }
 // Payments stay between the two people at launch, and VOIDAJ says so.
-export const PAYMENT_NOTE = 'Payments are arranged directly between you. VOIDAJ doesn’t collect, hold, verify or guarantee payment. Never pay in advance to someone you haven’t met, and report anything suspicious.'
+export const PAYMENT_NOTE = 'Payments are arranged directly between you, for example in person when the work is done. VOIDAJ doesn’t collect, hold, verify or guarantee payment. Never pay in advance to someone you haven’t met, and report anything suspicious.'
 // Once Paystack is switched on (server/payments.js), paid jobs in a currency
 // it takes are paid through VOIDAJ instead.
 export const PAYSTACK_NOTE = 'Paid through VOIDAJ with Paystack. The poster’s card is charged when the job is done, and the worker gets the full agreed price. VOIDAJ takes no cut and never holds the money.'
@@ -192,7 +194,7 @@ export function PostJobForm({ onCreated, onClose, startCategory }) {
             <select value={form.currency} onChange={set('currency')} aria-label="Currency">
               {CURRENCIES.map((c) => <option key={c} value={c}>{currencySymbol(c) === c ? c : `${currencySymbol(c)} ${c}`}</option>)}
             </select>
-            <input className="job-input" value={form.budget} onChange={set('budget')} placeholder="Budget (e.g. 15,000) — or leave blank" />
+            <input className="job-input" value={form.budget} onChange={set('budget')} maxLength={60} placeholder="Budget (e.g. 15,000) — or leave blank" />
           </span>
         )}
       </div>
@@ -222,7 +224,7 @@ export function PostJobForm({ onCreated, onClose, startCategory }) {
       {VERIFICATION_IS_REAL && (
         <label className="job-checkbox">
           <input type="checkbox" checked={form.verifiedOnly} onChange={set('verifiedOnly')} />
-          <span><Icon name="badge-check" size={13} /> Only ID-checked people and paying members can apply. You’ll see who is ID checked.</span>
+          <span><Icon name="badge-check" size={13} /> Only people whose ID we’ve checked can apply</span>
         </label>
       )}
       {paid && <p className="job-pay-note"><Icon name="shield" size={13} /> {payNote(payCfg, form.currency)}</p>}
@@ -336,11 +338,11 @@ function JobSheet({ job, onInterest, onOffer, onClose, onChange }) {
               <span className="cat-tag plain"><Icon name={oppInfo(job.opportunity).icon} size={11} /> {oppInfo(job.opportunity).label}</span>
               <span className="pill">{info.label}</span>
               {job.verified && <span className="verified-tag"><Icon name="badge-check" size={12} /> Verified job</span>}
-              {VERIFICATION_IS_REAL && job.verifiedOnly && <span className="scope-badge local"><Icon name="badge-check" size={11} /> {job.membersToo ? 'Pros and members' : 'ID-checked pros only'}</span>}
+              {VERIFICATION_IS_REAL && job.verifiedOnly && <span className="scope-badge local"><Icon name="badge-check" size={11} /> ID-checked people only</span>}
             </div>
           </div>
           <ForwardButton path={`/jobs?job=${job.id}`} title={job.title} label="" className="icon-btn subtle" />
-          <ShareLinkButton path={`/jobs?job=${job.id}`} title={job.title} text={`${job.title} on VOIDAJ`} label="" className="icon-btn subtle" />
+          <ShareLinkButton path={`/jobs?job=${job.id}`} title={job.title} text={job.kind === 'service' ? `Check out this business on VOIDAJ: ${job.title}` : `${job.title} on VOIDAJ`} label="" className="icon-btn subtle" />
           <button className="icon-btn subtle" onClick={onClose} aria-label="Close"><Icon name="x" size={16} /></button>
         </div>
         {/* Scam or fake listings go to the VOIDAJ team (Dec 3). */}
@@ -399,7 +401,7 @@ function JobSheet({ job, onInterest, onOffer, onClose, onChange }) {
               ) : job.opportunity !== 'paid' ? (
                 <button className="btn primary small" onClick={() => (user ? onInterest(job.id) : navigate('/auth'))}>{job.opportunity === 'volunteer' ? 'Volunteer' : job.opportunity === 'free' ? 'Offer help' : 'Propose an exchange'}</button>
               ) : job.budget && (
-                <button className="btn primary small" onClick={() => (user ? onInterest(job.id) : navigate('/auth'))}>Do it for {job.budget}</button>
+                <button className="btn primary small" onClick={() => (user ? onInterest(job.id) : navigate('/auth'))}>Do it for {job.budget.length > 18 ? 'this price' : job.budget}</button>
               )}
             </span>
           </div>
@@ -572,6 +574,8 @@ export default function Jobs() {
         <h1>Quick Jobs</h1>
         <p className="meta-dim">Find work, hire help, offer your skills, volunteer or swap skills — locally and online.</p>
       </header>
+      <SiteNote place="jobs" />
+      <AskHere place="jobs" />
 
       <div className="jobs-banner">
         <IconTile name="sparkle" tone="grad" size={40} />
@@ -687,7 +691,7 @@ export default function Jobs() {
 
           {!term && filter === 'all' && <CategoryTiles category={category} onPick={pickCategory} />}
 
-          {matched.length > 0 && !term && filter === 'all' && (
+          {matched.length > 0 && !term && filter === 'all' && kind !== 'service' && (
             <section className="section">
               <SectionHead icon="bell" title="Matches for you" sub="Jobs in the kinds of work you said you do"
                 action={matched.length > MATCH_PREVIEW
@@ -718,7 +722,7 @@ export default function Jobs() {
 
         {user && (
           <aside className="space-side">
-            {(profile.features?.idVerification !== false || profile.idVerified) && <div className="card side-card">
+            {<div className="card side-card">
               <div className="side-card-head"><Icon name="badge-check" size={15} /> {VERIFICATION_IS_REAL ? 'ID Verification' : 'ID Verification — coming'}</div>
               {profile.idVerified ? (
                 VERIFICATION_IS_REAL
@@ -728,7 +732,7 @@ export default function Jobs() {
                 <>
                   <p className="meta-dim">
                     {VERIFICATION_IS_REAL
-                      ? 'Verify your ID to apply to jobs for verified pros and build trust with posters.'
+                      ? 'Verify your ID to apply to jobs for ID-checked people and build trust with posters.'
                       : 'Identity checks aren’t switched on yet, so every job is open to everyone. You can still switch on the prototype badge.'}
                   </p>
                   <button className="btn brand-outline small" onClick={() => setShowVerify(true)}>{VERIFICATION_IS_REAL ? 'Get verified' : 'Try the flow'}</button>

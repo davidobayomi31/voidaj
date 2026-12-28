@@ -49,7 +49,7 @@
 .unlock-note a { color: var(--brand); font-weight: 700; }
 .unlock-note.compact { padding: 7px 10px; font-size: 12.5px; }
 
-/* Community Pillar: a gold ring round the photo. */
+/* Connector: a gold ring round the photo. */
 .avatar.ring-gold { box-shadow: 0 0 0 2px var(--bg, #fff), 0 0 0 4px #D4A017; border-color: #D4A017 !important; }
 
 /* The custom title Resident unlocks, under a name. */

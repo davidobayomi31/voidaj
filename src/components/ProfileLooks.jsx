@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
-import { LookPicker } from './LookPicker.jsx'
+import { ChoicePicker, LookPicker } from './LookPicker.jsx'
 import { DECOR } from '../decor.js'
 
 export function ProfileLooks() {
@@ -17,31 +17,30 @@ export function ProfileLooks() {
     try { setUser(await api.setLook(body)) } catch (e) { setError(e.message) }
     setBusy(false)
   }
-  const note = (has, yes) => <p className="meta-dim">{has ? yes : <>Comes with a paid plan, or on its own. <Link to="/settings/plan">See plans and extras</Link></>}</p>
+  const badges = [{ id: '', mark: '–', label: 'None' }, ...DECOR]
+  const parts = [
+    { id: 'card', has: g.cardStyles, title: 'Card design', about: 'The colour of your digital card.', pick: (p) => <LookPicker label="Card colour" value={user.look || ''} onChange={(look) => save({ look })} {...p} /> },
+    { id: 'theme', has: g.profileStyles, title: 'Profile theme', about: 'The colour at the top of your profile. A cover photo goes over it.', pick: (p) => <LookPicker label="Profile theme" value={user.profileLook || ''} onChange={(profileLook) => save({ profileLook })} {...p} /> },
+    { id: 'decor', has: g.decor, title: 'Decorative badge', about: 'Shows beside your name. It’s for fun, not a verification.', pick: (p) => <ChoicePicker className="decor-picker" items={badges} picture={(d) => <i aria-hidden="true">{d.mark}</i>} label="Decorative badge" value={user.decor || ''} onChange={(decor) => save({ decor })} {...p} /> },
+    { id: 'chat', has: g.chatStyles, title: 'Chat background', about: 'Behind your chats. Only you see it.', planOnly: true, pick: (p) => <LookPicker label="Chat background" value={user.chatLook || ''} onChange={(chatLook) => save({ chatLook })} {...p} /> },
+  ]
+  // What they have comes first, away from what they'd have to buy (Nuel, Dec 28).
+  const mine = parts.filter((p) => p.has)
+  const locked = parts.filter((p) => !p.has)
+  const section = (p) => (
+    <section key={p.id} className="card id-looks">
+      <h3>{p.title}</h3>
+      <p className="meta-dim">{p.has ? p.about : p.planOnly ? <>Comes with a paid plan. <Link to="/settings/plan">See plans</Link></> : <>Comes with a paid plan, or on its own. <Link to="/settings/plan">See plans and extras</Link></>}</p>
+      {p.pick({ disabled: busy || !p.has, apart: !!p.has })}
+    </section>
+  )
   return (
     <>
-      <section className="card id-looks">
-        <h2>Card design</h2>
-        {note(g.cardStyles, 'The colour of your digital card.')}
-        <LookPicker label="Card colour" value={user.look || ''} onChange={(look) => save({ look })} disabled={busy || !g.cardStyles} />
-      </section>
-      <section className="card id-looks">
-        <h2>Profile theme</h2>
-        {note(g.profileStyles, 'The colour at the top of your profile. A cover photo goes over it.')}
-        <LookPicker label="Profile theme" value={user.profileLook || ''} onChange={(profileLook) => save({ profileLook })} disabled={busy || !g.profileStyles} />
-      </section>
-      <section className="card id-looks">
-        <h2>Decorative badge</h2>
-        {note(g.decor, 'Shows beside your name. It’s for fun, not a verification.')}
-        <div className="decor-picker" role="radiogroup" aria-label="Decorative badge">
-          {[{ id: '', mark: '–', label: 'None' }, ...DECOR].map((d) => (
-            <button key={d.id} type="button" role="radio" aria-checked={(user.decor || '') === d.id} className={(user.decor || '') === d.id ? 'on' : ''} disabled={busy || !g.decor} onClick={() => save({ decor: d.id })}>
-              <i aria-hidden="true">{d.mark}</i><span>{d.label}</span>
-            </button>
-          ))}
-        </div>
-      </section>
+      {mine.length > 0 && <h2 className="id-looks-head">Yours to use</h2>}
+      {mine.map(section)}
       {error && <p className="auth-error" role="alert">{error}</p>}
+      {locked.length > 0 && <h2 className="id-looks-head">{mine.length ? 'Not yours yet' : 'Make it yours'}</h2>}
+      {locked.map(section)}
     </>
   )
 }

@@ -1,4 +1,4 @@
-// The Business Pro plan's tools on a business page: how it's doing, and the
+// The Prime plan's tools on a business page: how it's doing, and the
 // people who help run it. Without the plan it says where to get them.
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -6,12 +6,13 @@ import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
 import { Avatar } from './bits.jsx'
 import { useApp } from '../state.jsx'
+import { HandOver } from './HandOver.jsx'
 
 function Performance({ business }) {
   const [d, setD] = useState(null)
   const [error, setError] = useState('')
   useEffect(() => { api.businessPerformance(business.id).then(setD).catch((e) => setError(e.code === 'plan_limit' ? 'plan' : e.message)) }, [business.id])
-  if (error === 'plan') return business.isOwner ? <p className="meta-dim">See views and enquiries for each listing with the Business Pro plan. <Link to="/settings/plan">See plans</Link></p> : null
+  if (error === 'plan') return business.isOwner ? <p className="meta-dim">See views and enquiries for each listing with the Prime plan. <Link to="/settings/plan">See plans</Link></p> : null
   if (!d) return <p className="meta-dim">{error || 'Loading…'}</p>
   return (
     <>
@@ -47,7 +48,7 @@ function Team({ business }) {
   const act = async (call) => { setError(''); try { setTeam(await call()); setFind('') } catch (e) { setError(e.message) } }
   return (
     <>
-      {team.most === 0 ? <p className="meta-dim">Let others post listings and promote for you with the Business Pro plan.{team.people.length ? ' The people below can’t manage this page until then.' : ''} <Link to="/settings/plan">See plans</Link></p>
+      {team.most === 0 ? <p className="meta-dim">Let others post listings and promote for you with the Prime plan.{team.people.length ? ' The people below can’t manage this page until then.' : ''} <Link to="/settings/plan">See plans</Link></p>
         : <p className="meta-dim">They can post listings, edit this page and promote it. Only you can delete it. {team.people.length} of {team.most} added.</p>}
       <ul className="bt-people">{team.people.map((p) => <li key={p.id}><Link to={`/profile/${p.id}`}><Avatar user={p} size={34} /> <b>{p.name}</b></Link><button type="button" className="btn ghost small" onClick={() => act(() => api.removeFromTeam(business.id, p.id))}>Remove</button></li>)}</ul>
       {team.people.length < team.most && (
@@ -63,13 +64,13 @@ function Team({ business }) {
 
 export function BusinessTools({ business }) {
   const [open, setOpen] = useState('')
-  const tools = [['performance', 'trending-up', 'Performance'], ...(business.isOwner ? [['team', 'users', 'Team']] : [])]
+  const tools = [['performance', 'trending-up', 'Performance'], ...(business.isOwner ? [['team', 'users', 'Team'], ['handover', 'user-check', 'Hand over']] : [])]
   return (
     <section className="card biz-tools">
       {tools.map(([id, icon, label]) => (
         <div key={id}>
           <button type="button" className="bt-head" aria-expanded={open === id} onClick={() => setOpen(open === id ? '' : id)}><Icon name={icon} size={16} /> <b>{label}</b> <span className="bt-arrow"><Icon name="chevron-down" size={16} /></span></button>
-          {open === id && <div className="bt-body">{id === 'team' ? <Team business={business} /> : <Performance business={business} />}</div>}
+          {open === id && <div className="bt-body">{id === 'team' ? <Team business={business} /> : id === 'handover' ? <><p className="meta-dim">Give this page to someone else. They have to say yes, and it stays yours until then.</p><HandOver kind="business" id={business.id} name={business.name} /></> : <Performance business={business} />}</div>}
         </div>
       ))}
     </section>

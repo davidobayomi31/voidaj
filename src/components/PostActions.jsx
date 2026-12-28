@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { ReportButton } from './ReportButton.jsx'
+import { fitMenu } from '../menuFit.js'
 import { Icon } from './Icons.jsx'
 import { MediaButtons, MediaTray } from './Media.jsx'
 import { MentionTextarea } from './Mentions.jsx'
@@ -46,6 +47,7 @@ function EditPostDialog({ post, onClose, onSaved }) {
   )
 }
 
+const day = (t) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 export function PostActions({ post, onDeleted, onHidden, onEdited, size = 15 }) {
   const { user } = useApp()
   const [open, setOpen] = useState(false)
@@ -53,9 +55,16 @@ export function PostActions({ post, onDeleted, onHidden, onEdited, size = 15 }) 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(false)
+  // Above the early return: hooks must run on every render, signed in or not.
+  const [renewed, setRenewed] = useState(null)
   if (!user) return null
   const mine = post.author?.id === user.id
 
+  const renew = async () => {
+    setBusy(true); setError('')
+    try { setRenewed((await api.renewPost(post.id)).activeUntil) } catch (e) { setError(e.message) }
+    setBusy(false)
+  }
   const close = () => { setOpen(false); setConfirm(false); setError('') }
   const del = async () => {
     setBusy(true); setError('')
@@ -73,13 +82,17 @@ export function PostActions({ post, onDeleted, onHidden, onEdited, size = 15 }) 
       <button type="button" className="report-btn post-actions-btn" onClick={() => (open ? close() : setOpen(true))}
         aria-label="Post actions" aria-expanded={open}><Icon name="more" size={size} /></button>
       {open && (
-        <div className="report-menu post-actions-menu" role="menu">
+        <div className="report-menu post-actions-menu" role="menu" ref={fitMenu}>
           {mine && !post.loomOf && !confirm && (
             <button type="button" className="report-reason" onClick={() => { setOpen(false); setEditing(true) }}><Icon name="edit" size={14} /> Edit post</button>
           )}
+          {/* Keep Active: a public post leaves the feed after a while. */}
+          {mine && !confirm && post.activeUntil && !post.archived && (renewed
+            ? <div className="report-menu-head" role="status">Stays up until {day(renewed)}.</div>
+            : (user.planGives?.renewPosts || user.credits?.keep > 0) && <button type="button" className="report-reason" disabled={busy} onClick={renew}><Icon name="clock" size={14} /> {busy ? 'Renewing…' : user.planGives?.renewPosts ? 'Keep it up longer' : 'Keep it up longer, with your reward'}</button>)}
           {mine ? (confirm ? (
             <>
-              <div className="report-menu-head">Delete this post for everyone? This can’t be undone.</div>
+              <div className="report-menu-head">Delete this post? You can get it back for a few days in Settings → Data.</div>
               <button type="button" className="report-reason danger" onClick={del} disabled={busy}>{busy ? 'Deleting…' : 'Yes, delete it'}</button>
               <button type="button" className="report-reason" onClick={() => setConfirm(false)}>Keep it</button>
             </>

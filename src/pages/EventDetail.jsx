@@ -9,13 +9,15 @@ import { useSeo, isSampleId } from '../seo.js'
 import { findCommunity } from '../communities.js'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
+import { ShareLinkButton } from '../components/ShareLinkButton.jsx'
 import { Icon, IconTile } from '../components/Icons.jsx'
 import { EventFunds } from '../components/EventFunds.jsx'
 import { EventTickets } from '../components/Tickets.jsx'
-import { Avatar } from '../components/bits.jsx'
+import { Avatar, EventPhoto } from '../components/bits.jsx'
 import { tagOf } from '../categories.js'
 import { CategoryTag } from '../components/Categories.jsx'
 import { icsFor } from '../ics.js'
+import { pausePlace, removePlace } from '../components/AdminManage.jsx'
 import { eventTimeLabel, flagOf } from '../countries.js'
 import { ForwardButton } from '../components/ForwardButton.jsx'
 
@@ -43,7 +45,7 @@ function appleLink(event) {
 
 export default function EventDetail() {
   const { id } = useParams()
-  const { user } = useApp()
+  const { user, saveProfile } = useApp()
   const navigate = useNavigate()
   const demo = useMemo(() => EVENTS.find((e) => e.id === id), [id])
   const [made, setMade] = useState(null)
@@ -56,7 +58,7 @@ export default function EventDetail() {
 
   const event = made ?? demo
   useSeo(event ? { title: event.title, description: event.description, noindex: !!demo || isSampleId(event.id) || !!event.sample } : {})
-  useEffect(() => { window.scrollTo(0, 0) }, [id])
+  useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }) }, [id])
   const [tick, setTick] = useState(0)
   useEffect(() => {
     const qs = new URLSearchParams()
@@ -123,16 +125,11 @@ export default function EventDetail() {
     if (reason === null) return
     try { await api.reportEvent(event.id, reason); setReported(true) } catch (e) { alert(e.message) }
   }
-  const share = async () => {
-    const url = `${location.origin}/event/${event.id}`
-    try { if (navigator.share) await navigator.share({ title: event.title, url }); else await navigator.clipboard.writeText(url) } catch { /* closed */ }
-  }
-
   return (
     <div className="page evd-page">
       <article className="card evd-hero" style={{ '--accent': c?.accent ?? '#3B82F6' }}>
         <div className="evd-cover">
-          {cover ? <img src={cover} alt="" /> : <span className="ev-photo-fallback"><Icon name="calendar" size={48} /></span>}
+          {cover ? <EventPhoto src={cover} fit={event.cover && event.coverFit} /> : <span className="ev-photo-fallback"><Icon name="calendar" size={48} /></span>}
           <span className="ev-date"><b>{d.toLocaleDateString('en-GB', { day: 'numeric' })}</b>{d.toLocaleDateString('en-GB', { month: 'short' })}</span>
         </div>
         <div className="evd-main">
@@ -160,7 +157,7 @@ export default function EventDetail() {
                 : full ? 'Join the waitlist' : 'Join event'}
             </button>}
             <button className={`btn ghost${status === 'interested' ? ' ev-going' : ''}`} onClick={() => answer('interested')} aria-pressed={status === 'interested'}><Icon name="star" size={15} /> Interested</button>
-            <button className="btn ghost" onClick={share}><Icon name="share" size={15} /> Share</button>
+            <ShareLinkButton path={`/event/${event.id}`} title={event.title} className="btn ghost" />
             <ForwardButton path={`/event/${event.id}`} title={event.title} className="btn ghost" />
             <button className="btn ghost" onClick={addToCalendar}><Icon name="calendar" size={15} /> Add to calendar</button>
             {made && (status === 'going' || host) && <button className="btn ghost" onClick={openCircle}><Icon name="chat" size={15} /> Event Circle</button>}
@@ -170,6 +167,12 @@ export default function EventDetail() {
             <label className="evd-visible">
               <input type="checkbox" checked={visible} onChange={toggleVisible} />
               <span>Show me on the attendee list <em>Off by default — others only see how many people are going.</em></span>
+            </label>
+          )}
+          {going && made && user && (
+            <label className="evd-visible">
+              <input type="checkbox" checked={!(user.settings?.mute?.events || []).includes(event.id)} onChange={(ev) => { const m = user.settings?.mute?.events || []; saveProfile({ settings: { mute: { events: ev.target.checked ? m.filter((x) => x !== event.id) : [...m, event.id] } } }).catch((x) => window.alert(x.message)) }} />
+              <span>Remind me and tell me about updates</span>
             </label>
           )}
         </div>
@@ -214,8 +217,11 @@ export default function EventDetail() {
 
       <section className="card evd-section">
         <h2>Who’s going <span className="meta-dim">· {count}</span></h2>
+        {people.lockedGoing > 0 && (
+          <p className="meta-dim evd-locked"><Icon name="lock" size={14} /> {people.lockedGoing} {people.lockedGoing === 1 ? 'person has' : 'people have'} chosen to be seen here. <Link to="/settings/plan">Pro and Prime members</Link> can see who.</p>
+        )}
         {people.going.length === 0
-          ? <p className="meta-dim">{people.hiddenGoing ? `${people.hiddenGoing} going, keeping it private.` : event.paid ? 'Be the first to get a ticket. You choose whether you show up here.' : 'Tap Join to go. You choose whether you show up here.'}</p>
+          ? !people.lockedGoing && <p className="meta-dim">{people.hiddenGoing ? `${people.hiddenGoing} going, keeping it private.` : event.paid ? 'Be the first to get a ticket. You choose whether you show up here.' : 'Tap Join to go. You choose whether you show up here.'}</p>
           : <>
               <div className="evd-faces">{people.going.slice(0, 24).map((u) => <Link key={u.id} to={`/profile/${u.id}`} title={u.name}><Avatar user={u} size={38} /></Link>)}</div>
               {people.hiddenGoing > 0 && <p className="meta-dim">+ {people.hiddenGoing} more keeping it private</p>}
@@ -225,10 +231,14 @@ export default function EventDetail() {
       <button className="link-btn evd-report" onClick={report} disabled={reported}><Icon name="flag" size={13} /> {reported ? 'Reported — thank you' : 'Report this event'}</button>
       {/* Admins can take any event down (Nuel, Dec 3). */}
       {user?.isAdmin && made && !demo && (
-        <button className="link-btn evd-report danger" onClick={async () => {
-          if (!window.confirm(`Take “${event.title}” down? It disappears from every list and its page. This goes in the audit log.`)) return
-          try { await api.adminRemoveEvent(event.id); navigate('/events', { replace: true }) } catch (e) { alert(e.message) }
-        }}><Icon name="shield" size={13} /> Take down (admin)</button>
+        <>
+          <button className="link-btn evd-report" onClick={async () => {
+            try { if (await pausePlace('events', { id: event.id, name: event.title, suspended: event.suspended })) refresh() } catch (e) { alert(e.message) }
+          }}><Icon name="clock" size={13} /> {event.suspended ? 'Suspended. Put it back (admin)' : 'Suspend (admin)'}</button>
+          <button className="link-btn evd-report danger" onClick={async () => {
+            try { if (await removePlace('events', { id: event.id, name: event.title })) navigate('/events', { replace: true }) } catch (e) { alert(e.message) }
+          }}><Icon name="shield" size={13} /> Take down (admin)</button>
+        </>
       )}
     </div>
   )

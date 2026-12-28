@@ -14,9 +14,11 @@ import { Icon } from './Icons.jsx'
 import { compressPhoto } from './Media.jsx'
 import { ADS_CLICKABLE } from '../features.js'
 import { SHOW_SAMPLES } from '../data/seed.js'
-import { COUNTRIES, findCountry } from '../countries.js'
+import { COUNTRIES, findCountry, priceText } from '../countries.js'
 import { STATE_NAMES } from '../../server/regions.js'
+import { sizePrice, DETAILS_MAX } from '../../server/ad-sizes.js'
 import { Overlay } from './Overlay.jsx'
+import { SiteNote, useNotes } from './Notes.jsx'
 
 const ACCENTS = ['#C0342A', '#1F5FA8', '#1B7F3B', '#6B3FA0', '#B45309', '#0F6E6E']
 
@@ -94,8 +96,10 @@ export const FALLBACK_ADS = [
 // built-in example ads lead nowhere real, so tapping one offers the
 // "Advertise your business" form instead (`onExample`).
 // A link to a page on VOIDAJ itself (a post, an event) opens in place.
-const adTarget = (ad) => {
-  const own = /^https?:\/\/(www\.)?voidaj\.com(\/[^\s]*)?$/i.exec(ad.link || '')
+// A page of ours only when it's plainly one: "voidaj.com/\other.site" could
+// lead away from here without looking like it.
+export const adTarget = (ad) => {
+  const own = /^https?:\/\/(www\.)?voidaj\.com(\/(?!\/)[^\s\\]*)?$/i.exec(ad.link || '')
   return own ? (own[2] || '/') : (ad.link || `/business/${ad.id}`)
 }
 const isExample = (ad) => String(ad.id).startsWith('fallback')
@@ -103,14 +107,21 @@ const shownAds = new Set()
 
 // One ad, as a card: cover, logo, name, line, and the button.
 // `still`: the preview in the Advertise form, never a link.
-function AdCard({ ad, active, onExample, still }) {
+// `small`: the smallest size, a banner with no picture.
+function AdCard({ ad, active, onExample, still, small = false }) {
   // Each real advert counts as shown once per visit (Founder Dashboard).
   useEffect(() => {
     if (still || isExample(ad) || shownAds.has(ad.id)) return
     shownAds.add(ad.id); api.track('ad_impression', ad.id)
   }, [ad.id, still]) // eslint-disable-line react-hooks/exhaustive-deps
   const cover = coverOf(ad)
-  const body = (
+  const body = small ? (
+    <>
+      <AdMark ad={ad} size={34} />
+      <span className="ad-bar-text"><strong>{ad.businessName}</strong><span>{ad.tagline}</span></span>
+      <span className="ad2-tag">Advert</span>
+    </>
+  ) : (
     <>
       <span className="ad2-cover" style={cover ? { '--img': `url(${cover})` } : undefined}>
         {/* A short silent video loops in place of the photo (Nuel, Dec 20). */}
@@ -121,12 +132,13 @@ function AdCard({ ad, active, onExample, still }) {
         <AdMark ad={ad} size={40} />
         <strong>{ad.businessName}</strong>
         <span className="ad2-line">{ad.tagline}</span>
+        {ad.details && <span className="ad2-more">{ad.details}</span>}
         <span className="ad2-cta">{ad.ctaLabel || 'Learn more'}</span>
       </span>
     </>
   )
   const clickable = ADS_CLICKABLE && !still && (!isExample(ad) || onExample)
-  const cls = `ad2${active ? ' enlarged' : ''}${clickable ? ' clickable' : ''}`
+  const cls = `ad2${small ? ' ad2-small' : ''}${ad.size === 'premium' ? ' ad2-top' : ''}${active ? ' enlarged' : ''}${clickable ? ' clickable' : ''}`
   const style = { '--accent': ad.accent }
   if (!clickable) return <div className={cls} style={style} aria-label={`Advert: ${ad.businessName}`}>{body}</div>
   if (isExample(ad)) return <button type="button" className={cls} style={style} onClick={onExample} aria-label={`Example advert: ${ad.businessName}. Advertise your business`}>{body}</button>
@@ -197,16 +209,23 @@ const REACH = [['city', 'One city'], ['region', 'One state'], ['country', 'One c
 // live (server/ads.js). They pick how long and where; we never promise how
 // many people will see it (Nuel, Dec 23). Nothing is charged here: once it's
 // approved they pay from Your adverts.
+// A page of its own (/adverts/new, src/pages/Create.jsx). It used to open on
+// top of another page, which shook as the phone's keyboard came and went.
 export function AdvertiseForm({ onClose }) {
+  const notes = useNotes('ads.buy')
   const { user } = useApp()
   const [form, setForm] = useState({
     businessName: '', tagline: '', ctaLabel: 'Learn more', accent: ACCENTS[1],
     contactEmail: user?.email || '', phone: '', link: '', logo: '', cover: '', video: '',
-    days: 14, reach: 'city', city: user?.city || '', region: '', country: user?.country || 'NG',
+    size: 'basic', details: '', days: 14, reach: 'city', city: user?.city || '', region: '', country: user?.country || 'NG',
   })
   const [offer, setOffer] = useState(null)
   useEffect(() => { api.prices().then(setOffer).catch(() => setOffer({ prices: {} })) }, [])
-  const cost = offer?.prices[`ad_${form.reach}_${form.days}`]
+  const sizes = offer?.adSizes || []
+  const base = offer?.prices[`ad_${form.reach}_${form.days}`]
+  const costOf = (id) => sizePrice(base, id, Object.fromEntries(sizes.map((s) => [s.id, s.times])), offer?.currency)
+  const cost = costOf(form.size)
+  const offSale = form.size !== 'basic' && !cost
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -222,40 +241,57 @@ export function AdvertiseForm({ onClose }) {
   const preview = { ...form, businessName: form.businessName || 'Your business', tagline: form.tagline || 'One line about what you offer', id: 'preview' }
 
   return (
-    <Overlay onClick={onClose}>
-      <div className="card modal-card adform" onClick={(e) => e.stopPropagation()}>
-        <div className="side-card-head"><Icon name="tag" size={16} /> Advertise on VOIDAJ</div>
+      <div className="adform">
         {sent ? (
-          <div className="adform-sent">
+          <div className="card adform-sent" role="status">
             <Icon name="check" size={28} />
             <b>Request sent</b>
-            <p className="meta-dim">We’ll look at it and email you at {form.contactEmail}, usually within a day. {cost ? `Once it’s approved you pay ${naira(cost)} from Your adverts, and it goes live.` : 'You can follow it in Your adverts.'}</p>
-            <Link to="/adverts" className="btn ghost small" onClick={onClose}>Your adverts</Link>
-            <button className="btn primary small" onClick={onClose}>Done</button>
+            <p className="meta-dim">We’ll look at it and email you at {form.contactEmail}, usually within a day. {cost ? `Once it’s approved you pay ${priceText(cost, offer.currency)} from Your adverts, and it goes live.` : 'You can follow it in Your adverts.'}</p>
+            <Link to="/adverts" replace className="btn primary small">Your adverts</Link>
           </div>
         ) : (
-          <form className="composer-full" onSubmit={submit}>
-            <p className="meta-dim">Tell us about your business. Someone on the VOIDAJ team reviews every advert before it goes live.</p>
-            <div className="adform-media">
-              <ImagePick round label="Logo" hint="Square" value={form.logo} onChange={set('logo')} />
-              <ImagePick label="Cover photo" hint="Shows at the top of your ad" value={form.cover} onChange={set('cover')} />
-            </div>
-            <VideoPick value={form.video} onChange={set('video')} onBusy={setBusy} />
-            <input className="composer-title" value={form.businessName} onChange={set('businessName')} placeholder="Business name" maxLength={60} required autoFocus />
-            <input className="job-input" value={form.tagline} onChange={set('tagline')} placeholder="One-line tagline" maxLength={90} />
-            <div className="job-form-row">
-              <input className="job-input" value={form.ctaLabel} onChange={set('ctaLabel')} placeholder="Button text (e.g. Order now)" maxLength={20} />
-              <span className="adform-swatches" role="radiogroup" aria-label="Brand colour">
-                {ACCENTS.map((c) => (
-                  <button key={c} type="button" role="radio" aria-checked={form.accent === c} className={form.accent === c ? 'on' : ''} style={{ background: c }} onClick={() => set('accent')(c)} aria-label={c} />
-                ))}
-              </span>
-            </div>
-            <div className="job-form-row">
-              <input className="job-input" type="email" value={form.contactEmail} onChange={set('contactEmail')} placeholder="Email we can reach you on" required />
-              <input className="job-input" type="tel" value={form.phone} onChange={set('phone')} placeholder="Phone or WhatsApp (optional)" maxLength={30} />
-            </div>
-            <input className="job-input" value={form.link} onChange={set('link')} placeholder="Website or page to send people to (optional)" maxLength={200} />
+          <form className="adform-steps" onSubmit={submit}>
+            <section className="card adform-step">
+              <h2>Your business</h2>
+              <label className="field"><span>Business name</span><input value={form.businessName} onChange={set('businessName')} maxLength={60} required /></label>
+              <label className="field"><span>One line about it</span><input value={form.tagline} onChange={set('tagline')} placeholder="Fresh bread, baked every morning" maxLength={90} /></label>
+            </section>
+            <section className="card adform-step">
+              <h2>How it looks</h2>
+              <div className="adform-media">
+                <ImagePick round label="Logo" hint="Square" value={form.logo} onChange={set('logo')} />
+                <ImagePick label="Cover photo" hint="Shows at the top of your ad" value={form.cover} onChange={set('cover')} />
+              </div>
+              <VideoPick value={form.video} onChange={set('video')} onBusy={setBusy} />
+              <div className="field"><span>Colour</span>
+                <span className="adform-swatches" role="radiogroup" aria-label="Brand colour">
+                  {ACCENTS.map((c) => (
+                    <button key={c} type="button" role="radio" aria-checked={form.accent === c} className={form.accent === c ? 'on' : ''} style={{ background: c }} onClick={() => set('accent')(c)} aria-label={c} />
+                  ))}
+                </span>
+              </div>
+            </section>
+            <section className="card adform-step">
+              <h2>Where people go</h2>
+              <label className="field"><span>Website or page (optional)</span><input value={form.link} onChange={set('link')} inputMode="url" autoCapitalize="none" maxLength={200} /></label>
+              <label className="field"><span>Words on the button</span><input value={form.ctaLabel} onChange={set('ctaLabel')} placeholder="Order now" maxLength={20} /></label>
+              <label className="field"><span>Your email, so we can reach you</span><input type="email" value={form.contactEmail} onChange={set('contactEmail')} autoComplete="email" required /></label>
+              <label className="field"><span>Phone or WhatsApp (optional)</span><input type="tel" value={form.phone} onChange={set('phone')} autoComplete="tel" maxLength={30} /></label>
+            </section>
+            <section className="card adform-step">
+              <h2>Who sees it, and for how long</h2>
+            {sizes.length > 1 && (
+              <fieldset className="adform-choice"><legend>What size?</legend>
+                <div className="adform-sizes">
+                  {sizes.map((s) => (
+                    <button key={s.id} type="button" aria-pressed={form.size === s.id} className={form.size === s.id ? 'on' : ''} onClick={() => set('size')(s.id)}>
+                      <b>{s.name}{costOf(s.id) ? <em>{priceText(costOf(s.id), offer.currency)}</em> : null}</b><span>{s.gets}</span>
+                    </button>
+                  ))}
+                </div>
+                {form.size !== 'basic' && <textarea className="job-input" rows={3} value={form.details} onChange={set('details')} maxLength={DETAILS_MAX} placeholder="Describe what you offer" aria-label="Description" />}
+              </fieldset>
+            )}
             <fieldset className="adform-choice"><legend>How long should it run?</legend>
               <div className="chip-row">
                 {[7, 14, 30].map((n) => <button key={n} type="button" aria-pressed={form.days === n} className={form.days === n ? 'on' : ''} onClick={() => set('days')(n)}>{n} days</button>)}
@@ -278,20 +314,21 @@ export function AdvertiseForm({ onClose }) {
                 </select>
               )}
             </fieldset>
-            {offer && <p className="adform-cost" role="status">{cost ? <><b>{naira(cost)}</b> for {form.days} days. You pay after it’s approved.</> : <><b>Free for now.</b> {form.days} days, once it’s approved.</>}</p>}
-            <div className="adform-preview">
-              <span className="meta-dim">How it will look</span>
-              <AdCard ad={preview} still />
-            </div>
+            {offer && <p className="adform-cost" role="status">{offSale ? 'That size isn’t on sale for this choice yet. Pick another.' : cost ? <><b>{priceText(cost, offer.currency)}</b> for {form.days} days. You pay after it’s approved.</> : <><b>Free for now.</b> {form.days} days, once it’s approved.</>}</p>}
+            </section>
+            <section className="card adform-step adform-preview">
+              <h2>How it will look</h2>
+              <AdCard ad={sizes.length > 1 && form.size === 'basic' ? { ...preview, details: '' } : preview} still small={sizes.length > 1 && form.size === 'basic'} />
+            </section>
+            <SiteNote place="ads.buy" />
             {error && <p className="auth-error">{error}</p>}
             <div className="composer-foot">
               <button type="button" className="btn ghost small" onClick={onClose}>Cancel</button>
-              <button className="btn primary small" disabled={busy || form.businessName.trim().length < 2}>{busy ? 'Sending…' : 'Send request'}</button>
+              <button className="btn primary small" disabled={busy || offSale || notes.blocked || form.businessName.trim().length < 2}>{busy ? 'Sending…' : 'Send request'}</button>
             </div>
           </form>
         )}
       </div>
-    </Overlay>
   )
 }
 
@@ -315,8 +352,9 @@ export function AdsRail() {
   const { user } = useApp()
   const { pathname } = useLocation()
   const ads = useRailAds()
+  // Paying members see fewer (David, Dec 27).
+  const shown = user?.planGives?.fewerAds ? 1 : RAIL_SHOWN
   const [active, setActive] = useState(0)
-  const [showForm, setShowForm] = useState(false)
   // The panel floats beside the page and can be closed (Nuel, Nov 11: "Can
   // this float also I want it to be that it can be removed if we wanted to
   // without causing any difference"). Closing it gives the page its full
@@ -325,15 +363,15 @@ export function AdsRail() {
   const setAdsClosed = (v) => { setClosed(v); try { localStorage.setItem('voidaj_ads_closed', v ? '1' : '0') } catch { /* private mode */ } }
 
   useEffect(() => {
-    if (ads.length <= RAIL_SHOWN) return
+    if (ads.length <= shown) return
     const t = setInterval(() => setActive((i) => (i + 1) % ads.length), 6000)
     return () => clearInterval(t)
-  }, [ads.length])
+  }, [ads.length, shown])
 
   const navigate = useNavigate()
   // Not beside chats, admin, or the full-screen sign-in and welcome pages.
   // No adverts beside a legal page.
-  const hidden = ['/chats', '/admin', '/auth', '/welcome', '/privacy', '/terms'].some((p) => pathname.startsWith(p))
+  const hidden = ['/chats', '/map', '/admin', '/auth', '/welcome', '/privacy', '/terms'].some((p) => pathname.startsWith(p))
 
   // The bar is part of the layout, so the page needs to know to make room.
   useEffect(() => {
@@ -374,34 +412,33 @@ export function AdsRail() {
         <button className="ads-close" onClick={() => setAdsClosed(true)} aria-label="Close adverts" title="Close"><Icon name="x" size={16} /></button>
       </div>
       <div className="ads-stack">
-        {windowOf(ads, active, RAIL_SHOWN).map((ad, i) => <AdCard key={ad.id} ad={ad} active={i === 0} onExample={() => (user ? setShowForm(true) : navigate('/auth'))} />)}
+        {windowOf(ads, active, shown).map((ad, i) => <AdCard key={ad.id} ad={ad} small={ad.size === 'basic'} active={i === 0} onExample={() => navigate(user ? '/adverts/new' : '/auth')} />)}
       </div>
       <div className="ads-rail-foot">
         {user ? <Link to="/adverts" className="meta-dim">Your adverts</Link> : <span className="meta-dim">Your business here</span>}
-        <button className="btn brand-outline small ads-rail-cta" onClick={() => (user ? setShowForm(true) : navigate('/auth'))}>
+        <button className="btn brand-outline small ads-rail-cta" onClick={() => navigate(user ? '/adverts/new' : '/auth')}>
           <Icon name="plus" size={13} /> Advertise
         </button>
       </div>
-      {showForm && <AdvertiseForm onClose={() => setShowForm(false)} />}
     </aside>
   )
 }
 
 // Ads inside the page itself, for phones, which have no room for the rail
 // (My City). The highlighted one rotates like the rail.
-export function HomeAds({ max = 4 }) {
+export function HomeAds({ max: most = 4 }) {
   const { user } = useApp()
+  const max = user?.planGives?.fewerAds ? 1 : most
   const navigate = useNavigate()
   const all = useRailAds()
   const [i, setI] = useState(0)
-  const [showForm, setShowForm] = useState(false)
   const [open, setOpen] = useState(null)
   useEffect(() => {
     if (all.length <= max) return
     const t = setInterval(() => setI((n) => (n + 1) % all.length), 5000)
     return () => clearInterval(t)
   }, [all.length, max])
-  const advertise = () => { setOpen(null); if (user) setShowForm(true); else navigate('/auth') }
+  const advertise = () => { setOpen(null); navigate(user ? '/adverts/new' : '/auth') }
   return (
     // Nuel, Nov 28: "We need to make this stand out a bit." Dec 19: "I'm
     // having design issues with this", so on phones each advert is a slim
@@ -413,7 +450,7 @@ export function HomeAds({ max = 4 }) {
       </div>
       {all.length === 0 && <button type="button" className="ad-bar ad-bar-empty" onClick={advertise}><Icon name="store" size={18} /><span className="ad-bar-text"><strong>Your business here</strong><span>Reach people near you. Tap to advertise.</span></span><Icon name="chevron-right" size={16} /></button>}
       <div className="ads-bars-list">
-        {windowOf(all, i, max).map((ad) => (
+        {windowOf(all, i, max).map((ad) => (ad.size === 'premium' ? <AdCard key={ad.id} ad={ad} active /> :
           <button key={ad.id} type="button" className="ad-bar" style={{ '--accent': ad.accent }} onClick={() => setOpen(ad)} aria-label={`Advert: ${ad.businessName}. Tap to see the full advert`}>
             <AdMark ad={ad} size={34} />
             <span className="ad-bar-text">
@@ -432,7 +469,6 @@ export function HomeAds({ max = 4 }) {
           </div>
         </Overlay>
       )}
-      {showForm && <AdvertiseForm onClose={() => setShowForm(false)} />}
     </div>
   )
 }
@@ -500,4 +536,60 @@ export function SponsoredPost({ ad }) {
     ? <a className="card sponsored-post" style={{ '--accent': ad.accent }} href={to} target="_blank" rel="noopener noreferrer sponsored" onClick={tapped}>{inner}</a>
     : <Link className="card sponsored-post" style={{ '--accent': ad.accent }} to={to} onClick={tapped}>{inner}</Link>
 }
+// The biggest size also pops up now and then: a card at the foot of the page
+// that doesn't block it, with a line that shrinks as its time runs out and a
+// close button. Founders set how long, how soon and how often a day. Never
+// while someone is typing, looking at something open, or anywhere they sign
+// up, pay, chat, post or change settings: only on the pages listed here.
+const POPUP_PAGES = ['/home', '/explore', '/events', '/communities', '/jobs', '/services', '/businesses']
+const OPENED = Date.now()
+const popupKey = (id) => `voidaj_adpop_${id}`
+const popupsToday = (id) => { try { const [day, n] = (localStorage.getItem(popupKey(id)) || '').split('|'); return day === new Date().toDateString() ? Number(n) || 0 : 0 } catch { return Infinity } }
+const occupied = () => document.hidden || /[?&](paystack|reference)=/.test(window.location.search)
+  || !!document.querySelector('[role="dialog"], [role="alertdialog"], .story-viewer, .feed-composer.open')
+  || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '') || !!document.activeElement?.isContentEditable
+  || [...document.querySelectorAll('textarea')].some((t) => t.value.trim())
+
+export function AdPopup() {
+  const { user } = useApp()
+  const { pathname } = useLocation()
+  const [now, setNow] = useState(null) // { ad, seconds }
+  const [left, setLeft] = useState(1)
+  const [held, setHeld] = useState(false)
+  const here = !!user && !user.planGives?.fewerAds && POPUP_PAGES.includes(pathname)
+  useEffect(() => {
+    if (!here) { setNow(null); return undefined }
+    let feed = null
+    let asked = false
+    const t = setInterval(async () => {
+      if (occupied() || asked) return
+      if (!feed) { asked = true; feed = await api.adFeed().catch(() => null); asked = false }
+      const count = popupsToday(user.id)
+      if (!feed?.popup || count >= feed.popup.perDay) return clearInterval(t)
+      if (Date.now() - OPENED < feed.popup.wait * 1000 || occupied()) return
+      const tops = feed.ads.filter((a) => a.size === 'premium')
+      clearInterval(t)
+      try { localStorage.setItem(popupKey(user.id), `${new Date().toDateString()}|${count + 1}`) } catch { return }
+      setLeft(1); setHeld(false); setNow({ ad: tops[(new Date().getDate() + count) % tops.length], seconds: feed.popup.seconds })
+    }, 2500)
+    return () => clearInterval(t)
+  }, [here, user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!now || held) return undefined
+    const t = setInterval(() => { if (!document.hidden) setLeft((x) => x - 0.05 / now.seconds) }, 50)
+    return () => clearInterval(t)
+  }, [now, held])
+  useEffect(() => { if (left <= 0) setNow(null) }, [left])
+  if (!now) return null
+  return (
+    <aside className="ad-pop card" aria-label={`Advert: ${now.ad.businessName}`} onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}>
+      <span className="ad-pop-line" role="timer" aria-label={`Closes in ${Math.max(1, Math.ceil(left * now.seconds))} seconds`}><i style={{ width: `${Math.max(0, left) * 100}%` }} /></span>
+      <button type="button" className="ads-close ad-full-x" onClick={() => setNow(null)} aria-label="Close advert"><Icon name="x" size={16} /></button>
+      <AdCard ad={now.ad} active />
+    </aside>
+  )
+}
+
+// Adverts that run between posts: every size but the smallest.
+export const feedAdsOf = (ads) => realAds(ads).filter((a) => a.size !== 'basic')
 export const realAds = (ads) => ads.filter((a) => !isExample(a))

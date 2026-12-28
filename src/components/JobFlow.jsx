@@ -16,6 +16,7 @@ import { Stars, StarPicker, RecordLine } from './Trust.jsx'
 import { compressPhoto } from './Media.jsx'
 import { withCurrency } from '../countries.js'
 import { nairaInWords } from '../money-words.js'
+import { SiteNote } from './Notes.jsx'
 
 const STEPS = [
   { id: 'open', label: 'Open' },
@@ -221,7 +222,7 @@ function PaymentPanel({ flow, job, apply, onDispute, onChanges, setError }) {
       <p>{line}</p>
       {actions && <div className="composer-foot job-flow-actions">{actions}</div>}
       {flow.extras.map((x) => <ExtraLine key={x.id} x={x} poster={poster} job={job} apply={apply} setError={setError} busy={busy} run={run} />)}
-      <p className="job-pay-safety"><Icon name="shield" size={12} /> Only trust what this page says about payment. A screenshot or text message saying “I’ve paid” isn’t proof, and money paid outside VOIDAJ isn’t protected.</p>
+      <SiteNote place="jobs.pay" />
     </div>
   )
 }

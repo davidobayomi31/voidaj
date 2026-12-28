@@ -21,6 +21,7 @@ import '../camera.css'
 import { PHOTO_FILTERS, filterById, cssFilter, applyFilter } from '../photoFilters.js'
 import { useUnlocks, LockedNoteFor } from '../unlocks.jsx'
 import { Overlay } from './Overlay.jsx'
+import { videoPoster } from '../upload.js'
 
 export const MEDIA_MAX = 5
 const PHOTO_MAX_MB = 10
@@ -32,6 +33,16 @@ const VOICE_MAX_S = 180
 const PHOTO_TYPES = 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif'
 const PHOTO_OK = /^image\/(jpeg|png|webp|heic|heif)$/
 const VIDEO_OK = /^video\/(mp4|quicktime|webm)$/
+// Some phones and Windows leave a video's type empty, or call an MP4 by
+// another name, and it was turned away as "not a photo" (Nuel, Dec 25).
+const VIDEO_BY_NAME = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', qt: 'video/quicktime', webm: 'video/webm' }
+export function videoTypeOf(f) {
+  const t = String(f.type || '').split(';')[0].toLowerCase()
+  if (VIDEO_OK.test(t)) return t
+  if (t === 'video/x-m4v') return 'video/mp4'
+  if (!t || t === 'application/octet-stream') return VIDEO_BY_NAME[/\.([a-z0-9]+)$/i.exec(f.name || '')?.[1]?.toLowerCase()] || ''
+  return ''
+}
 const isHeic = (f) => /heic|heif/i.test(f.type) || /\.hei[cf]$/i.test(f.name)
 
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
@@ -103,10 +114,10 @@ const videoMaxBytes = () => serverVideoMax || (serverVideoMax = fetch('/api/medi
   .catch(() => { serverVideoMax = null; return VIDEO_MAX_MB * 1024 * 1024 }))
 
 // A video from the gallery: up to 60 seconds and 50MB (25MB without cloud storage).
-async function prepareVideo(file) {
+async function prepareVideo(file, type = file.type) {
   const max = await videoMaxBytes()
   if (file.size > max) throw new Error(`Videos can be up to ${Math.round(max / 1024 / 1024)}MB. Trim it or pick a shorter one.`)
-  const item = blobItem('video', file)
+  const item = { ...blobItem('video', file), type }
   const meta = await new Promise((resolve) => {
     const v = document.createElement('video')
     v.preload = 'metadata'; v.muted = true; v.src = item.src
@@ -118,7 +129,9 @@ async function prepareVideo(file) {
     URL.revokeObjectURL(item.src)
     throw new Error(`Videos can be up to ${VIDEO_MAX_S} seconds. Trim it first, or record one here.`)
   }
-  return { ...item, width: meta.width || undefined, height: meta.height || undefined, duration: meta.duration ? Math.round(meta.duration) : undefined }
+  // Its first frame, so the preview is a picture, not a black box, on phones.
+  const poster = await videoPoster(file).catch(() => null)
+  return { ...item, ...(poster && { preview: URL.createObjectURL(poster) }), width: meta.width || undefined, height: meta.height || undefined, duration: meta.duration ? Math.round(meta.duration) : undefined }
 }
 
 // Average brightness (0–255) of a small square of the camera picture.
@@ -630,8 +643,9 @@ function VoiceRecorder({ onAdd, onClose }) {
 }
 
 // The buttons a composer gets: photos/videos from the gallery, camera, voice.
-export function MediaButtons({ media, setMedia, className = '', max = MEDIA_MAX, allowVideo = true, allowVoice = true, onBusy }) {
+export function MediaButtons({ media, setMedia, className = '', max = MEDIA_MAX, allowVideo = true, allowVoice = true, onBusy, labelled = false, more = true, children }) {
   const fileRef = useRef(null)
+  const videoRef = useRef(null)
   const [open, setOpen] = useState(null) // camera | voice
   const [busy, setBusyState] = useState(false)
   // The composer hears about it too, so Post waits until photos are ready
@@ -648,7 +662,7 @@ export function MediaButtons({ media, setMedia, className = '', max = MEDIA_MAX,
       return [...m, item]
     })
   }
-  const accept = `${PHOTO_TYPES},image/gif${allowVideo ? ',video/mp4,video/quicktime,video/webm' : ''}`
+  const accept = `${PHOTO_TYPES},image/gif${allowVideo ? ',video/mp4,video/quicktime,video/webm,video/x-m4v,.mp4,.mov,.m4v,.webm' : ''}`
 
   const onFiles = async (e) => {
     const files = [...e.target.files]
@@ -659,11 +673,12 @@ export function MediaButtons({ media, setMedia, className = '', max = MEDIA_MAX,
     let videoTaken = hasVideo
     for (const f of files.slice(0, room)) {
       try {
-        if (VIDEO_OK.test(f.type)) {
+        const videoType = videoTypeOf(f)
+        if (videoType) {
           if (!allowVideo) throw new Error('Videos can’t be added here.')
           if (videoTaken) throw new Error('One video per post.')
-          add(await prepareVideo(f)); videoTaken = true
-        } else if (/^video\//.test(f.type)) throw new Error('Videos must be MP4, MOV or WebM.')
+          add(await prepareVideo(f, videoType)); videoTaken = true
+        } else if (/^video\//.test(f.type)) throw new Error('Videos must be MP4, MOV or WebM. This one is a different kind, so save it as MP4 first.')
         else if (f.type === 'image/gif') add(await prepareGif(f))
         else add(await compressPhoto(f))
       } catch (err) { setError(err.message) }
@@ -673,12 +688,21 @@ export function MediaButtons({ media, setMedia, className = '', max = MEDIA_MAX,
 
   return (
     <span className={`media-buttons ${className}`}>
-      <input ref={fileRef} type="file" accept={accept} multiple hidden onChange={onFiles} />
-      <button type="button" className="icon-btn subtle" onClick={() => fileRef.current?.click()} disabled={busy || room <= 0}
-        aria-label={allowVideo ? 'Add photos or a video' : 'Add photos'} title={`Add photos${allowVideo ? ' or a video' : ''} (up to ${max})`}><Icon name="image" size={18} /></button>
-      <button type="button" className="icon-btn subtle" onClick={() => setOpen('camera')} disabled={room <= 0}
-        aria-label="Take a photo or video" title="Camera"><Icon name="camera" size={18} /></button>
-      {allowVoice && (
+      <input ref={fileRef} type="file" accept={labelled ? `${PHOTO_TYPES},image/gif` : accept} multiple hidden onChange={onFiles} />
+      {/* A community's composer spells them out: Photo, Video, then Poll and More. */}
+      {labelled && (
+        <>
+          <input ref={videoRef} type="file" accept="video/mp4,video/quicktime,video/webm,video/x-m4v,.mp4,.mov,.m4v,.webm" hidden onChange={onFiles} />
+          <button type="button" onClick={() => fileRef.current?.click()} disabled={busy || room <= 0}><Icon name="image" size={17} /> Photo</button>
+          <button type="button" onClick={() => videoRef.current?.click()} disabled={busy || room <= 0 || hasVideo}><Icon name="video" size={17} /> Video</button>
+          {children}
+        </>
+      )}
+      {!labelled && <button type="button" className="icon-btn subtle" onClick={() => fileRef.current?.click()} disabled={busy || room <= 0}
+        aria-label={allowVideo ? 'Add photos or a video' : 'Add photos'} title={`Add photos${allowVideo ? ' or a video' : ''} (up to ${max})`}><Icon name="image" size={18} /></button>}
+      {more && <button type="button" className="icon-btn subtle" onClick={() => setOpen('camera')} disabled={room <= 0}
+        aria-label="Take a photo or video" title="Camera"><Icon name="camera" size={18} /></button>}
+      {allowVoice && more && (
         <button type="button" className="icon-btn subtle" onClick={() => setOpen('voice')} disabled={room <= 0}
           aria-label="Record a voice message" title="Voice message"><Icon name="mic" size={18} /></button>
       )}
@@ -709,7 +733,7 @@ export function MediaTray({ media, setMedia, large = false, max = MEDIA_MAX }) {
       {media.map((m, i) => (
         <div key={m.src.slice(-40) + i} className={`media-chip ${m.kind}`}>
           {m.kind === 'image' && <img src={m.src} alt={`Attachment ${i + 1}`} />}
-          {m.kind === 'video' && <video src={m.src} poster={m.poster} muted playsInline preload="metadata" />}
+          {m.kind === 'video' && <video src={m.poster || m.preview ? m.src : `${m.src}#t=0.1`} poster={m.poster || m.preview} controls={large} muted={!large} playsInline preload="metadata" aria-label="Your video" />}
           {m.kind === 'video' && m.duration ? <span className="media-chip-time">{clock(m.duration)}</span> : null}
           {m.kind === 'audio' && <span className="media-chip-audio"><Icon name="mic" size={16} /> {clock(m.duration || 0)}</span>}
           {large && media.length > 1 && (

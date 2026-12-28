@@ -4,24 +4,34 @@
 // selecting their duration period".
 //
 // Prices live in the `prices` table and are typed in by a founder under
-// Admin → Prices & Plans. Nothing can be sold until two things are true:
-// payments are switched on (PAYSTACK_SECRET_KEY) and that item has a price.
-// Until then plans aren't offered, and adverts and promoted listings stay
-// free, exactly as before.
+// Admin → Prices & Plans, one set for each currency. Where nobody has saved
+// one, plans and extras use the list in server/price-list.js; adverts and
+// promoted listings stay free, and tickets have no commission.
+//
+// Everyone sees prices in the money of their account's country (David, Dec
+// 27). Something can only be bought in a currency we can charge: naira, once
+// PAYSTACK_SECRET_KEY is set. Elsewhere the price shows with no way to buy.
 //
 // What each plan gives is in server/plans.js. A plan, or extra room, is
-// paid for a month or a year at a time and simply ends; the card
-// isn't kept and nobody is charged again without asking. Paying never makes
-// anyone "verified": a plan adds a Pro or Business Pro badge, a different mark.
+// paid for a month or a year at a time and simply ends, unless they ticked
+// automatic renewal (server/plan-money.js); nobody is charged without asking. Paying never makes
+// anyone "verified": a plan adds a Pro or Prime badge, a different mark.
+import { AD_SIZES, AD_SETTINGS, cleanAdSettings } from './ad-sizes.js'
 import crypto from 'crypto'
 import q, { getUserById, transaction, selfUser } from './db.js'
 import { requireAuth } from './auth.js'
 import { baseUrl } from './social.js'
 import * as guard from './guard.js'
 import { noticeEmail } from './email-templates.js'
-import { ENTITLEMENTS, catalogue, entitlementsFor, planOf, usageOf, cleanGives, forgetPlans } from './plans.js'
-import { activeAddons, activePlan, addPlanTime } from './plan-time.js'
-import { paymentsReady, parseAmount, paystackFee, money, paystack, onSettle, onCron } from './payments.js'
+import { BUYS, BUY_AGAIN, BUY_DAYS, DEFAULTS, ENTITLEMENTS, GROUPS, ROOM, catalogue, entitlementsFor, planOf, usageOf, cleanBuys, cleanGives, cleanRoom, forgetPlans } from './plans.js'
+import { useCredit, giveBack } from './journey-credits.js'
+import { FREE_UNTIL_SAVED, PRICE_LIST } from './price-list.js'
+import { CURRENCIES, cleanCurrency, currencyOf, priceText } from './countries.js'
+import { activeAddons, activePlan } from './plan-time.js'
+import { switchedOff } from './site-switches.js'
+import { beingCharged, cardLine, codeFor, codePaid, creditFor, dropHold, givePlan, myRenewal, planMoneyRoutes, renewPlans, renewalAgreed, renewalWords, spendCode, stopRenewal } from './plan-money.js'
+import { checkPurchase, paySafety } from './pay-safety.js'
+import { paymentsReady, parseAmount, paystackFee, paystack, onSettle, onCron } from './payments.js'
 
 const now = () => Date.now()
 const DAY = 86400000
@@ -34,49 +44,67 @@ export const AD_REACH = [
   { id: 'country', label: 'One country' }, { id: 'universal', label: 'Everywhere' },
 ]
 export const PROMO_DAYS = [3, 7, 14]
-// Bumping up a job or service (Nuel, Dec 24: "Renew a job listing for 30
-// days… Bumping up"): it goes above the others, and stays there this long.
-const BUMP_DAYS = 30
 const PERIODS = { month: 30, year: 365 }
+const FOR_GOOD = Date.UTC(9999, 0, 1)
+const LASTS = { 0: 'for good', 7: 'one week', 30: 'one month', 90: '3 months', 180: '6 months', 365: 'one year' }
 
 // Every price a founder can set. `percent` ones are a share, not naira.
 // Plans come from the catalogue, so one a founder adds gets its own prices.
-const SLOTS = ENTITLEMENTS.filter((e) => e.slots)
-// Features sold on their own, a month at a time (Nuel, Dec 24).
-const ADDONS = ENTITLEMENTS.filter((e) => e.addon)
+// Anything sold on its own has one price, for as long as a founder says it
+// lasts; the ids are from when that was fixed ("once", "month").
+const priceIdOf = (b) => (b.kind === 'slot' ? `${b.id}_${ENTITLEMENTS.find((e) => e.id === b.of).forever ? 'once' : 'month'}` : b.kind === 'addon' ? `${b.id}_month` : b.id)
 const priceItems = async () => [
   ...(await catalogue()).plans.filter((p) => p.id !== 'basic').flatMap((p) => [
     { id: `plan_${p.id}_month`, group: 'plans', label: `${p.name}, one month` },
     { id: `plan_${p.id}_year`, group: 'plans', label: `${p.name}, one year` },
   ]),
-  ...SLOTS.flatMap((e) => [
-    { id: `slot_${e.id}_month`, group: 'slots', label: `One more ${e.one}, one month` },
-    { id: `slot_${e.id}_year`, group: 'slots', label: `One more ${e.one}, one year` },
-  ]),
-  ...ADDONS.map((e) => ({ id: `addon_${e.id}_month`, group: 'addons', label: `${e.addon}, one month` })),
+  ...BUYS.map((b) => ({ id: priceIdOf(b), group: 'buys', label: b.name })),
   ...AD_REACH.flatMap((r) => AD_DAYS.map((d) => ({ id: `ad_${r.id}_${d}`, group: 'ads', label: `${r.label}, ${d} days` }))),
   ...PROMO_DAYS.map((d) => ({ id: `promo_${d}`, group: 'promotions', label: `Promoted listing, ${d} days` })),
-  { id: 'bump_job', group: 'bumps', label: `Bump up a job, ${BUMP_DAYS} days` },
-  { id: 'bump_service', group: 'bumps', label: `Bump up a service, ${BUMP_DAYS} days` },
   { id: 'ticket_percent', group: 'tickets', label: 'Standard', percent: true },
   { id: 'ticket_percent_managed', group: 'tickets', label: 'When VOIDAJ helps run the event', percent: true },
 ]
-// What Nuel asked for on Dec 24. Shown beside an empty box for a founder to
-// use; nothing is on sale, and no commission is taken, until one is saved.
-const SUGGESTED = { plan_pro_month: '1,500', plan_business_month: '5,000', slot_businesses_month: '1,000', addon_cardStyles_month: '500', addon_profileStyles_month: '500', addon_decor_month: '300', addon_eventInsights_month: '500', bump_job: '200', bump_service: '200', ticket_percent: '7', ticket_percent_managed: '7' }
+// Shown beside an empty box for a founder to use. Tickets: 7% for everyone
+// (Nuel, Dec 27).
+const suggested = (id, currency) => (id === 'ticket_percent' || id === 'ticket_percent_managed' ? 700 : FREE_UNTIL_SAVED.test(id) ? PRICE_LIST[currency]?.[id] : null) ?? null
 const itemsById = async () => Object.fromEntries((await priceItems()).map((i) => [i.id, i]))
 
-export async function allPrices() {
+// Naira prices are saved under the item's id, others as "id@CAD".
+const keyOf = (id, currency) => (currency === 'NGN' ? id : `${id}@${currency}`)
+// Which currencies we can take money in right now.
+export const chargeable = (currency) => currency === 'NGN' && paymentsReady()
+// The currency someone pays in: their country's. While a paid plan is
+// running it stays what they paid in, so moving to a cheaper country doesn't
+// reprice anything until the plan ends.
+export const currencyFor = (row) => (row && activePlan(row).plan && row.plan_currency) || currencyOf(row?.country)
+
+// What founders saved. 0 means they took it off sale.
+export async function allPrices(currency = 'NGN') {
   const rows = await q.all('SELECT id, amount FROM prices')
   const ITEM = await itemsById()
-  return Object.fromEntries(rows.filter((r) => ITEM[r.id]).map((r) => [r.id, Number(r.amount)]))
+  const out = {}
+  for (const r of rows) {
+    const [id, cur = 'NGN'] = r.id.split('@')
+    if (cur === currency && ITEM[id]) out[id] = Number(r.amount)
+  }
+  return out
 }
-// What something costs right now in kobo, or null when it can't be charged for.
-export async function priceOf(id) {
-  if (!paymentsReady()) return null
-  const row = await q.get('SELECT amount FROM prices WHERE id = ?', id)
-  return row && Number(row.amount) > 0 ? Number(row.amount) : null
+// The advert sizes on sale, and how the pop-up behaves.
+export async function adSettings() {
+  const row = await q.get("SELECT value FROM site_settings WHERE id = 'ads'")
+  const v = row ? JSON.parse(row.value) : {}
+  return { names: { ...v.names }, times: { ...AD_SETTINGS.times, ...v.times }, popup: { ...AD_SETTINGS.popup, ...v.popup } }
 }
+export const sizesOn = (set) => AD_SIZES.filter((s) => s.id === 'basic' || set.times[s.id]).map((s) => ({ id: s.id, name: set.names[s.id] || s.name, gets: s.gets, times: set.times[s.id] || 1 }))
+
+// The price of everything that has one: saved, or from the list.
+export async function livePrices(currency = 'NGN') {
+  const list = Object.fromEntries(Object.entries(PRICE_LIST[currency] || {}).filter(([id]) => !FREE_UNTIL_SAVED.test(id)))
+  return Object.fromEntries(Object.entries({ ...list, ...(await allPrices(currency)) }).filter(([, v]) => v > 0))
+}
+// What something costs right now, in hundredths, or null when it can't be
+// charged for.
+export const priceOf = async (id, currency = 'NGN') => (chargeable(currency) ? (await livePrices(currency))[id] ?? null : null)
 // VOIDAJ's share of an event's paid tickets, in hundredths of a percent: a
 // rate set for that event, then one for its organiser, then the standard one.
 export async function ticketRate(ev) {
@@ -102,18 +130,24 @@ const FULFIL = {}
 const AFTER = {}
 export function sells(kind, { fulfil, after }) { FULFIL[kind] = fulfil; if (after) AFTER[kind] = after }
 
-export async function checkout(req, { kind, itemId = '', payeeId = null, amount, fee = 0, share = 0, meta = {}, back, subaccount, label, runner }) {
+export async function checkout(req, { kind, itemId = '', payeeId = null, amount, fee = 0, share = 0, currency = 'NGN', meta = {}, back, subaccount, label, runner }) {
+  if (!chargeable(currency)) throw Object.assign(new Error('You can’t pay in your currency yet.'), { status: 503 })
   if (!req.userRow.email) throw Object.assign(new Error('Add an email address to your account first.'), { status: 400 })
+  const code = req.body?.code && ['plan', 'addon', 'slot'].includes(kind) ? await codeFor(req.userRow, req.body.code, { kind, itemId, amount, currency }) : null
+  if (code) { amount -= code.off; meta = { ...meta, code: { id: code.id, code: code.code, off: code.off } } }
+  await checkPurchase(req.userRow, { kind, itemId, amount, currency, label })
   const id = uid('buy')
   const reference = uid('vjb')
-  await (runner || q).run(`INSERT INTO purchases (id, reference, user_id, payee_id, kind, item_id, amount, fee, share, currency, status, label, meta, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'NGN', 'pending', ?, ?, ?)`, id, reference, req.userId, payeeId, kind, itemId, amount, fee, share, String(label || '').slice(0, 160), JSON.stringify(meta), now())
+  const write = (t) => t.run(`INSERT INTO purchases (id, reference, user_id, payee_id, kind, item_id, amount, fee, share, currency, status, label, meta, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`, id, reference, req.userId, payeeId, kind, itemId, amount, fee, share, currency, String(label || '').slice(0, 160), JSON.stringify(meta), now())
+  if (code) await transaction(async (t) => { await code.hold(t, id); await write(t) })
+  else await write(runner || q)
   return { id, start: async () => {
     try {
       const d = await paystack('/transaction/initialize', {
         method: 'POST',
         body: {
-          email: req.userRow.email, amount: amount + fee + share, currency: 'NGN', reference,
+          email: req.userRow.email, amount: amount + fee + share, currency, reference,
           // A ticket's price goes straight to the host's bank; VOIDAJ keeps
           // only the card fee and its share.
           ...(subaccount ? { subaccount, transaction_charge: fee + share, bearer: 'account' } : {}),
@@ -124,11 +158,13 @@ export async function checkout(req, { kind, itemId = '', payeeId = null, amount,
       return { url: d.authorization_url, total: amount + fee + share }
     } catch (e) {
       await q.run("UPDATE purchases SET status = 'failed' WHERE id = ? AND status = 'pending'", id)
+      if (code) await dropHold(id)
       throw Object.assign(new Error(e.message), { status: 502 })
     }
   } }
 }
 
+const teamEmail = () => (process.env.TEAM_NOTIFY_EMAIL || process.env.ADS_NOTIFY_EMAIL || '').trim() || 'hello@voidaj.com'
 const REVENUE = { plan: 'subscriptions', slot: 'subscriptions', addon: 'subscriptions', ad: 'advertising', promotion: 'promotions', bump: 'promotions', ticket: 'other_revenue' }
 async function settlePurchase(reference, data) {
   const p = await q.get('SELECT * FROM purchases WHERE reference = ?', reference)
@@ -138,16 +174,18 @@ async function settlePurchase(reference, data) {
   if (p.status === 'paid') return { ...base, ok: true }
   if (data?.status !== 'success' || Number(data.amount) !== total || String(data.currency || 'NGN').toUpperCase() !== p.currency) return { ...base, ok: false }
   const meta = JSON.parse(p.meta || '{}')
+  let codeFirst = true
   const first = await transaction(async (t) => {
-    const r = await t.run("UPDATE purchases SET status = 'paid', paid_at = ? WHERE id = ? AND status <> 'paid'", now(), p.id)
+    const r = await t.run("UPDATE purchases SET status = 'paid', paid_at = ?, card_country = ? WHERE id = ? AND status <> 'paid'", now(), String(data.authorization?.country_code || '').slice(0, 2).toUpperCase(), p.id)
     if (!r.changes) return false
     await FULFIL[p.kind](t, p, meta)
+    if (meta.code) codeFirst = await spendCode(t, p, meta.code)
     // The founders' books: what VOIDAJ earned and what Paystack took. A
     // ticket's price is the host's money, so only VOIDAJ's share counts.
     const earned = p.kind === 'ticket' ? Number(p.share) : Number(p.amount)
     const today = new Date().toISOString().slice(0, 10)
     const add = (id, kind, category, amount, note) => t.run(`INSERT INTO finance_entries (id, kind, category, amount, currency, occurred_on, settled, note, created_by, created_at)
-      VALUES (?, ?, ?, ?, 'NGN', ?, 1, ?, NULL, ?) ON CONFLICT (id) DO NOTHING`, id, kind, category, amount, today, note, now())
+      VALUES (?, ?, ?, ?, ?, ?, 1, ?, NULL, ?) ON CONFLICT (id) DO NOTHING`, id, kind, category, amount, p.currency, today, note, now())
     if (earned > 0) await add(`fin-${p.id}`, 'revenue', REVENUE[p.kind], earned, `${p.label} (automatic, ${p.reference})`)
     if (earned > 0 && p.kind !== 'ticket') await add(`fee-${p.id}`, 'expense', 'payment_fees', Number(data.fees) > 0 ? Number(data.fees) : paystackFee(total), `Paystack fee, ${p.reference}`)
     return true
@@ -155,11 +193,19 @@ async function settlePurchase(reference, data) {
   if (first) {
     const buyer = await getUserById(p.user_id)
     if (buyer?.email) {
-      const mail = noticeEmail({ subject: `Receipt: ${money(total)} for ${p.label}`, name: buyer.name, heading: 'Payment received',
-        paragraphs: [`You paid ${money(total)} for ${p.label}.`], callout: { label: 'Reference', text: p.reference } })
+      const mail = noticeEmail({ subject: `Receipt: ${priceText(total, p.currency)} for ${p.label}`, name: buyer.name, heading: 'Payment received',
+        paragraphs: [`You paid ${priceText(total, p.currency)} for ${p.label}.`], callout: { label: 'Reference', text: p.reference } })
       guard.sendMail(buyer.email, mail.subject, mail.text, mail.html).catch(() => {})
     }
-    await AFTER[p.kind]?.(p, meta)
+    // Naira prices are much lower than most, so a plan or extra bought in
+    // naira with a card from another country is worth a look. It isn't
+    // blocked: plenty of Nigerians have foreign cards.
+    const card = String(data.authorization?.country_code || '').toUpperCase()
+    if (p.currency === 'NGN' && card && card !== 'NG' && ['plan', 'slot', 'addon'].includes(p.kind)) {
+      guard.sendMail(teamEmail(), 'Naira price paid with a card from another country', `${buyer?.name || 'Someone'} (${buyer?.handle || p.user_id}) bought ${p.label} at the Nigerian price with a card from ${card}.\n\nReference: ${p.reference}. If their account isn’t really in Nigeria, talk to them before their plan ends.`).catch(() => {})
+    }
+    await AFTER[p.kind]?.(p, meta, data)
+    if (meta.code) await codePaid(p, meta.code, codeFirst, data)
   }
   return { ...base, ok: true }
 }
@@ -169,31 +215,43 @@ onSettle({
 })
 
 // ── Plans ────────────────────────────────────────────────────────────
-sells('plan', {
-  fulfil: async (t, p, meta) => {
-    const row = await t.get('SELECT plan, plan_until, plan_queue FROM users WHERE id = ? FOR UPDATE', p.user_id)
-    const { plans } = await catalogue()
-    // More of the same is added to the end, a higher plan starts now and a
-    // lower one waits its turn (server/plan-time.js).
-    const next = addPlanTime(row, meta.plan, PERIODS[meta.period] * DAY, (id) => plans.find((x) => x.id === id)?.rank ?? 0, now())
-    await t.run('UPDATE users SET plan = ?, plan_until = ?, plan_queue = ?, plan_noticed = 0, plan_cancelled = 0 WHERE id = ?', next.plan, next.until, JSON.stringify(next.queue), p.user_id)
-  },
-})
+sells('plan', { fulfil: givePlan, after: (p, meta, data) => (meta.renew ? renewalAgreed(p, meta, data) : null) })
+// How long it lasts was fixed when they pressed Buy. Ones from before Dec 27
+// say `period` instead.
+const lasts = (meta) => meta.days ?? (meta.period === 'once' ? 0 : PERIODS[meta.period] ?? 30)
+const endOf = (days, from = now()) => (days ? Math.min(from + days * DAY, FOR_GOOD) : FOR_GOOD)
 sells('slot', {
   fulfil: (t, p, meta) => t.run('INSERT INTO extra_slots (id, user_id, entitlement, amount, until, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-    p.id, p.user_id, meta.entitlement, meta.quantity, now() + PERIODS[meta.period] * DAY, now()),
+    p.id, p.user_id, meta.entitlement, meta.quantity, endOf(lasts(meta)), now()),
 })
 sells('addon', {
   fulfil: async (t, p, meta) => {
     const row = await t.get('SELECT addons FROM users WHERE id = ? FOR UPDATE', p.user_id)
     const has = activeAddons(row, now())
-    await t.run('UPDATE users SET addons = ? WHERE id = ?', JSON.stringify({ ...has, [meta.addon]: Math.max(now(), Number(has[meta.addon]) || 0) + PERIODS.month * DAY }), p.user_id)
+    await t.run('UPDATE users SET addons = ? WHERE id = ?', JSON.stringify({ ...has, [meta.addon]: endOf(lasts(meta), Math.max(now(), Number(has[meta.addon]) || 0)) }), p.user_id)
   },
 })
 // Bumping again before it runs out moves it back to the top and adds the days.
 sells('bump', {
-  fulfil: (t, p) => t.run('UPDATE jobs SET bumped_at = ?, bumped_until = GREATEST(COALESCE(bumped_until, 0), ?) + ? WHERE id = ?', now(), now(), BUMP_DAYS * DAY, p.item_id),
+  fulfil: (t, p, meta) => t.run('UPDATE jobs SET bumped_at = ?, bumped_until = GREATEST(COALESCE(bumped_until, 0), ?) + ? WHERE id = ?', now(), now(), (lasts(meta) || 30) * DAY, p.item_id),
 })
+// Something sold on its own, if it's on sale: its settings and price.
+async function forSale(id, currency) {
+  const { buys, buysOn, limitsOn } = await catalogue()
+  const b = buys.find((x) => x.id === id)
+  if (!b || !b.on || !buysOn) return null
+  // More room is only worth something where there's a limit.
+  if (b.kind === 'slot' && !limitsOn && !ENTITLEMENTS.find((e) => e.id === b.of).always) return null
+  const price = await priceOf(priceIdOf(b), currency)
+  return price ? { ...b, price } : null
+}
+// Can this person buy it again? `until` is when the one they have ends.
+// Says why not, or returns nothing.
+async function notAgain(b, userId, itemId, until) {
+  if (b.again === 'ended' && until > now()) return until >= FOR_GOOD ? 'You already have this for good.' : 'You can buy this again once the one you have ends.'
+  if (b.again === 'once' && await q.get("SELECT 1 AS x FROM purchases WHERE user_id = ? AND kind = ? AND item_id = ? AND status = 'paid' LIMIT 1", userId, b.kind, itemId)) return 'This can only be bought once.'
+  return ''
+}
 onCron(async () => {
   // Someone whose plan ended with another waiting: move them onto it.
   for (const u of await q.all("SELECT id, plan, plan_until, plan_queue FROM users WHERE plan_until <= ? AND COALESCE(plan_queue, '[]') <> '[]' LIMIT 200", now())) {
@@ -201,7 +259,8 @@ onCron(async () => {
     await q.run('UPDATE users SET plan = ?, plan_until = ?, plan_queue = ?, plan_noticed = 0 WHERE id = ? AND plan_until = ?', a.plan || u.plan, a.until || u.plan_until, JSON.stringify(a.queue), u.id, u.plan_until)
   }
   const { plans } = await catalogue()
-  const rows = await q.all(`SELECT id, name, email, plan, plan_until FROM users WHERE plan_until IS NOT NULL AND plan_until > ? AND plan_until < ? AND COALESCE(plan_noticed, 0) = 0 AND COALESCE(plan_cancelled, 0) = 0 AND COALESCE(plan_queue, '[]') = '[]' AND deleted_at IS NULL LIMIT 100`, now(), now() + 3 * DAY)
+  const rows = await q.all(`SELECT id, name, email, plan, plan_until FROM users WHERE plan_until IS NOT NULL AND plan_until > ? AND plan_until < ? AND COALESCE(plan_noticed, 0) = 0 AND COALESCE(plan_cancelled, 0) = 0 AND COALESCE(plan_queue, '[]') = '[]' AND deleted_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM plan_renewals r WHERE r.user_id = users.id AND r.status <> 'off') LIMIT 100`, now(), now() + 3 * DAY)
   for (const u of rows) {
     const { changes } = await q.run('UPDATE users SET plan_noticed = 1 WHERE id = ? AND COALESCE(plan_noticed, 0) = 0', u.id)
     if (!changes || !u.email) continue
@@ -209,100 +268,152 @@ onCron(async () => {
       paragraphs: [`Your ${plans.find((p) => p.id === u.plan)?.name || ''} plan ends on ${new Date(Number(u.plan_until)).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}. You won’t be charged again unless you choose to renew it, in Settings → Subscription & Plans.`] })
     guard.sendMail(u.email, mail.subject, mail.text, mail.html).catch(() => {})
   }
+  // Someone may have paid and closed the page before we heard. Paystack is
+  // asked about each unfinished checkout, once after a while and once a day
+  // later, so nobody pays and gets nothing.
+  if (paymentsReady()) {
+    const { pending } = await paySafety()
+    for (const p of await q.all("SELECT id, reference FROM purchases WHERE status = 'pending' AND COALESCE(meta, '') NOT LIKE '%\"renewal\":true%' AND ((COALESCE(checks, 0) = 0 AND created_at < ?) OR (checks = 1 AND created_at < ?)) ORDER BY created_at LIMIT 25", now() - pending * 60000, now() - DAY)) {
+      try {
+        const d = await paystack(`/transaction/verify/${encodeURIComponent(p.reference)}`)
+        if (d?.status === 'success') await settlePurchase(p.reference, d)
+        await q.run('UPDATE purchases SET checks = COALESCE(checks, 0) + 1 WHERE id = ?', p.id)
+      } catch (e) { if ([400, 404].includes(e.status)) await q.run('UPDATE purchases SET checks = COALESCE(checks, 0) + 1 WHERE id = ?', p.id) }
+    }
+  }
+  await renewPlans({ priceOf, settle: settlePurchase })
   // Checkouts nobody finished.
   await q.run("UPDATE purchases SET status = 'expired' WHERE status = 'pending' AND created_at < ?", now() - 7 * DAY)
 })
 
 export function pricingRoutes(app, { requireAdmin, isFounder, audit }) {
+  planMoneyRoutes(app, { requireAdmin, priceOf, currencyFor })
   // What people see: plans with a price, and what an advert or a promoted
   // listing costs. An item with no price is left out (it's free for now).
-  app.get('/api/prices', async (_req, res) => {
-    const on = paymentsReady()
-    const all = on ? await allPrices() : {}
-    const paid = Object.fromEntries(Object.entries(all).filter(([, v]) => v > 0))
-    const { plans, limitsOn } = await catalogue()
+  app.get('/api/prices', async (req, res) => {
+    const currency = req.userRow ? currencyFor(req.userRow) : currencyOf(req.query.country)
+    const canPay = chargeable(currency)
+    const live = await livePrices(currency)
+    const sizes = sizesOn(await adSettings())
+    const { plans, limitsOn, plansOn, buys, buysOn, room } = await catalogue()
+    const onSale = plansOn ? plans.filter((p) => p.id !== 'basic' && p.onSale) : []
+    const sold = buys.filter((b) => b.on && buysOn && live[priceIdOf(b)] && (b.kind !== 'slot' || limitsOn || ENTITLEMENTS.find((e) => e.id === b.of).always))
+    for (const b of buys) if (!sold.includes(b)) delete live[priceIdOf(b)]
+    const item = (b) => ({ id: b.of, price: live[priceIdOf(b)], days: b.days, again: b.again })
+    const costs = (p) => ({ id: p.id, name: p.name, blurb: p.blurb, month: live[`plan_${p.id}_month`] || null, year: live[`plan_${p.id}_year`] || null })
     res.json({
-      enabled: on, prices: paid, adDays: AD_DAYS, adReach: AD_REACH, promoDays: PROMO_DAYS,
-      // Every plan side by side, the free one included, and extra room.
-      limitsOn,
-      entitlements: ENTITLEMENTS.map(({ id, kind, label, one, many, unit, always }) => ({ id, kind, label, one, many, unit, always: !!always })),
-      compare: plans.map((p) => ({ id: p.id, name: p.name, blurb: p.blurb, rank: p.rank, gives: p.gives, month: paid[`plan_${p.id}_month`] || null, year: paid[`plan_${p.id}_year`] || null }))
-        .filter((p) => p.id === 'basic' || plans.find((x) => x.id === p.id).onSale),
-      // Only sold while limits are on: until then there's nothing to add to.
-      slots: !limitsOn ? [] : SLOTS.map((e) => ({ id: e.id, label: e.label, one: e.one, month: paid[`slot_${e.id}_month`] || null, year: paid[`slot_${e.id}_year`] || null })).filter((e) => e.month || e.year),
-      addons: ADDONS.filter((e) => paid[`addon_${e.id}_month`]).map((e) => ({ id: e.id, name: e.addon, about: e.about, month: paid[`addon_${e.id}_month`] })),
-      plans: plans.filter((p) => p.id !== 'basic' && p.onSale).map((p) => ({ id: p.id, name: p.name, blurb: p.blurb, month: paid[`plan_${p.id}_month`] || null, year: paid[`plan_${p.id}_year`] || null }))
-        .filter((p) => p.month || p.year),
+      // `prices` and `plans` are only what can be bought now; `compare`,
+      // `slots` and `addons` show the price either way.
+      enabled: paymentsReady(), currency, canPay, prices: canPay ? live : {}, adDays: AD_DAYS, adReach: AD_REACH, adSizes: sizes.length > 1 ? sizes : [], promoDays: PROMO_DAYS,
+      limitsOn, room,
+      entitlements: ENTITLEMENTS.filter((e) => !e.soon).map(({ id, kind, label, one, many, unit, always }) => ({ id, kind, label, one, many, unit, always: !!always })),
+      compare: [plans[0], ...onSale].map((p) => ({ ...costs(p), rank: p.rank, gives: p.gives })),
+      slots: sold.filter((b) => b.kind === 'slot').map((b) => { const e = ENTITLEMENTS.find((x) => x.id === b.of); return { ...item(b), qty: b.qty, label: e.label, one: e.one, many: e.many } }),
+      addons: sold.filter((b) => b.kind === 'addon').map((b) => ({ ...item(b), name: b.name, about: ENTITLEMENTS.find((x) => x.id === b.of).about })),
+      bumpDays: Object.fromEntries(buys.filter((b) => b.kind === 'bump').map((b) => [b.of, b.days])),
+      plans: canPay ? onSale.map(costs).filter((p) => p.month || p.year) : [],
     })
   })
 
   app.post('/api/plans/checkout', requireAuth, async (req, res) => {
-    const plan = (await catalogue()).plans.find((p) => p.id === req.body?.plan && p.id !== 'basic' && p.onSale)
+    const { plans, plansOn } = await catalogue()
+    const plan = plans.find((p) => p.id === req.body?.plan && p.id !== 'basic' && p.onSale)
     const period = PERIODS[req.body?.period] ? req.body.period : null
     if (!plan || !period) return err(res, 400, 'Pick a plan, and a month or a year.')
-    const amount = await priceOf(`plan_${plan.id}_${period}`)
-    if (!amount) return err(res, 503, 'That plan isn’t on sale yet.')
+    const currency = currencyFor(req.userRow)
+    const amount = await priceOf(`plan_${plan.id}_${period}`, currency)
+    const renew = req.body.renew === true
+    if (renew && await switchedOff('renewals')) return err(res, 503, 'Automatic renewal is paused. Untick it to pay just this once.')
+    if (!amount || !plansOn) return err(res, 503, 'That plan isn’t on sale yet.')
+    if (await beingCharged(req.userId)) return err(res, 409, 'Your automatic renewal is going through right now. Look again in a few minutes.')
     if (await guard.over(`buy:${req.userId}`, { max: 20, windowMs: 3600000 })) return err(res, 429, 'That’s a lot of attempts. Try again in a while.')
     await guard.record(`buy:${req.userId}`)
     try {
-      const c = await checkout(req, { kind: 'plan', itemId: plan.id, amount, meta: { plan: plan.id, period }, back: '/settings/plan', label: `VOIDAJ ${plan.name}, one ${period}` })
+      // What's left of the plan they have, if they'd rather it came off now
+      // than waited for afterwards.
+      const credit = req.body.credit === true ? await creditFor(req.userRow, plan.id, amount, currency) : null
+      const c = await checkout(req, { kind: 'plan', itemId: plan.id, amount: amount - (credit?.amount || 0), currency,
+        meta: { plan: plan.id, period, ...(credit ? { credit } : {}), ...(renew ? { renew: { amount, words: renewalWords(plan.name, period, amount, currency), at: now() } } : {}) }, back: '/settings/plan', label: `VOIDAJ ${plan.name}, one ${period}` })
       res.json(await c.start())
     } catch (e) { err(res, e.status || 500, e.message) }
   })
   // Extra room without changing plan (Nuel, Dec 24: "Additional purchases").
   app.post('/api/slots/checkout', requireAuth, async (req, res) => {
-    const e = SLOTS.find((x) => x.id === req.body?.entitlement)
-    const period = PERIODS[req.body?.period] ? req.body.period : null
-    const quantity = Number(req.body?.quantity ?? 1)
-    if (!e || !period || !Number.isInteger(quantity) || quantity < 1 || quantity > 20) return err(res, 400, 'Pick what you need more of, how many (up to 20), and a month or a year.')
-    const each = await priceOf(`slot_${e.id}_${period}`)
-    if (!each || !(await catalogue()).limitsOn) return err(res, 503, 'That isn’t on sale yet.')
+    const e = ENTITLEMENTS.find((x) => x.slots && x.id === req.body?.entitlement)
+    const packs = Number(req.body?.quantity ?? 1)
+    if (!e || !Number.isInteger(packs) || packs < 1 || packs > 20) return err(res, 400, 'Pick what you need more of, and how many (up to 20).')
+    const currency = currencyFor(req.userRow)
+    const b = await forSale(`slot_${e.id}`, currency)
+    if (!b) return err(res, 503, 'That isn’t on sale yet.')
+    const quantity = packs * b.qty
+    const { room } = await catalogue()
+    const left = Math.max(0, room[e.id].max - (await entitlementsFor(req.userRow))[e.id])
+    if (quantity > left) return err(res, 400, left ? `The most anyone can have is ${room[e.id].max} ${e.many}. You can add ${left} more.` : `You already have room for ${room[e.id].max} ${e.many}, the most anyone can have.`)
+    const has = await q.get('SELECT MAX(until) AS until FROM extra_slots WHERE user_id = ? AND entitlement = ?', req.userId, e.id)
+    const no = await notAgain(b, req.userId, e.id, Number(has?.until) || 0) || (b.again !== 'any' && packs > 1 ? 'You can buy one of these at a time.' : '')
+    if (no) return err(res, 409, no)
     if (await guard.over(`buy:${req.userId}`, { max: 20, windowMs: 3600000 })) return err(res, 429, 'That’s a lot of attempts. Try again in a while.')
     await guard.record(`buy:${req.userId}`)
     try {
-      const c = await checkout(req, { kind: 'slot', itemId: e.id, amount: each * quantity, meta: { entitlement: e.id, period, quantity }, back: '/settings/plan', label: `${quantity} more ${quantity === 1 ? e.one : e.many}, one ${period}` })
+      const c = await checkout(req, { kind: 'slot', itemId: e.id, amount: b.price * packs, currency, meta: { entitlement: e.id, days: b.days, quantity }, back: '/settings/plan', label: `${quantity} more ${quantity === 1 ? e.one : e.many}, ${LASTS[b.days]}` })
       res.json(await c.start())
     } catch (x) { err(res, x.status || 500, x.message) }
   })
   app.post('/api/addons/checkout', requireAuth, async (req, res) => {
-    const e = ADDONS.find((x) => x.id === req.body?.addon)
+    const e = ENTITLEMENTS.find((x) => x.addon && x.id === req.body?.addon)
     if (!e) return err(res, 400, 'Pick one of the extras.')
-    const amount = await priceOf(`addon_${e.id}_month`)
-    if (!amount) return err(res, 503, 'That isn’t on sale yet.')
+    const currency = currencyFor(req.userRow)
+    const b = await forSale(`addon_${e.id}`, currency)
+    if (!b) return err(res, 503, 'That isn’t on sale yet.')
     const plan = await planOf(req.userRow)
     if (plan.gives[e.id]) return err(res, 409, `You already have this with ${plan.name}.`)
+    const until = Number(activeAddons(req.userRow)[e.id]) || 0
+    const no = until >= FOR_GOOD ? 'You already have this for good.' : await notAgain(b, req.userId, e.id, until)
+    if (no) return err(res, 409, no)
     if (await guard.over(`buy:${req.userId}`, { max: 20, windowMs: 3600000 })) return err(res, 429, 'That’s a lot of attempts. Try again in a while.')
     await guard.record(`buy:${req.userId}`)
     try {
-      const c = await checkout(req, { kind: 'addon', itemId: e.id, amount, meta: { addon: e.id }, back: '/settings/plan', label: `${e.addon}, one month` })
+      const c = await checkout(req, { kind: 'addon', itemId: e.id, amount: b.price, currency, meta: { addon: e.id, days: b.days }, back: '/settings/plan', label: `${e.addon}, ${LASTS[b.days]}` })
       res.json(await c.start())
     } catch (x) { err(res, x.status || 500, x.message) }
   })
   app.post('/api/jobs/:id/bump', requireAuth, async (req, res) => {
-    const job = await q.get('SELECT id, title, kind, status, poster_id FROM jobs WHERE id = ?', String(req.params.id).slice(0, 80))
+    const job = await q.get('SELECT id, title, kind, status, poster_id, bumped_until FROM jobs WHERE id = ?', String(req.params.id).slice(0, 80))
     if (!job || job.poster_id !== req.userId) return err(res, 404, 'Listing not found.')
     if (job.status !== 'open') return err(res, 400, 'Only an open listing can be bumped up.')
     const kind = job.kind === 'service' ? 'service' : 'job'
-    const amount = await priceOf(`bump_${kind}`)
-    if (!amount) return err(res, 503, 'That isn’t on sale yet.')
+    // A free bump from Journey, only when they chose to use it.
+    if (req.body?.reward) {
+      const credit = await useCredit(req.userId, 'bump', job.title)
+      if (!credit) return err(res, 409, 'You don’t have a free bump to use.')
+      const days = (await catalogue()).buys.find((x) => x.id === `bump_${kind}`)?.days || 30
+      try { await q.run('UPDATE jobs SET bumped_at = ?, bumped_until = GREATEST(COALESCE(bumped_until, 0), ?) + ? WHERE id = ?', now(), now(), days * DAY, job.id) } catch (e) { await giveBack(credit); throw e }
+      return res.json({ ok: true, bumped: true })
+    }
+    const currency = currencyFor(req.userRow)
+    const b = await forSale(`bump_${kind}`, currency)
+    if (!b) return err(res, 503, 'That isn’t on sale yet.')
+    const no = await notAgain(b, req.userId, job.id, Number(job.bumped_until) || 0)
+    if (no) return err(res, 409, no)
     if (await guard.over(`buy:${req.userId}`, { max: 20, windowMs: 3600000 })) return err(res, 429, 'That’s a lot of attempts. Try again in a while.')
     await guard.record(`buy:${req.userId}`)
     try {
       const back = kind === 'service' ? `/services?view=mine&s=${encodeURIComponent(job.id)}` : `/jobs?job=${encodeURIComponent(job.id)}`
-      const c = await checkout(req, { kind: 'bump', itemId: job.id, amount, back, label: `Bumping up “${job.title}”, ${BUMP_DAYS} days` })
+      const c = await checkout(req, { kind: 'bump', itemId: job.id, amount: b.price, currency, meta: { days: b.days }, back, label: `Bumping up “${job.title}”, ${LASTS[b.days]}` })
       res.json(await c.start())
     } catch (e) { err(res, e.status || 500, e.message) }
   })
-  // Nothing renews by itself, so cancelling keeps the time already paid for
-  // and stops the reminder to renew.
+  // Cancelling keeps the time already paid for, and stops the reminder and
+  // any automatic renewal. Changing their mind doesn't switch that back on.
   app.post('/api/plans/cancel', requireAuth, async (req, res) => {
     if (!activePlan(req.userRow).plan) return err(res, 400, 'You’re on the free plan.')
     await q.run('UPDATE users SET plan_cancelled = ? WHERE id = ?', req.body?.cancelled === false ? 0 : 1, req.userId)
+    if (req.body?.cancelled !== false) await stopRenewal(req.userId)
     res.json({ ok: true })
   })
   app.get('/api/me/plan', requireAuth, async (req, res) => {
     const u = await selfUser(await getUserById(req.userId))
-    const rows = await q.all("SELECT label, amount, fee, share, paid_at, reference FROM purchases WHERE user_id = ? AND status = 'paid' ORDER BY paid_at DESC LIMIT 50", req.userId)
+    const rows = await q.all("SELECT label, amount, fee, share, currency, paid_at, reference FROM purchases WHERE user_id = ? AND status = 'paid' ORDER BY paid_at DESC LIMIT 50", req.userId)
     const row = await getUserById(req.userId)
     const { plans, limitsOn } = await catalogue()
     const a = activePlan(row)
@@ -310,55 +421,88 @@ export function pricingRoutes(app, { requireAdmin, isFounder, audit }) {
     const { extra, ...allowances } = await entitlementsFor(row)
     const lastPlan = await q.get("SELECT meta FROM purchases WHERE user_id = ? AND kind = 'plan' AND status = 'paid' AND item_id = ? ORDER BY paid_at DESC LIMIT 1", req.userId, a.plan || '')
     let from = a.until
+    // What moving up would take off each plan's price today.
+    const currency = currencyFor(row)
+    const credits = {}
+    if (a.plan) for (const p of plans) for (const period of ['month', 'year']) {
+      const price = p.onSale && await priceOf(`plan_${p.id}_${period}`, currency)
+      const c = price && await creditFor(row, p.id, price, currency)
+      if (c) credits[`${p.id}_${period}`] = c.amount
+    }
     res.json({
+      renewal: await myRenewal(req.userId), card: await cardLine(req.userId), credits, renewals: !(await switchedOff('renewals')), codes: !(await switchedOff('codes')),
       name: name(a.plan || 'basic'), cancelled: !!a.plan && !!row.plan_cancelled, limitsOn, allowances, extra, usage: await usageOf(req.userId),
       period: a.plan && lastPlan ? JSON.parse(lastPlan.meta || '{}').period || null : null,
       next: a.queue.map((x) => { const start = from; from += x.ms; return { plan: x.plan, name: name(x.plan), from: start, until: from } }),
-      slots: (await q.all('SELECT entitlement, amount, until FROM extra_slots WHERE user_id = ? AND until > ? ORDER BY until', req.userId, now())).map((s) => ({ id: s.entitlement, amount: s.amount, until: Number(s.until) })),
+      slots: (await q.all('SELECT entitlement, amount, until FROM extra_slots WHERE user_id = ? AND until > ? ORDER BY until', req.userId, now())).map((s) => ({ id: s.entitlement, amount: s.amount, until: Number(s.until) >= FOR_GOOD ? null : Number(s.until) })),
       addons: Object.fromEntries(Object.entries(activeAddons(row)).map(([id, until]) => [id, Number(until)])), planHas: (await planOf(row)).gives,
-      plan: u.plan, planUntil: u.planUntil, user: u, purchases: rows.map((r) => ({ label: r.label, total: Number(r.amount) + Number(r.fee) + Number(r.share), paidAt: Number(r.paid_at), reference: r.reference })) })
+      plan: u.plan, planUntil: u.planUntil, user: u, purchases: rows.map((r) => ({ label: r.label, total: Number(r.amount) + Number(r.fee) + Number(r.share), currency: r.currency || 'NGN', paidAt: Number(r.paid_at), reference: r.reference })) })
   })
 
   // ── Admin → Prices & Plans ──
   const ticketRates = async () => (await q.all(`SELECT r.*, e.title AS event_title, u.name AS host_name, u.handle AS host_handle FROM ticket_rates r
     LEFT JOIN events e ON r.scope = 'event' AND e.id = r.ref_id LEFT JOIN users u ON r.scope = 'host' AND u.id = r.ref_id ORDER BY r.created_at DESC`))
     .map((r) => ({ scope: r.scope, ref: r.ref_id, kind: r.kind, percent: r.percent, note: r.note || '', name: r.scope === 'event' ? r.event_title || 'Deleted event' : r.host_name || 'Former member', handle: r.host_handle || '' }))
-  const view = async (req) => ({
-    founder: isFounder(req.userRow), enabled: paymentsReady(), items: (await priceItems()).map((i) => ({ ...i, suggest: SUGGESTED[i.id] || null })), ticketRates: await ticketRates(), hostPaysShare: (await catalogue()).hostPaysShare, prices: await allPrices(), plans: (await catalogue()).plans, limitsOn: (await catalogue()).limitsOn, entitlements: ENTITLEMENTS, adDays: AD_DAYS, adReach: AD_REACH,
+  // Prices are one currency at a time (?currency=CAD); plans and limits are
+  // the same everywhere, and so is the ticket commission.
+  const view = async (req) => {
+    const currency = cleanCurrency(req.query.currency || req.body?.currency) || 'NGN'
+    const { plans, limitsOn, plansOn, buys, buysOn, hostPaysShare, room } = await catalogue()
+    const saved = await allPrices(currency)
+    const list = PRICE_LIST[currency] || {}
+    return {
+    founder: isFounder(req.userRow), enabled: paymentsReady(), currency, canPay: chargeable(currency),
+    currencies: CURRENCIES,
+    items: (await priceItems()).filter((i) => currency === 'NGN' || !i.percent).map((i) => ({ ...i, suggest: suggested(i.id, currency), listed: FREE_UNTIL_SAVED.test(i.id) ? null : list[i.id] ?? null })),
+    ticketRates: await ticketRates(), hostPaysShare, prices: saved, plans, defaults: DEFAULTS, room, roomDefaults: ROOM, limitsOn, plansOn, buysOn, buys: buys.map((b) => ({ ...b, price: priceIdOf(b) })), buysDefaults: BUYS, buyDays: BUY_DAYS, buyAgain: BUY_AGAIN, groups: GROUPS, entitlements: ENTITLEMENTS, adDays: AD_DAYS, adReach: AD_REACH, adSizes: AD_SIZES, adSettings: await adSettings(),
     subscribers: Object.fromEntries((await q.all('SELECT plan, COUNT(*)::int AS n FROM users WHERE plan_until > ? AND deleted_at IS NULL GROUP BY plan', now())).map((r) => [r.plan, r.n])),
-  })
+    }
+  }
   app.get('/api/admin/prices', requireAuth, requireAdmin, async (req, res) => res.json(await view(req)))
   // { prices: { ad_city_7: '5,000', plan_pro_month: '' } }: '' takes a price off.
   app.put('/api/admin/prices', requireAuth, requireAdmin, async (req, res) => {
     if (!isFounder(req.userRow)) return err(res, 403, 'Only founders can change prices.')
     const input = req.body?.prices && typeof req.body.prices === 'object' ? req.body.prices : {}
+    const currency = req.body?.currency ? cleanCurrency(req.body.currency) : 'NGN'
+    if (!currency) return err(res, 400, 'Pick a currency.')
     const changes = []
     const ITEM = await itemsById()
     for (const [id, raw] of Object.entries(input)) {
       const item = ITEM[id]
-      if (!item) continue
+      if (!item || (item.percent && currency !== 'NGN')) continue
       const text = String(raw ?? '').trim()
-      if (!text) { changes.push([id, null]); continue }
+      // Emptying one takes it off sale, so the price list doesn't put it back.
+      if (!text) { changes.push([id, PRICE_LIST[currency]?.[id] && !FREE_UNTIL_SAVED.test(id) ? 0 : null]); continue }
       let amount
       if (item.percent) {
         const n = Number(text.replace('%', ''))
         if (!Number.isFinite(n) || n < 0 || n > 30) return err(res, 400, `${item.label}: enter a percentage from 0 to 30.`)
         amount = Math.round(n * 100)
       } else {
-        amount = parseAmount(text)
-        if (amount === null) return err(res, 400, `${item.label}: enter an amount like 5,000. The least is ₦100.`)
+        amount = currency === 'NGN' ? parseAmount(text) : /^\d{1,3}(,?\d{3})*(\.\d{1,2})?$/.test(text) ? Math.round(Number(text.replace(/,/g, '')) * 100) : null
+        if (amount === null || amount < 50 || amount > 1e11) return err(res, 400, currency === 'NGN' ? `${item.label}: enter an amount like 5,000. The least is ₦100.` : `${item.label}: enter an amount like 4.99.`)
       }
       changes.push([id, amount])
     }
     if (!changes.length) return err(res, 400, 'Nothing to change.')
     await transaction(async (t) => {
       for (const [id, amount] of changes) {
-        if (amount === null) await t.run('DELETE FROM prices WHERE id = ?', id)
+        if (amount === null) await t.run('DELETE FROM prices WHERE id = ?', keyOf(id, currency))
         else await t.run(`INSERT INTO prices (id, amount, updated_by, updated_at) VALUES (?, ?, ?, ?)
-          ON CONFLICT (id) DO UPDATE SET amount = EXCLUDED.amount, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`, id, amount, req.userId, now())
+          ON CONFLICT (id) DO UPDATE SET amount = EXCLUDED.amount, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`, keyOf(id, currency), amount, req.userId, now())
       }
     })
-    await audit(q, req, 'prices.changed', changes.map(([id, a]) => `${id} ${a === null ? 'removed' : ITEM[id].percent ? `${a / 100}%` : money(a)}`).join(', ').slice(0, 480))
+    await audit(q, req, 'prices.changed', changes.map(([id, a]) => `${id} ${!a ? 'removed' : ITEM[id].percent ? `${a / 100}%` : priceText(a, currency)}`).join(', ').slice(0, 480))
+    res.json(await view(req))
+  })
+
+  // How much more the bigger adverts cost, what they're called, the pop-up.
+  app.put('/api/admin/ad-settings', requireAuth, requireAdmin, async (req, res) => {
+    if (!isFounder(req.userRow)) return err(res, 403, 'Only founders can change adverts.')
+    let next
+    try { next = cleanAdSettings(req.body || {}, await adSettings()) } catch (e) { return err(res, 400, e.message) }
+    await q.run("INSERT INTO site_settings (id, value) VALUES ('ads', ?) ON CONFLICT (id) DO UPDATE SET value = EXCLUDED.value", JSON.stringify(next))
+    await audit(q, req, 'prices.changed', `adverts: ${JSON.stringify(next)}`.slice(0, 480))
     res.json(await view(req))
   })
 
@@ -371,7 +515,7 @@ export function pricingRoutes(app, { requireAdmin, isFounder, audit }) {
     if (!['host', 'event'].includes(scope) || !['managed', 'agreed'].includes(kind)) return err(res, 400, 'Pick an organiser or an event, and a rate.')
     const who = String(req.body.who || '').trim().split(/[?#]/)[0].replace(/\/+$/, '').split('/').pop().slice(0, 80)
     const row = !who ? null : scope === 'event'
-      ? await q.get('SELECT id, title AS name FROM events WHERE id = ? AND removed_at IS NULL', who)
+      ? await q.get('SELECT id, title AS name FROM events WHERE id = ? AND removed_at IS NULL AND suspended_at IS NULL', who)
       : await q.get('SELECT id, name FROM users WHERE LOWER(handle) = LOWER(?) AND deleted_at IS NULL', `@${who.replace(/^@/, '')}`)
     if (!row) return err(res, 404, scope === 'event' ? 'We couldn’t find that event. Paste its link.' : 'We couldn’t find that member. Type their @username.')
     let percent = null
@@ -397,7 +541,7 @@ export function pricingRoutes(app, { requireAdmin, isFounder, audit }) {
   // Names, blurbs and allowances of plans, new plans, and the limits switch.
   app.put('/api/admin/plans', requireAuth, requireAdmin, async (req, res) => {
     if (!isFounder(req.userRow)) return err(res, 403, 'Only founders can change plans.')
-    const { plans } = await catalogue()
+    const { plans, room, buys, buysOn } = await catalogue()
     const save = []
     try {
       for (const p of Array.isArray(req.body?.plans) ? req.body.plans.slice(0, 20) : []) {
@@ -418,8 +562,11 @@ export function pricingRoutes(app, { requireAdmin, isFounder, audit }) {
         // Starts off sale and as the free plan, for a founder to fill in.
         save.push({ id, name, rank: Math.max(...plans.map((p) => p.rank)) + 10, blurb: '', onSale: false, gives: plans[0].gives })
       }
+      if (req.body?.room) save.push({ id: '_room', name: '', rank: 0, blurb: '', onSale: false, gives: cleanRoom(req.body.room, room) })
+      if (req.body?.buys || typeof req.body?.buysOn === 'boolean') save.push({ id: '_buys', name: '', rank: 0, blurb: '', onSale: req.body.buysOn ?? buysOn, gives: cleanBuys(req.body.buys, buys) })
     } catch (e) { return err(res, 400, e.message) }
     if (typeof req.body?.limitsOn === 'boolean') save.push({ id: '_limits', name: '', rank: 0, blurb: '', onSale: req.body.limitsOn, gives: {} })
+    if (typeof req.body?.plansOn === 'boolean') save.push({ id: '_plans', name: '', rank: 0, blurb: '', onSale: req.body.plansOn, gives: {} })
     if (typeof req.body?.hostPaysShare === 'boolean') save.push({ id: '_ticket_share', name: '', rank: 0, blurb: '', onSale: req.body.hostPaysShare, gives: {} })
     if (!save.length) return err(res, 400, 'Nothing to change.')
     await transaction(async (t) => {
@@ -430,7 +577,7 @@ export function pricingRoutes(app, { requireAdmin, isFounder, audit }) {
       }
     })
     forgetPlans()
-    await audit(q, req, 'plans.changed', save.map((p) => (p.id === '_limits' ? `limits ${p.onSale ? 'on' : 'off'}` : p.id === '_ticket_share' ? `ticket commission from the ${p.onSale ? 'organiser' : 'buyer'}` : `${p.name} ${JSON.stringify(p.gives)}`)).join('; ').slice(0, 480))
+    await audit(q, req, 'plans.changed', save.map((p) => (p.id === '_plans' ? `subscriptions ${p.onSale ? 'on' : 'off'}` : p.id === '_buys' ? `single purchases ${p.onSale ? 'on' : 'off'} ${JSON.stringify(p.gives)}` : p.id === '_limits' ? `limits ${p.onSale ? 'on' : 'off'}` : p.id === '_ticket_share' ? `ticket commission from the ${p.onSale ? 'organiser' : 'buyer'}` : p.id === '_room' ? `most and how often ${JSON.stringify(p.gives)}` : `${p.name} ${JSON.stringify(p.gives)}`)).join('; ').slice(0, 480))
     res.json(await view(req))
   })
 

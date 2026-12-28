@@ -1,6 +1,5 @@
 // Referral unlocks in the app (server/unlocks.js has the rules). Extras
-// open at 5, 15, 30 and 50 active friends, or at the matching citizen
-// level. The server decides; this only shows what's open and what's locked.
+// open at the first levels of VOIDAJ Journey. The server decides; this only shows what's open and what's locked.
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useApp } from './state.jsx'
@@ -42,7 +41,7 @@ export function LockedNote({ name, tierName, friends, compact = false }) {
       <Icon name="lock" size={compact ? 13 : 15} />
       <span>
         <b>{name} unlocks at {tierName}.</b>{' '}
-        Bring {friends} active friends to VOIDAJ, or reach {tierName} as a citizen.{' '}
+        Bring {friends} active friends to VOIDAJ, or reach {tierName} by taking part.{' '}
         <Link to="/invite">See how</Link>
       </span>
     </div>

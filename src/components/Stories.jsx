@@ -2,15 +2,17 @@
 // Nuel: "introduce individual status upload". A row of rings at the top
 // of Home, like the mockup's "Add Story" row. Each person's statuses play
 // one after another, five seconds each; tap the right side to skip, the
-// left to go back. A status is a photo or a line of text on a gradient,
-// and it disappears after 24 hours.
+// left to go back. A status is a photo, a video of up to 30 seconds or some
+// text on a gradient, and it disappears after 24 hours. People you follow,
+// who follow you or who you've chatted with see it, and nobody else.
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
 import { Avatar } from './bits.jsx'
-import { compressPhoto } from './Media.jsx'
+import { compressPhoto, videoTypeOf } from './Media.jsx'
+import { uploadBlob, withRetry } from '../upload.js'
 import { useUnlocks, LockedNoteFor } from '../unlocks.jsx'
 import { Overlay } from './Overlay.jsx'
 
@@ -30,6 +32,10 @@ const EXTRA_BACKGROUNDS = [
   'linear-gradient(135deg, #BE123C, #7C3AED)',
 ]
 const STEP_MS = 5000
+const TEXT_MAX = 500
+const VIDEO_S = 30
+// Long enough to read: five seconds, and more for longer words.
+const readFor = (s) => Math.min(20000, Math.max(STEP_MS, (s?.text?.length || 0) * 55))
 // Quick reactions on someone's status (Nuel, Nov 27).
 const REACTIONS = ['❤️', '😂', '😮', '😢', '🔥', '👏']
 
@@ -95,6 +101,7 @@ export function StoriesRow() {
 // The ring shows their latest photo if there is one, otherwise their face.
 function StoryThumb({ group }) {
   const last = group.statuses[group.statuses.length - 1]
+  if (last.video) return <video className="story-thumb" src={`${last.video}#t=0.1`} preload="metadata" muted playsInline />
   if (last.image) return <img className="story-thumb" src={last.image} alt="" loading="lazy" />
   return <Avatar user={group.user} size={58} />
 }
@@ -128,14 +135,28 @@ function StoryViewer({ groups, start, onClose, onAdd }) {
   // Count each one as seen.
   useEffect(() => { if (status && user && !group.mine) api.viewStatus(status.id).catch(() => {}) }, [status?.id]) // eslint-disable-line
 
+  // A video sets its own pace; photos and words use the clock below.
+  const video = useRef(null)
+  const [length, setLength] = useState(0)
+  const [quiet, setQuiet] = useState(false)
+  const lasts = status?.video ? length || VIDEO_S * 1000 : readFor(status)
+  useEffect(() => { setLength(0) }, [status?.id])
+  useEffect(() => {
+    const v = video.current
+    if (!v) return
+    // Without a tap first, some phones only play a video that makes no sound.
+    if (paused) v.pause()
+    else v.play().catch(() => { v.muted = true; setQuiet(true); v.play().catch(() => {}) })
+  }, [status?.id, paused])
+
   // The progress bar and auto-advance.
   const tick = useRef(null)
   useEffect(() => {
-    if (paused || !status) return
+    if (paused || !status || status.video) return
     const began = Date.now() - elapsed
     tick.current = setInterval(() => {
       const e = Date.now() - began
-      if (e >= STEP_MS) { clearInterval(tick.current); next() } else setElapsed(e)
+      if (e >= lasts) { clearInterval(tick.current); next() } else setElapsed(e)
     }, 50)
     return () => clearInterval(tick.current)
   }, [g, i, paused]) // eslint-disable-line
@@ -155,14 +176,19 @@ function StoryViewer({ groups, start, onClose, onAdd }) {
 
   return (
     <div className="story-viewer" role="dialog" aria-label={`${group.user.name}’s status`}>
-      <div className="story-stage" style={status.image ? undefined : { background: status.bg || BACKGROUNDS[0] }}
+      <div className="story-stage" style={status.image || status.video ? undefined : { background: status.bg || BACKGROUNDS[0] }}
         onPointerDown={() => setHolding(true)} onPointerUp={() => setHolding(false)} onPointerLeave={() => setHolding(false)}>
         {status.image && <img className="story-photo" src={status.image} alt="" />}
-        {status.text && <p className={`story-text ${status.image ? 'caption' : ''}`}>{status.text}</p>}
+        {status.video && (
+          <video key={`video-${status.id}`} ref={video} className="story-photo" src={status.video} playsInline muted={quiet} preload="auto"
+            onLoadedMetadata={(e) => setLength((Number.isFinite(e.target.duration) ? e.target.duration : VIDEO_S) * 1000)}
+            onTimeUpdate={(e) => setElapsed(e.target.currentTime * 1000)} onEnded={next} onError={() => setTimeout(next, 1500)} />
+        )}
+        {status.text && <p className={`story-text ${status.image || status.video ? 'caption' : ''} ${status.text.length > 160 ? 'long' : ''}`}>{status.text}</p>}
 
         <div className="story-bars">
           {group.statuses.map((s, n) => (
-            <span key={s.id}><i style={{ width: n < i ? '100%' : n === i ? `${(elapsed / STEP_MS) * 100}%` : '0%' }} /></span>
+            <span key={s.id}><i style={{ width: n < i ? '100%' : n === i ? `${Math.min(100, (elapsed / lasts) * 100)}%` : '0%' }} /></span>
           ))}
         </div>
         <div className="story-head">
@@ -171,6 +197,7 @@ function StoryViewer({ groups, start, onClose, onAdd }) {
             <span><b>{group.mine ? 'You' : group.user.name}</b><em>{status.ago} ago</em></span>
           </button>
           <div className="story-tools">
+            {status.video && <button onClick={() => setQuiet((x) => !x)} aria-label={quiet ? 'Turn sound on' : 'Turn sound off'}><Icon name={quiet ? 'volume-off' : 'volume'} size={18} /></button>}
             {group.mine && <button onClick={onAdd} aria-label="Add another status"><Icon name="plus" size={18} /></button>}
             {group.mine && <button onClick={remove} aria-label="Delete this status"><Icon name="trash" size={18} /></button>}
             <button onClick={onClose} aria-label="Close"><Icon name="x" size={20} /></button>
@@ -252,6 +279,8 @@ function SeenBy({ statusId, onOpen }) {
 function AddStatus({ onClose, onPosted }) {
   const fileRef = useRef(null)
   const [image, setImage] = useState('')
+  const [video, setVideo] = useState('')
+  const [uploading, setUploading] = useState('')
   const [text, setText] = useState('')
   const [bg, setBg] = useState(BACKGROUNDS[0])
   const [busy, setBusy] = useState(false)
@@ -266,12 +295,28 @@ function AddStatus({ onClose, onPosted }) {
     e.target.value = ''
     if (!f) return
     setError('')
-    try { setImage((await compressPhoto(f)).src) } catch (err) { setError(err.message) }
+    if (/^video\//.test(f.type) || videoTypeOf(f)) return pickVideo(f)
+    try { setImage((await compressPhoto(f)).src); setVideo('') } catch (err) { setError(err.message) }
+  }
+  const pickVideo = async (f) => {
+    const url = URL.createObjectURL(f)
+    const seconds = await new Promise((resolve) => {
+      const v = document.createElement('video')
+      v.preload = 'metadata'
+      v.onloadedmetadata = () => resolve(v.duration)
+      v.onerror = () => resolve(0)
+      v.src = url
+    })
+    URL.revokeObjectURL(url)
+    if (seconds > VIDEO_S + 0.5) return setError(`Status videos can be up to ${VIDEO_S} seconds. This one is ${Math.round(seconds)}.`)
+    setUploading('Uploading video…')
+    try { setVideo(await withRetry('Uploading video', () => uploadBlob(f, videoTypeOf(f) || f.type, 'status'))); setImage('') } catch (err) { setError(err.message) }
+    setUploading('')
   }
   const share = async () => {
-    if (busy || (!image && !text.trim())) return
+    if (busy || (!image && !video && !text.trim())) return
     setBusy(true); setError('')
-    try { await api.postStatus({ image, text, bg: image ? '' : bg, ...(extras && keepFor === 48 ? { keepFor: 48 } : {}) }); onPosted() }
+    try { await api.postStatus({ image, video, text, bg: image || video ? '' : bg, ...(extras && keepFor === 48 ? { keepFor: 48 } : {}) }); onPosted() }
     catch (err) { setError(err.message) }
     setBusy(false)
   }
@@ -280,16 +325,17 @@ function AddStatus({ onClose, onPosted }) {
     <Overlay onClick={onClose}>
       <div className="card modal-card status-composer" onClick={(e) => e.stopPropagation()}>
         <div className="side-card-head"><Icon name="plus-circle" size={16} /> New status <span className="meta-dim">· disappears after {extras ? keepFor : 24} hours</span></div>
-        <div className="status-preview" style={image ? undefined : { background: bg }}>
+        <div className="status-preview" style={image || video ? undefined : { background: bg }}>
           {image && <img src={image} alt="" />}
-          <textarea value={text} onChange={(e) => setText(e.target.value.slice(0, 240))} rows={image ? 2 : 4}
-            placeholder={image ? 'Add a caption…' : 'What’s on your mind?'} className={image ? 'caption' : ''} autoFocus />
+          {video && <video src={`${video}#t=0.1`} muted playsInline preload="metadata" />}
+          <textarea value={text} onChange={(e) => setText(e.target.value.slice(0, TEXT_MAX))} rows={image || video ? 2 : 4} maxLength={TEXT_MAX}
+            placeholder={image || video ? 'Add a caption…' : 'What’s on your mind?'} className={`${image || video ? 'caption' : ''} ${text.length > 160 ? 'long' : ''}`} autoFocus />
         </div>
         <div className="status-tools">
-          <input ref={fileRef} type="file" accept="image/*" hidden onChange={pick} />
-          <button type="button" className="btn ghost small" onClick={() => fileRef.current?.click()}><Icon name="image" size={15} /> {image ? 'Change photo' : 'Photo'}</button>
-          {image && <button type="button" className="btn ghost small" onClick={() => setImage('')}><Icon name="x" size={14} /> Text only</button>}
-          {!image && (
+          <input ref={fileRef} type="file" accept="image/*,video/mp4,video/webm,video/quicktime" hidden onChange={pick} />
+          <button type="button" className="btn ghost small" disabled={!!uploading} onClick={() => fileRef.current?.click()}><Icon name="image" size={15} /> {uploading || (image || video ? 'Change' : 'Photo or video')}</button>
+          {(image || video) && <button type="button" className="btn ghost small" onClick={() => { setImage(''); setVideo('') }}><Icon name="x" size={14} /> Text only</button>}
+          {!image && !video && (
             <span className="status-swatches" role="radiogroup" aria-label="Background">
               {BACKGROUNDS.map((b, i) => <button key={b} type="button" role="radio" aria-label={`Background ${i + 1}`} aria-checked={bg === b} className={bg === b ? 'on' : ''} style={{ background: b }} onClick={() => setBg(b)} />)}
               {EXTRA_BACKGROUNDS.map((b) => (
@@ -310,11 +356,12 @@ function AddStatus({ onClose, onPosted }) {
             ))}
           </span>
         </div>
+        <p className="meta-dim status-who"><Icon name="eye" size={13} /> Seen by people you follow, people who follow you and people you’ve chatted with. {text.length > TEXT_MAX - 100 ? `${TEXT_MAX - text.length} characters left.` : ''}</p>
         {showLock && !extras && <LockedNoteFor data={unlocks.data} id="status-extras" compact />}
         {error && <p className="auth-error">{error}</p>}
         <div className="composer-foot">
           <button type="button" className="btn ghost small" onClick={onClose}>Cancel</button>
-          <button className="btn primary small" onClick={share} disabled={busy || (!image && !text.trim())}>{busy ? 'Sharing…' : 'Share status'}</button>
+          <button className="btn primary small" onClick={share} disabled={busy || !!uploading || (!image && !video && !text.trim())}>{busy ? 'Sharing…' : 'Share status'}</button>
         </div>
       </div>
     </Overlay>
