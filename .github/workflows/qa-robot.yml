@@ -26,12 +26,21 @@ jobs:
   press:
     name: Press everything (${{ matrix.device }}, part ${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        device: [android-phone, iphone, desktop]
+        device: [android-phone, desktop]
         part: [1, 2, 3, 4]
+        of: [4]
+        # The iPhone browser is the slowest, so it gets more, smaller parts.
+        include:
+          - { device: iphone, part: 1, of: 6 }
+          - { device: iphone, part: 2, of: 6 }
+          - { device: iphone, part: 3, of: 6 }
+          - { device: iphone, part: 4, of: 6 }
+          - { device: iphone, part: 5, of: 6 }
+          - { device: iphone, part: 6, of: 6 }
     services:
       postgres:
         image: postgres:17
@@ -62,7 +71,7 @@ jobs:
       # One more go for a page that fails: GitHub's computers have no graphics
       # card and now and then stall on a globe. A real bug fails both times.
       - name: Press everything
-        run: npx playwright test e2e/qa --project=${{ matrix.device }} --shard=${{ matrix.part }}/4 --retries=1
+        run: npx playwright test e2e/qa --project=${{ matrix.device }} --shard=${{ matrix.part }}/${{ matrix.of }} --retries=1
       - name: Keep what it found
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
