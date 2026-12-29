@@ -6,9 +6,11 @@ test('a slow tap opens the advert that was tapped', async ({ page }, info) => {
   test.skip(!info.project.name.includes('phone'), 'only phones have the bars')
   await quickAccount(page)
   await page.goto('/home')
-  const bar = page.locator('.ad-bar').first()
-  await bar.scrollIntoViewIfNeeded()
+  // Not the "Your business here" bar that stands in while they load.
+  const bar = page.locator('.ad-bar:not(.ad-bar-empty)').first()
   await expect(bar).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await bar.scrollIntoViewIfNeeded()
   // Left alone, they do change.
   const before = await bar.locator('strong').innerText()
   await expect(bar.locator('strong')).not.toHaveText(before, { timeout: 8000 })
