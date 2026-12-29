@@ -178,6 +178,7 @@ function PaymentPanel({ flow, job, apply, onDispute, onChanges, setError }) {
   const name = poster ? flow.worker?.name?.split(' ')[0] : flow.job.poster?.name?.split(' ')[0]
   const run = async (fn) => { setBusy(true); try { await fn() } finally { setBusy(false) } }
   const charge = () => run(() => apply(api.chargeJob(job.id, p.id).then(() => api.jobFlow(job.id))))
+  const checkout = () => run(async () => { try { window.location.href = await api.checkoutJob(job.id, p.id) } catch (e) { setError(e.message) } })
   const retry = p.retryAt ? ` We’ll try the card again on ${fmtDay(p.retryAt)}.` : ''
   let line
   let actions = null
@@ -193,6 +194,7 @@ function PaymentPanel({ flow, job, apply, onDispute, onChanges, setError }) {
         actions = <>
           <button className="link-btn" onClick={onDispute}><Icon name="flag" size={13} /> Report a problem</button>
           {flow.agreement?.changesLeft > 0 && <button className="btn ghost small" onClick={onChanges}>Ask for changes</button>}
+          {flow.payPageOpen && <button className="btn ghost small" disabled={busy} onClick={checkout}>Pay another way</button>}
           <button className="btn primary small" disabled={busy} onClick={charge}><Icon name="check" size={14} /> Confirm and pay {p.label.total}</button>
         </>
       }
@@ -227,9 +229,9 @@ function PaymentPanel({ flow, job, apply, onDispute, onChanges, setError }) {
   )
 }
 
-// The up-front part or a cancellation fee, under the main payment.
+// The up-front part, a part payment or a cancellation fee, under the main payment.
 function ExtraLine({ x, poster, ...rest }) {
-  const what = x.kind === 'upfront' ? 'Up-front part' : 'Cancellation fee'
+  const what = { upfront: 'Up-front part', part: 'Part payment' }[x.kind] || 'Cancellation fee'
   const text = {
     paid: poster ? `${what}: ${x.label.total} paid.` : `${what}: you’ve been paid ${x.label.amount}.`,
     due: poster ? `${what} of ${x.label.total} didn’t go through${x.failure ? `: ${x.failure}` : ''}.` : `${what} of ${x.label.amount} hasn’t been paid yet.${x.kind === 'upfront' ? ' Wait for it before buying materials.' : ''}`,

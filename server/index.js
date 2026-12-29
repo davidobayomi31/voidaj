@@ -148,14 +148,13 @@ app.use('/api', (req, res, next) => {
 })
 
 // Admins named in ADMIN_EMAILS (comma-separated) get /admin without
-// anyone editing the database. Only once the address is proven theirs:
-// a confirmed email code, or a Google/Apple sign-in with that address.
-// Otherwise someone could sign up with the CEO's address first.
+// anyone editing the database. Only once that address is confirmed: by its
+// emailed code, or by Google or Apple handing over the same address (which
+// marks it confirmed, see socialSignIn below).
 const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)
 app.use(async (req, _res, next) => {
   const row = req.userRow
-  if (row && !row.is_admin && row.email && ADMIN_EMAILS.includes(String(row.email).toLowerCase())
-    && (row.email_confirmed_at || row.google_sub || row.apple_sub)) {
+  if (row && !row.is_admin && row.email && ADMIN_EMAILS.includes(String(row.email).toLowerCase()) && row.email_confirmed_at) {
     row.is_admin = 1
     await q.run('UPDATE users SET is_admin = 1 WHERE id = ?', row.id).catch(() => {})
   }
@@ -420,6 +419,11 @@ app.post('/api/auth/login', async (req, res) => {
 // new password, signs out every other session and signs this one in. Works
 // with an email or a username, like signing in; the code only ever goes to
 // the account's own email.
+//
+// An account that signs in with Google or Apple, and whose email was never
+// confirmed, gets no code: we can't say that inbox is theirs, and they have
+// their own way in.
+const canReset = (row) => !!row && !row.is_seed && !row.deleted_at && !isBarred(row) && !(!row.email_confirmed_at && (row.google_sub || row.apple_sub))
 const FORGOT = { perPerson: { max: 6, windowMs: 15 * 60 * 1000 }, perAddress: { max: 60, windowMs: 15 * 60 * 1000 } }
 app.post('/api/auth/forgot', async (req, res) => {
   const typed = String(req.body?.email || '').trim().toLowerCase().slice(0, 200)
@@ -432,7 +436,7 @@ app.post('/api/auth/forgot', async (req, res) => {
   await guard.record(mine)
   await guard.record(address)
   let dev = null
-  if (row && !row.is_seed && !row.deleted_at && !isBarred(row)) {
+  if (canReset(row)) {
     const r = await guard.sendResetCode(row)
     if (!r.sent && process.env.NODE_ENV !== 'production') dev = r.code
   }
@@ -443,11 +447,13 @@ app.post('/api/auth/reset', async (req, res) => {
   const { email, code, password } = req.body || {}
   if (!password || password.length < 6) return err(res, 400, 'Password must be at least 6 characters.')
   const row = await getUserByLogin(email)
-  if (!row || row.is_seed || row.deleted_at || isBarred(row)) return err(res, 400, 'That code isn’t right. Check the email and try again.')
+  if (!canReset(row)) return err(res, 400, 'That code isn’t right. Check the email and try again.')
   const check = await guard.checkResetCode(row, code)
   if (check.error) return err(res, 400, check.error)
-  await q.run(`UPDATE users SET password_hash = ?, reset_code = NULL, reset_code_expires = NULL, reset_code_tries = 0,
+  await q.run(`UPDATE users SET password_hash = ?,
     email_confirmed_at = COALESCE(email_confirmed_at, ?), token_version = COALESCE(token_version, 0) + 1 WHERE id = ?`, hashPassword(password), now(), row.id)
+  // A new address asked for before the reset has to be asked for again.
+  await guard.dropEmailChange(row.id)
   const { row: fresh, back } = await comeBack(await getUserById(row.id))
   await guard.loginSucceeded(req, row.id)
   issueSession(res, fresh.id, fresh.token_version)
@@ -462,14 +468,23 @@ app.post('/api/auth/logout', async (req, res) => { clearSession(res); res.json({
 app.get('/api/auth/providers', (_req, res) => res.json(social.providers()))
 
 // Find the member this Google or Apple account belongs to: first by the
-// provider's own id, then by a verified email (an existing email account
-// gets the provider linked to it), and otherwise make a new account.
+// provider's own id, then by email (an account that has confirmed the same
+// address gets the provider linked to it), and otherwise make a new account.
+// An address nobody confirmed doesn't tie an account to its owner.
 async function socialSignIn(req, provider, profile) {
   const col = provider === 'google' ? 'google_sub' : 'apple_sub'
   let row = await q.get(`SELECT * FROM users WHERE ${col} = ?`, profile.sub)
   if (!row && profile.email) {
     row = await getUserByEmail(profile.email)
-    if (row && !row.is_seed && !row.deleted_at) await q.run(`UPDATE users SET ${col} = ? WHERE id = ?`, profile.sub, row.id)
+    if (row && !row.is_seed && !row.deleted_at && !row.email_confirmed_at && !isBarred(row)) {
+      // With only a password, they confirm the address first and then this works.
+      if (!row.google_sub && !row.apple_sub) throw new Error('There’s an account with this email that isn’t confirmed yet. Sign in with its password, or tap “Forgot password?” to confirm it’s your email. After that you can sign in this way too.')
+      // Another Google or Apple account asked for this address and never
+      // confirmed it. That account keeps its own way in, without the address.
+      await q.run('UPDATE users SET email = NULL WHERE id = ? AND email = ? AND email_confirmed_at IS NULL', row.id, profile.email)
+      row = null
+    }
+    if (row?.email_confirmed_at && !row.is_seed && !row.deleted_at) await q.run(`UPDATE users SET ${col} = ? WHERE id = ?`, profile.sub, row.id)
   }
   if (row && (row.is_seed || row.deleted_at)) throw new Error('That account can’t be used to sign in.')
   if (isBarred(row)) throw new Error(`${(await suspendedWords(row)).replace('ask us to look again', 'email hello@voidaj.com')}`)
@@ -537,16 +552,18 @@ app.get('/api/auth/me', async (req, res) => {
 
 // Confirm your email with the 6-digit code (server/guard.js).
 app.post('/api/auth/confirm-email', requireAuth, async (req, res) => {
-  const result = await guard.checkEmailCode(req.userRow, req.body?.code)
+  const change = await guard.pendingEmail(req.userId)
+  const result = change ? await guard.finishEmailChange(req.userRow, change, req.body?.code) : await guard.checkEmailCode(req.userRow, req.body?.code)
   if (result.error) return err(res, 400, result.error)
   res.json({ user: await selfUser(await getUserById(req.userId)) })
 })
 app.post('/api/auth/email-code', requireAuth, async (req, res) => {
-  if (req.userRow.email_confirmed_at) return res.json({ ok: true, confirmed: true })
+  const change = await guard.pendingEmail(req.userId)
+  if (!change && req.userRow.email_confirmed_at) return res.json({ ok: true, confirmed: true })
   const key = `emailcode:${req.userId}`
   if (await guard.over(key, guard.LIMITS.emailCode)) return err(res, 429, 'We’ve sent a few codes already. Please wait a while before asking for another.')
   if (guard.limitsOn()) await guard.record(key)
-  const { sent } = await guard.sendEmailCode(req.userRow)
+  const { sent } = change ? await guard.startEmailChange(req.userRow, change.email) : await guard.sendEmailCode(req.userRow)
   res.json({ ok: true, sent })
 })
 
@@ -713,19 +730,21 @@ export function cleanGender(v) {
 }
 
 // ── Settings: account, security, data (VOIDAJ-Blueprint.md §10) ─────
-// Changing how you sign in always asks for the current password.
+// Changing how you sign in always asks for the current password. A new
+// address takes over once the code sent to it is typed in (confirm-email).
 app.post('/api/auth/email', requireAuth, async (req, res) => {
-  const { email, password } = req.body || {}
+  const { password } = req.body || {}
+  const email = String(req.body?.email || '').trim().toLowerCase()
   if (req.userRow.password_hash && !checkPassword(password || '', req.userRow.password_hash)) return err(res, 401, 'That password isn’t right.')
   if (!email || !/^\S+@\S+\.\S+$/.test(email)) return err(res, 400, 'Enter a valid email address.')
   const other = await getUserByEmail(email)
   if (other && other.id !== req.userId) return err(res, 409, 'Another account already uses that email.')
-  const changed = email.toLowerCase() !== req.userRow.email
-  await q.run('UPDATE users SET email = ? WHERE id = ?', email.toLowerCase(), req.userId)
-  // A new address has to be confirmed like the first one.
-  if (changed) {
-    await q.run('UPDATE users SET email_confirmed_at = NULL WHERE id = ?', req.userId)
-    await guard.sendEmailCode(await getUserById(req.userId))
+  if (email === req.userRow.email) await guard.dropEmailChange(req.userId) // keeping the one they have
+  else {
+    const key = `emailcode:${req.userId}`
+    if (await guard.over(key, guard.LIMITS.emailCode)) return err(res, 429, 'We’ve sent a few codes already. Please wait a while before asking for another.')
+    if (guard.limitsOn()) await guard.record(key)
+    await guard.startEmailChange(req.userRow, email)
   }
   res.json({ user: await selfUser(await getUserById(req.userId)) })
 })
@@ -781,7 +800,9 @@ app.get('/api/me/export', requireAuth, async (req, res) => {
     q.all('SELECT c.code, u.off, u.status, u.at FROM code_uses u JOIN discount_codes c ON c.id = u.code_id WHERE u.user_id = ?', id),
     q.all('SELECT plan, days, reason, at FROM plan_gifts WHERE user_id = ?', id),
   ])
-  const { password_hash, token_version, google_sub, apple_sub, email_code, ...account } = req.userRow
+  // Sign-in secrets (the password, session number, linked accounts and any
+  // emailed code) aren't part of the copy.
+  const account = Object.fromEntries(Object.entries(req.userRow).filter(([k]) => !/^(password|token)_|_sub$|_code($|_)/.test(k)))
   res.setHeader('Content-Disposition', `attachment; filename="voidaj-data-${new Date().toISOString().slice(0, 10)}.json"`)
   res.json({ exportedAt: new Date().toISOString(), account, memberships, connections, posts, comments, messages, jobs, applications, voices, events, ratings, logins, muted, handovers, businesses, agreements, answers, devices, achievements, rewards, renewals, codes, gifts })
 })
@@ -854,6 +875,7 @@ async function eraseAccount(id, { onlyCheck = false } = {}) {
       'DELETE FROM message_hidden WHERE user_id = ?',
       'DELETE FROM ratings WHERE user_id = ?',
       'DELETE FROM login_events WHERE user_id = ?',
+      'DELETE FROM email_changes WHERE user_id = ?',
       'DELETE FROM user_mutes WHERE user_id = ? OR other_id = ?',
       'DELETE FROM push_subs WHERE user_id = ?',
       'DELETE FROM note_acks WHERE user_id = ?',

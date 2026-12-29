@@ -432,7 +432,7 @@ function Account() {
   }
   const saveEmail = (e) => {
     e.preventDefault()
-    emailSave.run(async () => { setUser(await api.changeEmail(email.email, email.password)); setEmail((f) => ({ ...f, password: '' })) }, 'Email updated')
+    emailSave.run(async () => { setUser(await api.changeEmail(email.email, email.password)); setEmail((f) => ({ ...f, password: '' })) }, email.email.trim().toLowerCase() === user.email ? 'Email kept' : 'Now type in the code we sent to your new address')
   }
   const savePw = (e) => {
     e.preventDefault()
@@ -486,7 +486,7 @@ function Account() {
             {user.hasPassword !== false && <Field label="Current password"><input type="password" value={email.password} onChange={(e) => setEmail({ ...email, password: e.target.value })} required autoComplete="current-password" /></Field>}
           </div>
           <div className="settings-actions">
-            <button className="btn primary small" disabled={emailSave.busy || email.email === user.email}>Update email</button>
+            <button className="btn primary small" disabled={emailSave.busy || (email.email === user.email && !user.emailPending)}>Update email</button>
             {emailSave.note}
           </div>
         </form>

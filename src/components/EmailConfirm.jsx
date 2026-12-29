@@ -13,14 +13,16 @@ export default function EmailConfirm() {
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [later, setLater] = useState(() => { try { return sessionStorage.getItem('voidaj_confirm_later') === '1' } catch { return false } })
-  if (!user || user.emailConfirmed !== false || user.needsAge || !user.email || later) return null
+  // "Later" is for one address: asking for a new one brings the bar back.
+  const [later, setLater] = useState(() => { try { return sessionStorage.getItem('voidaj_confirm_later') } catch { return null } })
+  const address = user?.emailPending || (user?.emailConfirmed === false ? user.email : '')
+  if (!address || user.needsAge || later === address) return null
 
   const confirm = async (e) => {
     e.preventDefault()
     if (code.replace(/\D/g, '').length !== 6 || busy) return
     setBusy(true); setError('')
-    try { setUser(await api.confirmEmail(code)) } catch (err) { setError(err.message) }
+    try { setUser(await api.confirmEmail(code)); setCode('') } catch (err) { setError(err.message) }
     setBusy(false)
   }
   const resend = async () => {
@@ -30,14 +32,14 @@ export default function EmailConfirm() {
       setNote(r.sent === false ? 'New code made. (Email isn’t switched on here yet: it’s in the server log.)' : 'New code sent. Check your inbox.')
     } catch (err) { setError(err.message) }
   }
-  const dismiss = () => { setLater(true); try { sessionStorage.setItem('voidaj_confirm_later', '1') } catch { /* private mode */ } }
+  const dismiss = () => { setLater(address); try { sessionStorage.setItem('voidaj_confirm_later', address) } catch { /* private mode */ } }
 
   return (
     <form className="email-confirm card" onSubmit={confirm} aria-label="Confirm your email">
       <Icon name="mail" size={18} />
       <span className="email-confirm-text">
-        <b>Confirm your email</b>
-        <em>We sent a 6-digit code to {user.email}.</em>
+        <b>{user.emailPending ? 'Confirm your new email' : 'Confirm your email'}</b>
+        <em>We sent a 6-digit code to {address}.{user.emailPending && user.email ? ` Until you type it in, your email stays ${user.email}.` : ''}</em>
       </span>
       <input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" maxLength={7} aria-label="6-digit code" />
       <button className="btn primary small" disabled={busy || code.replace(/\D/g, '').length !== 6}>{busy ? 'Checking…' : 'Confirm'}</button>

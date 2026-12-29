@@ -809,7 +809,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS email_confirmed_at BIGINT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email_code TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email_code_expires BIGINT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email_code_tries INTEGER DEFAULT 0;
-UPDATE users SET email_confirmed_at = COALESCE(created_at, 0) WHERE email_confirmed_at IS NULL AND email_code IS NULL;
+UPDATE users SET email_confirmed_at = COALESCE(created_at, 0) WHERE email_confirmed_at IS NULL AND email_code IS NULL
+  AND COALESCE(created_at, 0) < 1794846655000; -- 16 Nov 2026, when email codes were added: this runs again with every change here
 CREATE TABLE IF NOT EXISTS user_blocks (
   blocker_id TEXT NOT NULL,
   blocked_id TEXT NOT NULL,
@@ -1752,6 +1753,31 @@ CREATE TABLE IF NOT EXISTS user_mutes (
   created_at BIGINT NOT NULL,
   PRIMARY KEY (user_id, other_id)
 );
+-- A new email address waiting for its code (server/guard.js). The account
+-- keeps its current address until the code comes back.
+CREATE TABLE IF NOT EXISTS email_changes (
+  user_id TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  code_expires BIGINT NOT NULL,
+  tries INTEGER DEFAULT 0,
+  created_at BIGINT NOT NULL
+);
+-- Every time a job payment was sent to Paystack (server/payments.js): a card
+-- charge or a payment page. All are kept, so money is always matched to its
+-- job, whichever one it arrives on.
+CREATE TABLE IF NOT EXISTS job_payment_refs (
+  reference TEXT PRIMARY KEY,
+  payment_id TEXT NOT NULL,
+  how TEXT NOT NULL,
+  amount BIGINT NOT NULL,
+  fee BIGINT NOT NULL,
+  status TEXT DEFAULT 'open',
+  url TEXT,
+  created_at BIGINT NOT NULL,
+  closed_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS job_payment_refs_payment ON job_payment_refs (payment_id);
 `
 
 // ── Roles ────────────────────────────────────────────────────────────
@@ -2147,15 +2173,19 @@ export function readSettings(row) {
 const AGE_ASKED_FROM = Date.UTC(2026, 10, 19, 16, 0, 0)
 const num = (v) => Number(v) || 0
 
+// How long a new email address waits for its code before it's forgotten.
+export const EMAIL_CHANGE_MS = 24 * 60 * 60 * 1000
+
 // The full "me" object the frontend keeps as the current user.
 export async function selfUser(row) {
   if (!row) return null
-  const [communities, connections, following, followers, credits] = await Promise.all([
+  const [communities, connections, following, followers, credits, newEmail] = await Promise.all([
     q.all('SELECT community_id AS id, role FROM memberships WHERE user_id = ?', row.id),
     q.all(`SELECT c.other_id FROM connections c JOIN users u ON u.id = c.other_id WHERE c.user_id = ? AND u.deleted_at IS NULL AND ${realUser('u')}`, row.id),
     q.all(`SELECT f.followee_id FROM follows f JOIN users u ON u.id = f.followee_id WHERE f.follower_id = ? AND u.deleted_at IS NULL AND ${realUser('u')}`, row.id),
     q.get(`SELECT COUNT(*)::int AS n FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ? AND u.deleted_at IS NULL AND ${realUser('u')}`, row.id),
     q.all("SELECT type, SUM(uses - used)::int AS n FROM journey_grants WHERE user_id = ? AND status = 'active' AND used < uses AND (until IS NULL OR until > ?) GROUP BY type", row.id, Date.now()),
+    q.get('SELECT email FROM email_changes WHERE user_id = ? AND created_at > ?', row.id, Date.now() - EMAIL_CHANGE_MS),
   ])
   return {
     ...publicUser(row, { full: true }),
@@ -2186,6 +2216,8 @@ export async function selfUser(row) {
     country: row.country || 'NG',
     features: featuresFor(row.country || 'NG'),
     emailConfirmed: !!row.email_confirmed_at || !!row.is_seed,
+    // A new address they've asked for, still waiting for its code.
+    emailPending: newEmail?.email || '',
     plan: activePlan(row).plan, planUntil: activePlan(row).until,
     // What the composer and the digital card need to know about the plan.
     chatLook: infoOf(row).gives.chatStyles ? row.chat_style || '' : '', planGives: infoOf(row).gives,

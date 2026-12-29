@@ -75,7 +75,7 @@ describe('everyone can always sign in', () => {
 
   it('an account made with Google is told so, and can set a password', async () => {
     const p = await signUp('Google Person')
-    await q.run('UPDATE users SET password_hash = NULL, google_sub = ? WHERE id = ?', `g-${unique()}`, p.user.id)
+    await q.run('UPDATE users SET password_hash = NULL, google_sub = ?, email_confirmed_at = ? WHERE id = ?', `g-${unique()}`, Date.now(), p.user.id)
     const r = await post('login', { email: p.email, password: 'whatever-it-is' })
     expect(r.status).toBe(401)
     expect(r.body.code).toBe('use_social')
