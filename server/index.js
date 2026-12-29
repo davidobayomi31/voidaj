@@ -864,6 +864,8 @@ async function eraseAccount(id, { onlyCheck = false } = {}) {
       'DELETE FROM payment_cards WHERE user_id = ?', 'DELETE FROM plan_renewals WHERE user_id = ?', 'UPDATE code_uses SET card = NULL WHERE user_id = ?', "UPDATE plan_gifts SET reason = '' WHERE user_id = ?",
       'DELETE FROM payout_accounts WHERE user_id = ?',
       'DELETE FROM payout_changes WHERE user_id = ?',
+      // The team's note on a payout check has their legal name in it.
+      "UPDATE risk_flags SET detail = '' WHERE user_id = ? AND kind = 'name_mismatch'",
       // Photos of work and evidence they added to jobs (server/job-safety.js).
       'DELETE FROM job_photos WHERE user_id = ?',
       // What they put up for others to see goes with them (Nuel, Dec 20:
