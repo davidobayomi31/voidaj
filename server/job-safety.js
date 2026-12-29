@@ -78,13 +78,38 @@ export const accountHash = (bankCode, accountNumber) =>
 
 // Two names that share at least two words ("Ada Okafor" and "OKAFOR ADA
 // CHIOMA") are treated as the same person. One shared surname isn't enough:
-// family members hire each other.
-const nameWords = (s) => new Set(String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z\s]/g, ' ').split(/\s+/).filter((w) => w.length >= 3))
+// family members hire each other. Accents go first, so "Ọláyinká" stays one
+// word and matches a bank's "OLAYINKA".
+const nameWords = (s) => new Set(String(s || '').toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z\s]/g, ' ').split(/\s+/).filter((w) => w.length >= 3))
 export function sameName(a, b) {
   const x = nameWords(a)
   let shared = 0
   for (const w of nameWords(b)) if (x.has(w)) shared++
   return shared >= 2
+}
+
+// The name a member typed as their legal name, tidied: spaces squeezed, at
+// most 100 characters. It needs a first name and a surname.
+export const cleanLegalName = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 100)
+export const legalNameOk = (s) => cleanLegalName(s).split(' ').filter((w) => /\p{L}/u.test(w)).length >= 2
+
+// Is the name the bank has on an account the member's own? Case, spacing,
+// accents and the order of the names don't matter, and a bank that adds a
+// middle name still matches. Against the legal name the member gave, two of
+// its names have to be on the account (or its only one, if it's short).
+// Without a legal name there's only the display name, often a nickname, so
+// one shared name is enough to stop a flag.
+export function bankNameMatches(accountName, { legalName, displayName } = {}) {
+  const bank = nameWords(accountName)
+  if (!bank.size) return true
+  const legal = nameWords(legalName)
+  if (legal.size) {
+    let shared = 0
+    for (const w of legal) if (bank.has(w)) shared++
+    return shared >= Math.min(2, legal.size)
+  }
+  for (const w of nameWords(displayName)) if (bank.has(w)) return true
+  return false
 }
 
 // ── Records ──────────────────────────────────────────────────────────
@@ -124,8 +149,10 @@ export async function hireCheck({ job, poster, workerId, amount, upfront, confir
     getUserById(workerId), cardOf(poster.id), cardOf(workerId), payoutOf(workerId), payoutOf(poster.id),
   ])
   // One person on both sides: the worker's bank account is in the poster's
-  // name, it's the poster's own bank account, or it's the same card.
-  const samePerson = (workerPayout && sameName(workerPayout.account_name, poster.name))
+  // name (their profile name, or the legal name they gave for their own
+  // payouts), it's the poster's own bank account, or it's the same card.
+  const samePerson = (workerPayout && (sameName(workerPayout.account_name, poster.name)
+      || (posterPayout?.legal_name && sameName(workerPayout.account_name, posterPayout.legal_name))))
     || (workerPayout?.account_hash && posterPayout?.account_hash && workerPayout.account_hash === posterPayout.account_hash)
     || (posterCard?.signature && workerCard?.signature && posterCard.signature === workerCard.signature)
   if (samePerson) {
@@ -355,11 +382,6 @@ export function jobSafetyRoutes(app, { loadJob, roleIn, flowFor, payments }) {
       records: { poster: await recordFor(job.poster_id), worker: job.worker_id ? await recordFor(job.worker_id) : null },
     }
   }
-  app.get('/api/admin/jobs/:id/record', requireAuth, admin, async (req, res) => {
-    const r = await jobRecord(String(req.params.id).slice(0, 80))
-    if (!r) return err(res, 404, 'Job not found.')
-    res.json(r)
-  })
   app.get('/api/admin/disputes/:id', requireAuth, admin, async (req, res) => {
     const d = await q.get('SELECT * FROM job_disputes WHERE id = ?', req.params.id)
     if (!d) return err(res, 404, 'Dispute not found.')

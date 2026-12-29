@@ -39,7 +39,9 @@ export function AppProvider({ children }) {
   const [accent, setAccentState] = useState(readAccent)
   // The city being looked at: the member's own, until they tap another
   // one on the My City map. The ads rail and My City's lists follow it.
-  const [placeOverride, setPlace] = useState(null)
+  // Kept for the visit, so a refresh doesn't send you home (Nuel, Dec 25).
+  const [placeOverride, setPlaceState] = useState(() => { try { return sessionStorage.getItem('voidaj-place') || null } catch { return null } })
+  const setPlace = (p) => { setPlaceState(p); try { p ? sessionStorage.setItem('voidaj-place', p) : sessionStorage.removeItem('voidaj-place') } catch { /* private mode */ } }
   // Ads rail: 'local' (this city's businesses) or 'universal' (everywhere).
   const [adScope, setAdScopeState] = useState(() => { try { return localStorage.getItem('voidaj-ad-scope') === 'universal' ? 'universal' : 'local' } catch { return 'local' } })
   const setAdScope = (s) => { setAdScopeState(s); try { localStorage.setItem('voidaj-ad-scope', s) } catch {} }
@@ -153,9 +155,12 @@ export function AppProvider({ children }) {
   // Signing out used to fail silently when offline: the menu closed and the
   // person stayed signed in with no word why.
   const logout = async () => {
+    // This device stops getting notifications meant for this person.
+    await import('./push.js').then((m) => m.turnOff()).catch(() => {})
     try { await api.logout() } catch (e) {
       if (e.status !== 401) { toast(e.message || 'Couldn’t sign out. Try again.', 'x'); return }
     }
+    setPlace(null)
     setUser(null)
   }
   const refreshMe = async () => { const u = await api.me(); setUser(u); return u }
@@ -166,7 +171,10 @@ export function AppProvider({ children }) {
   // `name` is for the little confirmation message (components/Toast.jsx).
   const connect = async (id, name) => {
     const was = (user?.connections || []).includes(id)
-    const u = await api.connect(id); setUser(u)
+    // Someone can choose who connects with them (server/privacy.js).
+    const u = await api.connect(id).catch((e) => { toast(e.message, 'x') })
+    if (!u) return
+    setUser(u)
     const first = String(name || '').split(' ')[0]
     if (first) toast(was ? `Removed ${first} from your connections` : `Invitation sent to ${first}`, was ? 'x' : 'send')
   }

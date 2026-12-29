@@ -2,7 +2,9 @@
 // city" card he liked, status rings, quick icons, then For You /
 // Following / Nearby and a feed of posts with events, people to follow
 // and jobs woven in between.
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { countryName } from '../countries.js'
+import { eventInCity, samePlace, eventsRow } from '../nearPlace.js'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { seenSnapshot, watchSeen } from '../seenPosts.js'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { EVENTS, USERS, PURPOSE } from '../data/seed.js'
@@ -14,77 +16,16 @@ import { Icon, IconTile } from '../components/Icons.jsx'
 import { StoriesRow } from '../components/Stories.jsx'
 import { ActiveFriends } from '../components/ActiveFriends.jsx'
 import { FeedPost, FeedComposer } from '../components/Feed.jsx'
+import { Catch } from '../components/Catch.jsx'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
-import { useAds, pickSearchAd, SearchAd, HomeAds, SponsoredPost, realAds } from '../components/AdsRail.jsx'
+import { useAds, HomeAds, SponsoredPost, feedAdsOf } from '../components/AdsRail.jsx'
 import { JobCard } from './Jobs.jsx'
+import { SiteNote } from '../components/Notes.jsx'
+import { AskHere } from '../components/Asks.jsx'
 
 const day = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric' })
 const month = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { month: 'short' })
-
-// ── Search: a few results right here, everything else in Explore ──────
-// On phones with the city map at the top, the search bar and the map take
-// turns (Nuel, Dec 1: "The two cannot show at the same time… One should
-// appear when the other disappears"): it stays out of the way while the
-// map is in view, then slides in at the top, beside a map button, once the
-// map has scrolled away.
-function HomeSearch({ communities, posts, jobs, events, floating = false, show = true }) {
-  const [q, setQ] = useState('')
-  const [focused, setFocused] = useState(false)
-  const [top, setTop] = useState(64)
-  useEffect(() => {
-    if (!floating || !show) return
-    const bar = document.querySelector('.topbar')
-    if (bar) setTop(Math.max(0, Math.round(bar.getBoundingClientRect().bottom)))
-  }, [floating, show])
-  const navigate = useNavigate()
-  const term = q.trim().toLowerCase()
-  const has = (...fields) => term.split(/\s+/).every((w) => fields.flat().filter(Boolean).join(' ').toLowerCase().includes(w))
-  const results = useMemo(() => (term.length < 2 ? [] : [
-    ...USERS.filter((u) => has(u.name, u.title, u.handle)).map((u) => ({ id: u.id, icon: 'user', kind: 'Person', title: u.name, to: `/profile/${u.id}` })),
-    ...communities.filter((c) => has(c.name, c.tagline, c.tags)).map((c) => ({ id: c.id, icon: 'community', kind: 'Community', title: c.name, to: `/community/${c.id}` })),
-    ...events.filter((e) => has(e.title, e.venue, e.tags)).map((e) => ({ id: e.id, icon: 'calendar', kind: 'Event', title: e.title, to: `/event/${e.id}` })),
-    ...jobs.filter((j) => has(j.title, j.area, j.category)).map((j) => ({ id: j.id, icon: 'briefcase', kind: 'Job', title: j.title, to: `/jobs?job=${j.id}` })),
-    ...posts.filter((p) => has(p.title, p.body)).map((p) => ({ id: p.id, icon: 'chat', kind: 'Post', title: p.title, to: `/post/${p.id}` })),
-  ].slice(0, 6)), [term, communities, events, jobs, posts]) // eslint-disable-line
-  const searchAd = pickSearchAd(useAds(), term)
-  const submit = (e) => { e.preventDefault(); navigate(term ? `/explore?q=${encodeURIComponent(q.trim())}` : '/explore') }
-
-  return (
-    <div className={floating ? `home-search home-search-float${show || focused || term ? ' on' : ''}` : 'home-search'}
-      style={floating ? { '--float-top': `${top}px` } : undefined} aria-hidden={floating && !show && !focused && !term ? true : undefined}>
-      <div className="home-search-row">
-        {floating && (
-          <button type="button" className="home-search-map" aria-label="Back to the map" tabIndex={show ? 0 : -1}
-            onClick={() => { window.scrollTo({ top: 0, behavior: 'smooth' }); window.dispatchEvent(new Event('voidaj:see-map')) }}>
-            <Icon name="map" size={18} />
-          </button>
-        )}
-        <form className="search-pill" onSubmit={submit} role="search">
-          <Icon name="search" size={18} />
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search VOIDAJ"
-            onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} tabIndex={floating && !show && !term ? -1 : undefined}
-            placeholder="Search people, communities, hubs…" />
-        </form>
-      </div>
-      {term.length >= 2 && (
-        <div className="card home-search-results">
-          {results.length ? (
-            <ul className="hx-results">
-              {results.map((r) => (
-                <li key={`${r.kind}-${r.id}`}>
-                  <Link to={r.to}><Icon name={r.icon} size={14} /><strong>{r.title}</strong><span className="hx-count">{r.kind}</span></Link>
-                </li>
-              ))}
-            </ul>
-          ) : <p className="hx-none">Nothing here for “{q.trim()}” yet.</p>}
-          {searchAd && <SearchAd ad={searchAd} />}
-          <Link to={`/explore?q=${encodeURIComponent(q.trim())}`} className="btn ghost small">See everything in Explore <Icon name="arrow" size={13} /></Link>
-        </div>
-      )}
-    </div>
-  )
-}
 
 // A photo that quietly removes itself if it fails to load, leaving the
 // drawn fallback (icon or skyline) underneath.
@@ -300,7 +241,7 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
   return (
     <section ref={heroRef} className={`hero-x hero-x-clear${place ? ' hero-x-mapped' : ''}${place && clear ? ' hero-x-see' : ''}`}>
       {place
-        ? <Suspense fallback={<HeroSlides photos={photos} />}><HeroMap lon={place.lon} lat={place.lat} zoom={place.wide ? place.zoom : undefined} mode={mode} label={`Map of ${city}`} events={mapEvents} showMe={clear} onOpenEvent={(e) => navigate(`/event/${e.id}`)} /></Suspense>
+        ? <Catch at={city} fallback={<HeroSlides photos={photos} />}><Suspense fallback={<HeroSlides photos={photos} />}><HeroMap lon={place.lon} lat={place.lat} zoom={place.wide ? place.zoom : undefined} mode={mode} label={`Map of ${city}`} events={mapEvents} showMe={clear && !home} stay={!!home} onOpenEvent={(e) => navigate(`/event/${e.id}`)} /></Suspense></Catch>
         : <HeroSlides key={photos.map((p) => p.src).join()} photos={photos} />}
       <div className="hero-x-shade" aria-hidden="true" />
       {place && (
@@ -309,6 +250,7 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
           <Icon name={clear ? 'chevron-down' : 'map'} size={17} /><span>{clear ? 'Back' : 'See map'}</span>
         </button>
       )}
+      {place && clear && <Link to={`/map?city=${encodeURIComponent(place.name || city)}`} className="hero-x-locate hero-x-full"><Icon name="compass" size={15} /> Explore the full map</Link>}
       {/* Nuel, Dec 20: people update their location from the map itself. */}
       {place && clear && user && (
         <Link to="/settings/preferences" className="hero-x-locate"><Icon name="map-pin" size={15} /> Update my location</Link>
@@ -338,12 +280,19 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
       <div className="hero-x-side">
         {me}
         {user ? (
-          <nav className="hero-x-stats" aria-label={`What’s on in ${city}`}>
+          <div className="hero-x-numbers">
+          {counts.country && city && (
+            <div className="hero-x-scope" role="group" aria-label="What the numbers cover">
+              {[['city', city], ['country', counts.country]].map(([id, label]) => <button key={id} type="button" aria-pressed={counts.scope === id} className={counts.scope === id ? 'on' : ''} onClick={() => counts.setScope(id)}>{label}</button>)}
+            </div>
+          )}
+          <nav className="hero-x-stats" aria-label={`What’s on in ${counts.scope === 'country' ? counts.country : city}`}>
             <Link to="/events"><b>{counts.events}</b><span>Events</span></Link>
             <Link to="/jobs"><b>{counts.jobs}</b><span>Open jobs</span></Link>
             <Link to="/communities"><b>{counts.communities}</b><span>Communities</span></Link>
             <Link to="/businesses"><b>{counts.businesses ?? '–'}</b><span>Businesses</span></Link>
           </nav>
+          </div>
         ) : (
           <nav className="hero-x-stats hero-x-tiles" aria-label="What you can do on VOIDAJ">
             {VISITOR_TILES.map((t) => (
@@ -441,7 +390,10 @@ export default function Home() {
   const [retry, setRetry] = useState(0)
   const loadNo = useRef(0)
   const postedHere = useRef([])
+  // Not until we know who's signed in: loading once as a visitor and again as
+  // you showed the feed, blanked it, and showed it again (Dec 28).
   useEffect(() => {
+    if (loading) return
     const n = ++loadNo.current
     setSeen(seenSnapshot())
     setFeedError('')
@@ -457,9 +409,10 @@ export default function Home() {
         if (n !== loadNo.current) return
         if (!fresh) { setFeed(null); setFeedError(e.message || 'Couldn’t load posts.') }
       })
-  }, [tab, user?.id, fresh, retry])
+  }, [tab, user?.id, loading, fresh, retry])
   useEffect(() => { api.listPosts().then(setPosts).catch(() => setPosts([])) }, [user])
-  useEffect(() => { api.listJobs().then(setJobs).catch(() => setJobs([])) }, [user])
+  // Services aren't jobs, and the row says “Jobs near you” (Nuel, Dec 28).
+  useEffect(() => { api.listJobs().then((l) => setJobs(l.filter((j) => j.kind !== 'service'))).catch(() => setJobs([])) }, [user])
   useEffect(() => {
     const today = new Date().toISOString().slice(0, 10)
     api.listEvents().then((list) => setMadeEvents(list.filter((e) => e.date >= today))).catch(() => {})
@@ -467,7 +420,7 @@ export default function Home() {
 
 
   // Events members have planned come first, then the city calendar.
-  const events = [...madeEvents, ...[...EVENTS].sort((a, b) => a.date.localeCompare(b.date))].slice(0, 8)
+  const allEvents = [...madeEvents, ...[...EVENTS].sort((a, b) => a.date.localeCompare(b.date))]
   const people = USERS.filter((u) => u.id !== profile.id && !(profile.following ?? []).includes(u.id)).slice(0, 8)
   const trending = communities.filter((c) => c.trending || c.scope === 'global' || c.cover).slice(0, 8)
   // For visitors: communities that aren't tied to one city, so the page
@@ -486,14 +439,22 @@ export default function Home() {
   // city, spelled properly (David, Dec 3).
   const typed = place || profile.city || ''
   const city = (typed && findCity(typed, user?.country || profile.country)?.name) || typed
+  const countryCode = findCity(city, user?.country || profile.country)?.country || user?.country || profile.country || 'NG'
   // The fourth box on the Home card: businesses in this city (Nuel, Nov 28).
   const [bizCount, setBizCount] = useState(null)
+  // The numbers cover this city or the whole country, whichever you picked
+  // (Nuel, Dec 26), and always count what's really there.
+  const [scope, setScopeState] = useState(() => { try { return localStorage.getItem('voidaj-home-scope') === 'country' ? 'country' : 'city' } catch { return 'city' } })
+  const setScope = (v) => { setScopeState(v); try { localStorage.setItem('voidaj-home-scope', v) } catch { /* private window */ } }
   useEffect(() => {
     if (!user) return
-    api.listBusinesses({ city }).then((b) => setBizCount(b.length)).catch(() => setBizCount(null))
+    api.businessCount(city, countryCode).then(setBizCount).catch(() => setBizCount(null))
   }, [user?.id, city]) // eslint-disable-line react-hooks/exhaustive-deps
+  const inScope = (x) => (scope === 'country' ? (x.country || 'NG') === countryCode : samePlace(x.city, city, countryCode))
   const homeName = (profile.city && findCity(profile.city, user?.country || profile.country)?.name) || profile.city || ''
   const away = !!homeName && city.toLowerCase() !== homeName.toLowerCase()
+  const row = eventsRow(allEvents, { city, country: findCity(city, user?.country || profile.country)?.country || user?.country || 'NG', away })
+  const here = { ...row, events: row.events.slice(0, 8) }
   // Nearby: posts for your city and from local communities.
   const shown = feed && (tab === 'nearby'
     ? feed.filter((p) => p.audience === 'city' || (p.community && findCommunity(p.community.id)?.scope !== 'global'))
@@ -504,7 +465,12 @@ export default function Home() {
   // further down would never show, so any not reached go after the last
   // post (events in the feed, Nuel, Dec 3).
   const rowsAfter = (n) => [
-    n === 1 && events.length > 0 && <div key="events" className="feed-inline"><Row title={`Happening in ${city}`} to="/events">{events.map((e) => <EventTile key={e.id} event={e} />)}</Row></div>,
+    n === 1 && here.events.length > 0 && <div key="events" className="feed-inline"><Row title={here.title} to="/events">{here.events.map((e) => <EventTile key={e.id} event={e} />)}</Row></div>,
+    n === 1 && here.empty && (
+      <section key="events" className="home-row feed-inline">
+        <div className="row-head"><h2>{here.title}</h2><Link to="/events">All events <Icon name="arrow" size={13} /></Link></div>
+        <p className="meta-dim">{here.empty} <Link to="/add">Be the first to plan something</Link>.</p>
+      </section>),
     n === 3 && people.length > 0 && <div key="people" className="feed-inline"><Row title="People to follow" to="/explore?type=people">{people.map((u) => <PersonTile key={u.id} person={u} />)}</Row></div>,
     n === 5 && jobs.length > 0 && (
       <section key="jobs" className="home-row feed-inline">
@@ -519,7 +485,9 @@ export default function Home() {
       <em>{n ? `You’ve seen the ${n === 1 ? 'new post' : `${n} new posts`} since you were last here.` : 'No new posts since you were last here.'} Below: posts you’ve already seen.</em>
     </div>
   )
-  const feedAds = realAds(allAds)
+  const feedAds = feedAdsOf(allAds)
+    // Paying members see half as many.
+    const gap = user?.planGives?.fewerAds ? 16 : 8
   const weave = (all) => {
     const unseen = all.filter((p) => !seen.has(p.id))
     const old = all.filter((p) => seen.has(p.id))
@@ -527,10 +495,10 @@ export default function Home() {
     return [
       ...list.flatMap((p, n) => [
         ...(old.length && n === unseen.length ? [caughtUp(unseen.length)] : []),
-        <FeedPost key={p.id} post={p} onLoomed={(np) => np.audience !== 'community' && setFeed((f) => [np, ...(f || [])])} />,
+        <FeedPost key={p.id} post={p} onDeleted={() => { postedHere.current = postedHere.current.filter((x) => x.id !== p.id) }} onLoomed={(np) => np.audience !== 'community' && setFeed((f) => [np, ...(f || [])])} />,
         ...rowsAfter(n),
         // A sponsored post after the 4th post, then every 8th.
-        ...(feedAds.length && n >= 3 && (n - 3) % 8 === 0 ? [<SponsoredPost key={`sp-${n}`} ad={feedAds[((n - 3) / 8) % feedAds.length]} />] : []),
+        ...(feedAds.length && n >= 3 && (n - 3) % gap === 0 ? [<SponsoredPost key={`sp-${n}`} ad={feedAds[((n - 3) / gap) % feedAds.length]} />] : []),
       ]),
       ...[1, 3, 5].filter((n) => n >= list.length).flatMap(rowsAfter),
     ]
@@ -540,11 +508,14 @@ export default function Home() {
   if (user && !loading && !profile.onboarded) return <Navigate to="/welcome" replace />
   return (
     <div className="page home2 home3">
+      <SiteNote place="home" />
+      <AskHere place="home" />
       <Hero user={user} first={first} city={city} home={away ? profile.city : null} onHome={() => setPlace(null)} me={user ? <YourSpace inHero /> : null} counts={{
-        events: [...madeEvents, ...EVENTS].length,
-        jobs: jobs.length,
-        communities: communities.filter((c) => (c.city || '').toLowerCase() === city.toLowerCase()).length || communities.length,
-        businesses: bizCount,
+        scope, setScope, country: countryName(countryCode),
+        events: allEvents.filter((e) => (scope === 'country' ? e.format !== 'online' && inScope(e) : eventInCity(e, city, countryCode))).length,
+        jobs: jobs.filter(inScope).length,
+        communities: communities.filter((c) => c.scope !== 'global' && inScope(c)).length,
+        businesses: bizCount?.[scope],
       }} />
 
       {/* Visitors who aren't signed in get a short tour, not the whole feed
@@ -554,7 +525,7 @@ export default function Home() {
 
       {/* Phones only: on larger screens the header search does this. */}
       {/* Nuel, Dec 6: "Delete search" — no search bar on Home; the search
-          icon in the top bar opens Explore. (HomeSearch kept for later.) */}
+          icon in the top bar opens Explore. */}
 
       <div className="home-body">
         <div className="home-main">

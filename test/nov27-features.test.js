@@ -84,6 +84,7 @@ describe('status reactions and replies (Nov 27)', () => {
   it('reacts once with a chat note, lets the owner see it, and replies carry the status', async () => {
     const owner = await signUp('Status Owner')
     const fan = await signUp('Status Fan')
+    await fan.agent.post(`/api/users/${owner.user.id}/follow`)
     const posted = await owner.agent.post('/api/statuses').send({ text: 'Big announcement Monday', bg: '' })
     const id = posted.body.id
     await fan.agent.post(`/api/statuses/${id}/view`)

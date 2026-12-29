@@ -69,7 +69,7 @@ export function InviteCard({ user, count, label = 'joined' }) {
   return (
     <section className="card bd-section bd-invite">
       <div className="row-head"><h2>Invite friends, rise faster</h2><span className="meta-dim">{count} {label}</span></div>
-      <p className="meta-dim">Every active friend adds <b>{REFERRAL_POINTS} points</b> to your bar and counts towards your unlocks: extras at 5, 15, 30 and 50 friends. A friend counts once they confirm their email and post or join a community in their first week. <Link to="/invite">See what you unlock</Link></p>
+      <p className="meta-dim">Every active friend adds <b>{REFERRAL_POINTS} points</b> to your bar and counts towards your next level.  A friend counts once they confirm their email and post or join a community in their first week. <Link to="/invite">See what you unlock</Link></p>
       <div className="bd-invite-row">
         <input readOnly value={link} aria-label="Your invite link" onFocus={(e) => e.target.select()} />
         <button className="btn primary small" onClick={share}><Icon name={copied ? 'check' : 'share'} size={14} /> {copied ? 'Copied' : 'Share link'}</button>
@@ -172,7 +172,7 @@ export default function Badges() {
       </div></div>
     )
   }
-  // Making badges comes with the paid plans (server/plans.js).
+  // How many someone can make is a creation limit (server/plans.js).
   const room = j ? j.canMakeBadge : null
   const mine = j ? [...j.badges, ...j.custom] : []
   const create = async (e) => {
@@ -247,7 +247,7 @@ export default function Badges() {
             <div className="bd-soon"><Icon name="clock" size={18} /><span><b>Coming soon</b><em>{mode === 'gift' ? 'Send a badge to someone (they accept it before it shows).' : 'Exclusive badges you can buy.'} This opens when payments go live.</em></span></div>
           )}
           {mode === 'create' && room === false && (
-            <div className="bd-soon"><Icon name="lock" size={18} /><span><b>{j.custom.length ? 'You’ve made the badges your plan allows' : 'Make your own badge with a paid plan'}</b><em>{j.custom.length ? 'Yours stay. Delete one to make another. ' : 'Pro and Business each let you design one badge for your profile. '}<Link to="/settings/plan">See plans</Link></em></span></div>
+            <div className="bd-soon"><Icon name="lock" size={18} /><span><b>You’ve made all the badges your account allows</b><em>Yours stay. Delete one to make another, or see if you can add more room in <Link to="/settings/plan">Subscription &amp; Plans</Link>.</em></span></div>
           )}
           {mode === 'create' && room && (
             <form onSubmit={create} className="bd-form">

@@ -12,11 +12,12 @@ import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon } from '../components/Icons.jsx'
 import { Avatar, FavoriteButton } from '../components/bits.jsx'
+import { ShareLinkButton } from '../components/ShareLinkButton.jsx'
 import { RatingScale } from '../components/Rating.jsx'
 import { CoverPicker } from '../components/CoverPicker.jsx'
 import { BusinessLogo, ListingCard, LISTING_KIND, LISTING_STATUS, Verified, naira } from '../components/BusinessBits.jsx'
 import AdBusiness from './AdBusiness.jsx'
-import { countryName } from '../countries.js'
+import { countryName, currencyOf } from '../countries.js'
 import { usePaid, PaidNote } from '../components/Plans.jsx'
 import { Overlay } from '../components/Overlay.jsx'
 import { BusinessTools } from '../components/BusinessTools.jsx'
@@ -67,10 +68,11 @@ function ListingSheet({ business, listing, onClose, onDeleted }) {
         </div>
         <div className="lst-detail-head">
           <h2>{listing.title}</h2>
-          {listing.price != null && <div className="lst-price big">{naira(listing.price)}</div>}
+          {listing.price != null && <div className="lst-price big">{naira(listing.price, listing.currency)}</div>}
         </div>
         {listing.area && <div className="lst-detail-where"><Icon name="map-pin" size={13} /> {listing.area}</div>}
         {listing.description && <p>{listing.description}</p>}
+        {listing.price != null && !business.canManage && <p className="meta-dim lst-pay"><Icon name="hand-coins" size={14} /> You pay the business directly, for example in person. VOIDAJ doesn’t take or protect this payment.</p>}
         {business.canManage ? (
           <>
             <div className="lst-detail-stats">
@@ -116,7 +118,7 @@ function AddListing({ business, onClose, onAdded }) {
         <CoverPicker kind="listing" label="Photo" value={form.image} onChange={(image) => setForm((f) => ({ ...f, image }))} onBusy={setUploading} />
         <label className="field"><span>Title</span><input value={form.title} onChange={set('title')} placeholder={form.kind === 'property' ? '4 Bedroom Duplex' : form.kind === 'offer' ? '20% off this weekend' : 'What you’re offering'} maxLength={100} required autoFocus /></label>
         <div className="settings-row">
-          <label className="field"><span>Price in naira (optional)</span><input value={form.price} onChange={set('price')} placeholder="220,000,000" inputMode="numeric" /></label>
+          <label className="field"><span>Price{currencyOf(business.country) === 'NGN' ? ' in naira' : ` in ${currencyOf(business.country)}`} (optional)</span><input value={form.price} onChange={set('price')} placeholder="220,000,000" inputMode="numeric" /></label>
           {form.kind === 'property' && (
             <label className="field"><span>Status</span>
               <select className="job-select" value={form.status} onChange={set('status')}>
@@ -220,19 +222,21 @@ function BusinessPage({ id }) {
           <span className="biz-where"><Icon name="map-pin" size={13} /> {[biz.area, biz.city, countryName(biz.country)].filter(Boolean).join(', ')}</span>
           {biz.canManage ? (
             <div className="biz-actions">
+              <ShareLinkButton path={`/business/${biz.id}`} title={biz.name} text={`Check out this business on VOIDAJ: ${biz.name}`} className="btn ghost" />
               <button className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={15} /> Add listing</button>
               <Link to={`/business/${biz.id}/edit`} className="btn ghost"><Icon name="edit" size={15} /> Edit</Link>
             </div>
           ) : (
             <div className="biz-actions">
               <Link to={user ? `/chats?dm=${biz.ownerId}&business=${biz.id}` : '/auth'} className="btn ghost"><Icon name="message-circle" size={15} /> Chat</Link>
+              <ShareLinkButton path={`/business/${biz.id}`} title={biz.name} text={`Check out this business on VOIDAJ: ${biz.name}`} className="btn ghost" />
               <button className={`btn ${biz.isFollowing ? 'ghost' : 'primary'}`} onClick={follow}>
                 <Icon name={biz.isFollowing ? 'check' : 'plus'} size={15} /> {biz.isFollowing ? 'Following' : 'Follow'}
               </button>
               {/* An admin can take a business down (Nuel, Dec 3). */}
               {user?.isAdmin && (
                 <button className="btn danger" onClick={async () => {
-                  if (!window.confirm(`Take down ${biz.name}? Its page, listings and reviews are removed for everyone.`)) return
+                  if (!window.confirm(`Take down ${biz.name}? Its page, listings and reviews are removed for everyone. For a while you can put it back from Safety → Deleted.`)) return
                   try { await api.deleteBusiness(biz.id); navigate('/businesses', { replace: true }) } catch (e) { window.alert(e.message) }
                 }}><Icon name="trash" size={15} /> Take down</button>
               )}

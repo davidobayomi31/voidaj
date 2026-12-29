@@ -4,9 +4,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon } from './Icons.jsx'
+import { currencySymbol } from '../countries.js'
 import * as api from '../api.js'
 
-export const naira = (n) => (n == null ? '' : `₦${Number(n).toLocaleString('en-NG')}`)
+export const naira = (n, currency = 'NGN') => (n == null ? '' : `${currencySymbol(currency)}${Number(n).toLocaleString('en-NG')}`)
 
 export const LISTING_KIND = {
   property: { label: 'Property', plural: 'Properties', icon: 'home' },
@@ -74,28 +75,11 @@ export function ListingCard({ listing, business, onOpen, to }) {
       <span className="lst-text">
         {business && <span className="lst-biz">{business.name} <Verified on={business.verified} size={12} /></span>}
         <b>{listing.title}</b>
-        {listing.price != null && <span className="lst-price">{naira(listing.price)}</span>}
+        {listing.price != null && <span className="lst-price">{naira(listing.price, listing.currency)}</span>}
         {listing.area && <span className="lst-area"><Icon name="map-pin" size={12} /> {listing.area}</span>}
       </span>
     </>
   )
   if (to) return <Link to={to} className="card card-link lst-card">{body}</Link>
   return <button type="button" className="card card-link lst-card" onClick={onOpen}>{body}</button>
-}
-
-// Listings businesses are promoting, for Home and My City.
-export function PromotedListings({ city, title = 'Promoted near you' }) {
-  const [list, setList] = useState(null)
-  useEffect(() => { api.promotedListings(city).then(setList).catch(() => setList([])) }, [city])
-  if (!list?.length) return null
-  return (
-    <section className="section promoted-row">
-      <div className="row-head">
-        <h2>{title}</h2>
-      </div>
-      <div className="lst-strip">
-        {list.map((l) => <ListingCard key={l.id} listing={l} business={l.business} to={`/business/${l.business.id}?listing=${l.id}`} />)}
-      </div>
-    </section>
-  )
 }

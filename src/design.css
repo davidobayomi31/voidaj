@@ -66,7 +66,6 @@ b, strong { font-weight: 600; }
 .row-head a, .section-head a { color: var(--text-dim); text-decoration: none; font-weight: 500; font-size: 13.5px; display: inline-flex; align-items: center; gap: 4px; transition: color 0.2s; }
 .row-head a:hover, .section-head a:hover { color: var(--text); }
 .meta-dim { color: var(--text-dim); }
-em.serif, .serif { font-family: var(--font-serif); font-style: italic; font-weight: 400; letter-spacing: -0.01em; }
 /* Small caps labels, like the references' eyebrows. */
 .ads-rail-label, .ads-rail-head, .eyebrow, .settings-label { font-size: 11.5px !important; letter-spacing: 0.1em !important; text-transform: uppercase; font-weight: 600 !important; color: var(--text-dim) !important; }
 
@@ -155,11 +154,8 @@ em.serif, .serif { font-family: var(--font-serif); font-style: italic; font-weig
 @media (min-width: 1081px) {
   .ads-rail, :root[data-mode="dark"] .ads-rail { background: var(--surface); border: 1px solid var(--gl-rim); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
-.ads-rail .ad-card b, .ads-rail .ad-card strong { font-size: 15px; letter-spacing: -0.02em; }
 
 /* ── Feed ── */
-.fp-act, :root[data-mode="dark"] .fp-act { background: transparent; border: 1px solid var(--border); box-shadow: none; font-weight: 500; }
-.fp-act:hover { background: var(--rd-hover); }
 .feed-post .fp-who b { font-weight: 600; letter-spacing: -0.015em; }
 .feed-post p, .feed-post .fp-body { font-size: 15px; line-height: 1.55; }
 
@@ -251,12 +247,6 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, te
 @media (max-width: 1180px) {
   .hero-x-body { max-width: 640px; }
   .hero-x-side { position: static; width: 100%; max-width: 440px; }
-}
-
-/* ── Beside the statuses: people to follow and jobs (wide screens) ── */
-.home-strip-side { display: none; }
-@media (min-width: 1240px) {
-  .home-strip-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 }
 
 /* ── Ads: a full-height column down the right edge ── */

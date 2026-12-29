@@ -23,14 +23,14 @@
 // work as before (payment arranged between the two people).
 import { sweepUploads, moveInlineMedia } from './storage.js'
 import { keepActiveTick } from './dec18.js'
-import { expireOldChecks } from './id-checks.js'
 import crypto from 'crypto'
 import q, { getUserById } from './db.js'
 import { requireAuth } from './auth.js'
 import { baseUrl } from './social.js'
 import * as guard from './guard.js'
 import { noticeEmail } from './email-templates.js'
-import { accountHash, raiseFlag, eventsFor, logEvent } from './job-safety.js'
+import { paymentsStopped, paySafety, STOPPED } from './pay-safety.js'
+import { accountHash, raiseFlag, eventsFor, logEvent, bankNameMatches, cleanLegalName, legalNameOk } from './job-safety.js'
 
 const API = 'https://api.paystack.co'
 const env = (k) => (process.env[k] || '').trim()
@@ -53,8 +53,6 @@ export const CONFIRM_MS = 48 * HOUR
 // tries in all.
 const RETRY_AFTER = [24 * HOUR, 48 * HOUR]
 export const MAX_ATTEMPTS = 3
-// A new payout account takes effect this long after it's confirmed.
-export const PAYOUT_DELAY_MS = 24 * HOUR
 const CODE_MS = 30 * 60 * 1000
 const teamEmail = () => env('TEAM_NOTIFY_EMAIL') || env('ADS_NOTIFY_EMAIL') || 'hello@voidaj.com'
 const KIND_LABEL = { job: '', upfront: ' (up-front part)', cancel_fee: ' (cancellation fee)' }
@@ -105,6 +103,8 @@ export const money = (kobo, currency = 'NGN') => {
 
 // ── Paystack ─────────────────────────────────────────────────────────
 export async function paystack(path, { method = 'GET', body } = {}) {
+  // Every new charge goes through here, so the founders' emergency stop does too.
+  if (method === 'POST' && path.startsWith('/transaction/') && await paymentsStopped()) throw Object.assign(new Error(STOPPED), { status: 503 })
   const r = await fetch(API + path, {
     method,
     headers: { Authorization: `Bearer ${env('PAYSTACK_SECRET_KEY')}`, 'Content-Type': 'application/json' },
@@ -132,17 +132,19 @@ export const signatureOk = (raw, sig) => {
 // ── What we keep ─────────────────────────────────────────────────────
 export const cardOf = (userId) => q.get('SELECT * FROM payment_cards WHERE user_id = ?', userId)
 
-// A payout change that has waited its 24 hours becomes the account payments
+// A payout change that has waited (48 hours, or as founders set it) becomes the account payments
 // go to. Checked whenever the account is looked up, so it doesn't depend on
 // the cron running.
 async function applyChange(c) {
   const r = await q.run('UPDATE payout_changes SET applied_at = ?, account_number = NULL WHERE id = ? AND applied_at IS NULL AND cancelled_at IS NULL', now(), c.id)
   if (!r.changes) return
   const old = await q.get('SELECT subaccount_code FROM payout_accounts WHERE user_id = ?', c.user_id)
-  await q.run(`INSERT INTO payout_accounts (user_id, subaccount_code, bank_code, bank_name, account_name, last4, account_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  // A change made before legal names were asked for keeps the one already saved.
+  await q.run(`INSERT INTO payout_accounts (user_id, subaccount_code, bank_code, bank_name, account_name, last4, account_hash, legal_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (user_id) DO UPDATE SET subaccount_code = EXCLUDED.subaccount_code, bank_code = EXCLUDED.bank_code, bank_name = EXCLUDED.bank_name,
-      account_name = EXCLUDED.account_name, last4 = EXCLUDED.last4, account_hash = EXCLUDED.account_hash, created_at = EXCLUDED.created_at`,
-  c.user_id, c.subaccount_code, c.bank_code, c.bank_name || '', c.account_name || '', c.last4 || '', c.account_hash || null, now())
+      account_name = EXCLUDED.account_name, last4 = EXCLUDED.last4, account_hash = EXCLUDED.account_hash,
+      legal_name = COALESCE(EXCLUDED.legal_name, payout_accounts.legal_name), created_at = EXCLUDED.created_at`,
+  c.user_id, c.subaccount_code, c.bank_code, c.bank_name || '', c.account_name || '', c.last4 || '', c.account_hash || null, c.legal_name || null, now())
   // The old subaccount is switched off, so nothing can be paid into it.
   if (old?.subaccount_code && old.subaccount_code !== c.subaccount_code) {
     paystack(`/subaccount/${encodeURIComponent(old.subaccount_code)}`, { method: 'PUT', body: { active: false } }).catch(() => {})
@@ -154,19 +156,34 @@ export async function payoutOf(userId) {
   for (const c of due) await applyChange(c)
   return q.get('SELECT * FROM payout_accounts WHERE user_id = ?', userId)
 }
-// A change that's waiting: for its code, or for its 24 hours.
+// A change that's waiting: for its code, or for the wait after it.
 const pendingChange = (userId) => q.get(`SELECT * FROM payout_changes WHERE user_id = ? AND applied_at IS NULL AND cancelled_at IS NULL
   AND (confirmed_at IS NOT NULL OR code_expires > ?) ORDER BY created_at DESC LIMIT 1`, userId, now())
 
 const cardOut = (c) => (c ? { brand: c.brand || 'Card', last4: c.last4 || '', exp: c.exp || '', bank: c.bank || '' } : null)
-const payoutOut = (p) => (p ? { bankName: p.bank_name || '', accountName: p.account_name || '', last4: p.last4 || '' } : null)
+// Only ever sent to the member themselves (Settings → Payments).
+const payoutOut = (p) => (p ? { bankName: p.bank_name || '', accountName: p.account_name || '', last4: p.last4 || '', legalName: p.legal_name || '' } : null)
+
+// Worth a look for the team: the name the bank has on the account shares
+// nothing with the member's legal name (or, if they haven't given one yet,
+// their profile name).
+async function checkBankName(userId, accountName, legalName, displayName) {
+  if (!accountName || bankNameMatches(accountName, { legalName, displayName })) return
+  const detail = legalName
+    ? `Payout account name “${accountName}” doesn’t match the legal name they gave (“${legalName}”).`
+    : `Payout account name “${accountName}” doesn’t match the profile name. They haven’t added a legal name yet.`
+  await raiseFlag({ userId, kind: 'name_mismatch', detail })
+}
 
 async function mine(userId) {
   const [card, payout] = await Promise.all([cardOf(userId), payoutOf(userId)])
   const change = await pendingChange(userId)
   return {
-    enabled: paymentsReady(), currencies: payableCurrencies(), card: cardOut(card), payout: payoutOut(payout),
-    pendingPayout: change ? { ...payoutOut(change), confirmed: !!change.confirmed_at, effectiveAt: change.effective_at || null } : null,
+    enabled: paymentsReady(), currencies: payableCurrencies(), payoutHours: (await paySafety()).payout, card: cardOut(card), payout: payoutOut(payout),
+    pendingPayout: change ? {
+      ...payoutOut(change), confirmed: !!change.confirmed_at, effectiveAt: change.effective_at || null,
+      nameMatches: change.legal_name ? bankNameMatches(change.account_name, { legalName: change.legal_name }) : null,
+    } : null,
   }
 }
 
@@ -287,6 +304,8 @@ async function markDue(p, failure) {
 // attempt can run at a time for a payment: the status flips to 'charging'
 // first, and anyone who loses that race stops. Returns the payment row.
 export async function chargeSavedCard(paymentId, how = 'card') {
+  // Automatic charges wait out a stop instead of being counted as failed.
+  if (how === 'auto' && await paymentsStopped()) return q.get('SELECT * FROM job_payments WHERE id = ?', paymentId)
   const claimed = await q.run("UPDATE job_payments SET status = 'charging' WHERE id = ? AND status IN ('awaiting', 'due', 'pending')", paymentId)
   const row = () => q.get('SELECT * FROM job_payments WHERE id = ?', paymentId)
   if (!claimed.changes) return row()
@@ -451,13 +470,15 @@ export function paymentRoutes(app) {
   // Two steps, so a stolen password isn't enough to redirect someone's pay:
   // the account is checked with the bank and a code goes to the member's
   // email; once the code is in, a first account works straight away, and a
-  // change takes effect 24 hours later (payments keep going to the old one
+  // change takes effect some hours later (payments keep going to the old one
   // meanwhile, and the change can be cancelled).
   app.post('/api/payments/payout', requireAuth, on, async (req, res) => {
     const bankCode = String(req.body?.bankCode || '').trim().slice(0, 20)
     const accountNumber = String(req.body?.accountNumber || '').replace(/\s/g, '')
+    const legalName = cleanLegalName(req.body?.legalName)
     if (!bankCode) return err(res, 400, 'Pick your bank.')
     if (!/^\d{10}$/.test(accountNumber)) return err(res, 400, 'Account numbers are 10 digits.')
+    if (!legalNameOk(legalName)) return err(res, 400, 'Enter your legal name as it’s written on your bank account: first name and surname.')
     if (!req.userRow.email) return err(res, 400, 'Add an email address to your account first.')
     if (await guard.over(`payout:${req.userId}`, { max: 5, windowMs: HOUR })) return err(res, 429, 'Too many tries. Wait an hour and try again.')
     await guard.record(`payout:${req.userId}`)
@@ -468,9 +489,9 @@ export function paymentRoutes(app) {
     const bankName = (banksCache || []).find((b) => b.code === bankCode)?.name || ''
     await q.run('UPDATE payout_changes SET cancelled_at = ? WHERE user_id = ? AND confirmed_at IS NULL AND cancelled_at IS NULL', now(), req.userId)
     const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')
-    await q.run(`INSERT INTO payout_changes (id, user_id, bank_code, bank_name, account_name, last4, account_number, account_hash, code_hash, code_expires, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    uid('poc'), req.userId, bankCode, bankName, resolved.account_name || '', accountNumber.slice(-4), accountNumber, accountHash(bankCode, accountNumber), hashCode(code), now() + CODE_MS, now())
+    await q.run(`INSERT INTO payout_changes (id, user_id, bank_code, bank_name, account_name, last4, account_number, account_hash, legal_name, code_hash, code_expires, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    uid('poc'), req.userId, bankCode, bankName, resolved.account_name || '', accountNumber.slice(-4), accountNumber, accountHash(bankCode, accountNumber), legalName, hashCode(code), now() + CODE_MS, now())
     if (!guard.emailReady() && process.env.NODE_ENV !== 'test') console.log(`[email] payout code for ${req.userRow.email}: ${code}`)
     await sendTo(req.userId, noticeEmail({
       subject: `${code} is your code to confirm your bank account`, name: req.userRow.name, heading: 'Confirm where you get paid',
@@ -502,7 +523,7 @@ export function paymentRoutes(app) {
       })
     } catch (e) { return err(res, 502, e.message) }
     const existing = await payoutOf(req.userId)
-    const effective = existing ? now() + PAYOUT_DELAY_MS : now()
+    const effective = existing ? now() + (await paySafety()).payout * HOUR : now()
     await q.run('UPDATE payout_changes SET confirmed_at = ?, effective_at = ?, subaccount_code = ?, code_hash = NULL, account_number = NULL WHERE id = ?',
       now(), effective, sub?.subaccount_code, c.id)
     const change = { ...c, subaccount_code: sub?.subaccount_code, effective_at: effective }
@@ -520,10 +541,23 @@ export function paymentRoutes(app) {
     // else, or a name on the account that shares nothing with the member's.
     const twin = await q.get('SELECT user_id FROM payout_accounts WHERE account_hash = ? AND user_id <> ? LIMIT 1', c.account_hash, req.userId)
     if (twin) await raiseFlag({ userId: req.userId, otherId: twin.user_id, kind: 'shared_bank', detail: 'This bank account is also the payout account of another VOIDAJ account.' })
-    const words = (s) => String(s || '').toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 3)
-    if (c.account_name && !words(c.account_name).some((w) => words(req.userRow.name).includes(w))) {
-      await raiseFlag({ userId: req.userId, kind: 'name_mismatch', detail: `Payout account name “${c.account_name}” doesn’t match the profile name.` })
-    }
+    await checkBankName(req.userId, c.account_name, c.legal_name, req.userRow.name)
+    res.json(await mine(req.userId))
+  })
+
+  // Members who added a bank account before legal names were asked for add
+  // theirs here (Settings → Payments asks them; it doesn't stop anything).
+  // It can be corrected the same way. Either way the bank's name is checked
+  // against it again.
+  app.post('/api/payments/payout/legal-name', requireAuth, on, async (req, res) => {
+    const legalName = cleanLegalName(req.body?.legalName)
+    if (!legalNameOk(legalName)) return err(res, 400, 'Enter your legal name as it’s written on your bank account: first name and surname.')
+    const payout = await payoutOf(req.userId)
+    if (!payout) return err(res, 400, 'Add your bank account first.')
+    if (legalName === payout.legal_name) return res.json(await mine(req.userId))
+    await q.run('UPDATE payout_accounts SET legal_name = ? WHERE user_id = ?', legalName, req.userId)
+    await q.run('UPDATE payout_changes SET legal_name = ? WHERE user_id = ? AND applied_at IS NULL AND cancelled_at IS NULL AND legal_name IS NULL', legalName, req.userId)
+    await checkBankName(req.userId, payout.account_name, legalName, req.userRow.name)
     res.json(await mine(req.userId))
   })
 
@@ -701,8 +735,6 @@ export function paymentRoutes(app) {
     // Disappearing messages whose time is up are deleted for good.
     await q.run('DELETE FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at < ?', Date.now()).catch(() => {})
     await q.run("DELETE FROM message_reactions r WHERE r.kind = 'dm' AND NOT EXISTS (SELECT 1 FROM dm_messages m WHERE m.id = r.message_id)").catch(() => {})
-    // Face videos nobody reviewed within 14 days, as the Privacy policy says.
-    await expireOldChecks().catch((e) => console.error('expireOldChecks:', e.message))
     // Old photos still kept inside rows move out a few at a time (egress fix).
     const mediaMoved = await moveInlineMedia().catch((e) => { console.error('moveInlineMedia:', e.message); return 0 })
     // Keep Active: 7-day notices and moving old public posts to archives.
@@ -747,7 +779,9 @@ async function chargeback(event, data) {
   const p = ref && await q.get('SELECT * FROM job_payments WHERE reference = ?', String(ref))
   if (!p) {
     // A ticket, plan or advert: nothing to do by itself, so the team is told.
-    const bought = ref && event === 'charge.dispute.create' && await q.get('SELECT label, reference FROM purchases WHERE reference = ?', String(ref))
+    const bought = ref && event === 'charge.dispute.create' && await q.get('SELECT label, reference, user_id FROM purchases WHERE reference = ?', String(ref))
+    // Their bank is asking for the money back, so nothing more is charged.
+    if (bought) await q.run("UPDATE plan_renewals SET status = CASE WHEN status = 'charging' THEN status ELSE 'off' END, stop_after = CASE WHEN status = 'charging' THEN 1 ELSE 0 END WHERE user_id = ?", bought.user_id)
     if (bought) guard.sendMail(teamEmail(), `Chargeback: ${bought.label}`, `A card payment on VOIDAJ was disputed with the bank (reference ${bought.reference}): ${bought.label}.\n\nAnswer it in the Paystack dashboard before its deadline.`).catch(() => {})
     return
   }

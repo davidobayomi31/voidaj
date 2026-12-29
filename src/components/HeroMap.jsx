@@ -22,10 +22,14 @@ function eventPin(ev, onOpen) {
   return el
 }
 
-export default function HeroMap({ lon, lat, zoom = 11.6, mode = 'light', label, events = [], onOpenEvent, showMe = false }) {
+export default function HeroMap({ lon, lat, zoom = 11.6, mode = 'light', label, events = [], onOpenEvent, showMe = false, stay = false }) {
   const box = useRef(null)
   const map = useRef(null)
   const me = useRef(null)
+  // Looking at another city (Explore → Places): stay there. Finding where you
+  // really are moves the map, which pulled it away from Kano (Nuel, Dec 25).
+  const staying = useRef(stay)
+  staying.current = stay
 
   useEffect(() => {
     const m = new maplibregl.Map({
@@ -56,7 +60,7 @@ export default function HeroMap({ lon, lat, zoom = 11.6, mode = 'light', label, 
     me.current = locate
     m.once('load', () => {
       navigator.permissions?.query({ name: 'geolocation' })
-        .then((p) => { if (p.state === 'granted' && map.current === m) locate.trigger() })
+        .then((p) => { if (p.state === 'granted' && map.current === m && !staying.current) locate.trigger() })
         .catch(() => {})
     })
     // Ease in to the city, so it arrives with a little life.

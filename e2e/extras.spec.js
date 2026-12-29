@@ -17,20 +17,21 @@ async function tidy(page, name) {
   expect(await page.evaluate(overlapProblems, {})).toEqual([])
 }
 const ADDONS = [
-  { id: 'cardStyles', name: 'Digital card design', about: 'Pick the colour of your VOIDAJ digital card.', month: 50000 },
-  { id: 'decor', name: 'Decorative badge', about: 'A little picture beside your name. It isn’t a verification.', month: 30000 },
-  { id: 'eventInsights', name: 'Event analytics', about: 'Sign-ups by day, where people are from, who came back and how tickets sold, for every event you host.', month: 50000 },
+  { id: 'cardStyles', name: 'Digital card design', about: 'Pick the colour of your VOIDAJ digital card.', price: 50000, days: 30, again: 'any' },
+  { id: 'decor', name: 'Decorative badge', about: 'A little picture beside your name. It isn’t a verification.', price: 30000, days: 30, again: 'any' },
+  { id: 'eventInsights', name: 'Event analytics', about: 'Sign-ups by day, where people are from, who came back and how tickets sold, for every event you host.', price: 50000, days: 30, again: 'any' },
 ]
 
 test('buy one extra for a month', async ({ page }) => {
   await quickAccount(page)
   let addons = {}
-  await change(page, '**/api/prices', (b) => { b.addons = ADDONS })
+  await change(page, '**/api/prices', (b) => { b.addons = ADDONS; b.canPay = true })
   await change(page, '**/api/me/plan', (b) => { b.addons = addons })
   await page.route('**/api/addons/checkout', (r) => r.fulfill({ json: { url: '/settings/plan?paystack=addon&reference=vjb-x', total: 30000 } }))
   await page.route('**/api/payments/verify', (r) => { addons = { decor: Date.now() + 30 * DAY }; return r.fulfill({ json: { ok: true, kind: 'addon' } }) })
   await page.goto('/settings/plan')
   await page.getByRole('button', { name: 'Decorative badge: ₦300 for a month' }).click()
+  await page.getByRole('dialog', { name: 'Decorative badge' }).getByRole('button', { name: 'Pay ₦300' }).click()
   await expect(page.getByText('Payment received. Thank you!')).toBeVisible()
   await expect(page.getByText(/^You have it until /)).toBeVisible()
   await page.getByRole('heading', { name: 'Just want one extra?' }).scrollIntoViewIfNeeded()
@@ -88,7 +89,7 @@ test('a poster sees who is ID checked', async ({ page }) => {
   const person = (id, name, idVerified) => ({ user: { ...me, id, name, idVerified }, status: 'applied', offer: '', note: '', ago: '2h', record: { asWorker: { done: 3, rating: null, reviews: 0 }, asPoster: { done: 0 } } })
   await change(page, new RegExp(`/api/jobs/${job.id}$`), (b) => { b.applicants = [person('u-1', 'Tunde Bello', true), person('u-2', 'Ngozi Eze', false)] })
   await page.goto(`/jobs?job=${job.id}`)
-  await expect(page.getByText('Pros and members', { exact: true })).toBeVisible()
+  await expect(page.getByText('ID-checked people only', { exact: true })).toBeVisible()
   await expect(page.getByText('ID checked by VOIDAJ')).toBeVisible()
   await expect(page.getByText('ID not checked')).toBeVisible()
   await page.getByText('ID not checked').scrollIntoViewIfNeeded()

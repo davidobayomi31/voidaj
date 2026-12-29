@@ -139,7 +139,7 @@ export const confirmRequired = () => emailReady() || process.env.REQUIRE_EMAIL_C
 
 // Any plain email, sent with Resend when it's set up. Without a key it is
 // printed in the server log (and nothing is held back), like the codes.
-export async function sendMail(to, subject, text, html) {
+export async function sendMail(to, subject, text, html, headers) {
   const list = (Array.isArray(to) ? to : [to]).filter(Boolean)
   if (!list.length) return { sent: false }
   if (!emailReady()) {
@@ -149,9 +149,26 @@ export async function sendMail(to, subject, text, html) {
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY.trim()}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: process.env.EMAIL_FROM || 'VOIDAJ <hello@voidaj.com>', to: list, subject, text, ...(html ? { html } : {}) }),
+    body: JSON.stringify({ from: process.env.EMAIL_FROM || 'VOIDAJ <hello@voidaj.com>', to: list, subject, text, ...(html ? { html } : {}), ...(headers ? { headers } : {}) }),
   }).catch(() => null)
   return { sent: await resendOk(r, subject) }
+}
+
+// Up to 100 at once, each to one person. Gives back Resend's `ids`, `refused`
+// when none of them went, or `unsure` when there was no clear answer.
+export async function sendMany(mails, key) {
+  if (!emailReady()) {
+    if (process.env.NODE_ENV !== 'test') console.log(`[email] ${mails.length} group emails: ${mails[0]?.subject}`)
+    return { refused: true }
+  }
+  const r = await fetch('https://api.resend.com/emails/batch', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY.trim()}`, 'Content-Type': 'application/json', 'Idempotency-Key': key },
+    body: JSON.stringify(mails.map(({ to, subject, text, html, headers }) => ({ from: process.env.EMAIL_FROM || 'VOIDAJ <hello@voidaj.com>', to: [to], subject, text, html, ...(headers ? { headers } : {}) }))),
+  }).catch(() => null)
+  if (!(await resendOk(r, 'a group email'))) return r && r.status < 500 ? { refused: true } : { unsure: true }
+  const d = await r.json().catch(() => null)
+  return { ids: mails.map((_, i) => d?.data?.[i]?.id || '') }
 }
 
 export async function sendEmailCode(user) {

@@ -24,7 +24,6 @@ const now = () => Date.now()
 const err = (res, code, msg, extra = {}) => res.status(code).json({ error: msg, ...extra })
 const teamEmail = () => (process.env.TEAM_NOTIFY_EMAIL || process.env.ADS_NOTIFY_EMAIL || '').trim() || 'hello@voidaj.com'
 
-export const JOB_STAGES = ['open', 'paused', 'selected', 'in_progress', 'completed', 'cancelled', 'disputed']
 // What a problem report is about.
 export const REPORT_KINDS = ['not_done', 'poor_quality', 'no_show', 'not_paid', 'damage', 'off_platform', 'other']
 
@@ -120,6 +119,10 @@ async function flowFor(job, viewerId) {
     payable: isPayable(job),
     payment: role ? paymentView(await paymentFor(job.id), agreement) : null,
     extras: role ? extras.map((x) => paymentView(x)) : [],
+    // A worker on a paid job whose bank account was added before legal names
+    // were asked for gets a reminder to add theirs. Nothing waits on it.
+    addLegalName: role === 'worker' && !!agreement?.amount && !['completed', 'cancelled'].includes(job.status)
+      && !!(await payoutOf(viewerId).then((p) => p && !p.legal_name)),
   }
 }
 

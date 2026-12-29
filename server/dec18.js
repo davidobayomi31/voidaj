@@ -5,9 +5,11 @@
 import crypto from 'crypto'
 import q, { getUserById, publicUser } from './db.js'
 import { requireAuth } from './auth.js'
-import { featureOn } from './countries.js'
 import { entitlementsFor } from './plans.js'
+import { useCredit } from './journey-credits.js'
 import * as guard from './guard.js'
+import { wantsEmail, offLink, offHeaders } from './email-choices.js'
+import { push } from './alerts.js'
 import { isStoredLink } from './storage.js'
 import { noticeEmail, adminCodeEmail } from './email-templates.js'
 
@@ -24,13 +26,16 @@ const audit = (req, action, detail) => q.run('INSERT INTO admin_audit (id, user_
 // ── Notices: messages from VOIDAJ to one person ("your report is fixed",
 // "your post leaves the feed in 7 days", "you're verified"). Shown on the
 // Notifications page and emailed.
-export async function notice(userId, { title, body = '', link = '', email = true }) {
+// `about` is one of the kinds of email that can be switched off
+// (server/email-choices.js); without it the email always goes.
+export async function notice(userId, { title, body = '', link = '', email = true, about = '', alert = 'account' }) {
   await q.run('INSERT INTO notices (id, user_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?, ?)', uid('nt'), userId, title, body, link, now())
+  push(userId, alert, { title, body, link: link || '/notifications' })
   if (!email) return
   const u = await getUserById(userId)
-  if (!u?.email) return
-  const mail = noticeEmail({ subject: title, name: u.name, heading: title, paragraphs: [body].filter(Boolean) })
-  guard.sendMail(u.email, mail.subject || title, mail.text, mail.html).catch(() => {})
+  if (!u?.email || (about && !wantsEmail(u, about))) return
+  const mail = noticeEmail({ subject: title, name: u.name, heading: title, paragraphs: [body].filter(Boolean), off: about ? offLink(u.id, about) : '' })
+  guard.sendMail(u.email, mail.subject || title, mail.text, mail.html, about ? offHeaders(u.id, about) : undefined).catch(() => {})
 }
 
 // ── Keep Active (Nuel, Dec 9–11) ──
@@ -48,7 +53,7 @@ export async function keepActiveTick() {
   const soon = await q.all("SELECT id, author_id, title, body FROM posts WHERE active_until IS NOT NULL AND active_until < ? AND COALESCE(expiry_noticed, 0) = 0 AND hidden = 0 LIMIT 100", now() + 7 * DAY).catch(() => [])
   for (const p of soon) {
     await q.run('UPDATE posts SET expiry_noticed = 1 WHERE id = ?', p.id)
-    await notice(p.author_id, { title: 'Your post leaves the feed in 7 days', body: `“${clip(p.title || p.body, 80)}” has been up for a while. In 7 days it moves to your archive, where you can bring it back.`, link: `/post/${p.id}` })
+    await notice(p.author_id, { title: 'Your post leaves the feed in 7 days', body: `“${clip(p.title || p.body, 80)}” has been up for a while. In 7 days it moves to your archive, where you can bring it back.`, link: `/post/${p.id}`, about: 'posts' })
   }
   const due = await q.run('UPDATE posts SET hidden = ? WHERE active_until IS NOT NULL AND active_until < ? AND hidden = 0', ARCHIVED, now()).catch(() => null)
   return { noticed: soon.length, archived: due?.changes ?? due?.rowCount ?? 0 }
@@ -93,6 +98,9 @@ export function twoStepPassed(req) {
   return sig?.length === want.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))
 }
 
+// What someone can write to us about. An appeal can be sent signed out,
+// because a suspended person can't sign in.
+const SUPPORT_KINDS = ['problem', 'question', 'idea', 'payment', 'data', 'appeal']
 export function dec18Routes(app, { err, requireAdmin, cleanMediaLinks }) {
   // ── Two-step ──
   app.get('/api/admin/two-step', requireAuth, requireAdmin, (req, res) => res.json({ on: twoStepOn(), passed: twoStepPassed(req) }))
@@ -130,7 +138,7 @@ export function dec18Routes(app, { err, requireAdmin, cleanMediaLinks }) {
     if (body.length < 5 && !media.length) return err(res, 400, 'Tell us a little more about what happened.')
     if (await guard.over(`support:${req.userId || guard.ipOf(req)}`, { max: 10, windowMs: 60 * 60 * 1000 })) return err(res, 429, 'That’s a lot of reports. Try again later.')
     await guard.record(`support:${req.userId || guard.ipOf(req)}`)
-    const kind = ['problem', 'question', 'idea'].includes(req.body?.kind) ? req.body.kind : 'problem'
+    const kind = SUPPORT_KINDS.includes(req.body?.kind) ? req.body.kind : 'problem'
     const id = uid('sup')
     await q.run("INSERT INTO support_requests (id, user_id, kind, body, page, media, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?)",
       id, req.userId || null, kind, body || '(voice note or photo)', clip(req.body?.page, 200), JSON.stringify(media), now())
@@ -163,7 +171,7 @@ export function dec18Routes(app, { err, requireAdmin, cleanMediaLinks }) {
 
   // ── Notices ──
   app.get('/api/notices', requireAuth, async (req, res) => {
-    const rows = await q.all('SELECT * FROM notices WHERE user_id = ? ORDER BY created_at DESC LIMIT 50', req.userId)
+    const rows = await q.all('SELECT * FROM notices WHERE user_id = ? AND created_at > ? ORDER BY created_at DESC LIMIT 50', req.userId, Number(req.userRow.notifications_cleared_at) || 0)
     res.json({ notices: rows.map((n) => ({ id: n.id, title: n.title, body: n.body, link: n.link, at: Number(n.created_at), read: !!n.read_at })) })
   })
   app.post('/api/notices/read', requireAuth, async (req, res) => {
@@ -186,7 +194,7 @@ export function dec18Routes(app, { err, requireAdmin, cleanMediaLinks }) {
   })
   app.post('/api/verification/requests', requireAuth, async (req, res) => {
     // The ID check comes first (Nuel, Dec 24), where it's available.
-    if (!req.userRow.id_verified && featureOn('idVerification', req.userRow.country)) return err(res, 403, 'Do your ID check first, then ask for verification.', { code: 'id_first' })
+    if (!req.userRow.id_verified) return err(res, 403, 'Do your ID check first, then ask for verification.', { code: 'id_first' })
     const b = req.body || {}
     const type = TYPES.includes(b.type) ? b.type : null
     if (!type) return err(res, 400, 'Pick what you want verified.')
@@ -283,6 +291,19 @@ export function dec18Routes(app, { err, requireAdmin, cleanMediaLinks }) {
     if (Number(p.hidden) !== ARCHIVED) return err(res, 400, 'That post isn’t in your archive.')
     await q.run('UPDATE posts SET hidden = 0, expiry_noticed = 0, active_until = ? WHERE id = ?', now() + (await entitlementsFor(req.userRow)).postDays * DAY, p.id)
     res.json({ ok: true, activeUntil: now() + POST_LIFESPAN_DAYS * DAY })
+  })
+  // Renew one that's still up, so it never leaves (Nuel's launch list, Dec
+  // 27: "Keep Active renewals"). Part of the paid plans.
+  app.post('/api/posts/:id/renew', requireAuth, async (req, res) => {
+    const p = await q.get('SELECT id, author_id, hidden, active_until FROM posts WHERE id = ?', String(req.params.id).slice(0, 80))
+    if (!p || p.author_id !== req.userId) return err(res, 404, 'Post not found.')
+    const has = await entitlementsFor(req.userRow)
+    if (Number(p.hidden) || !p.active_until) return err(res, 400, 'This post doesn’t have an end date to renew.')
+    // Without a plan, a Keep Active reward does it once (server/journey.js).
+    if (!has.renewPosts && !(await useCredit(req.userId, 'keep', 'A post'))) return err(res, 403, 'Renewing a post comes with a paid plan. See Settings → Subscription & Plans. You can still bring a post back from your archive for free.', { code: 'plan_limit' })
+    const activeUntil = Math.max(Number(p.active_until), now() + has.postDays * DAY)
+    await q.run('UPDATE posts SET active_until = ?, expiry_noticed = 0 WHERE id = ?', activeUntil, p.id)
+    res.json({ ok: true, activeUntil })
   })
 }
 

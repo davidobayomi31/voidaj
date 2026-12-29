@@ -23,10 +23,11 @@ import { requireAuth } from './auth.js'
 import { storeImage, readImage, isStoredLink } from './storage.js'
 import * as guard from './guard.js'
 import { twoStepPassed } from './dec18.js'
-import { AD_DAYS, AD_REACH, priceOf, checkout, sells } from './pricing.js'
-import { cleanCountry, findCountry } from './countries.js'
+import { AD_DAYS, AD_REACH, currencyFor, priceOf, checkout, sells, adSettings, sizesOn } from './pricing.js'
+import { sizePrice, DETAILS_MAX } from './ad-sizes.js'
+import { cleanCountry, findCountry, priceText } from './countries.js'
 import { cleanState } from './regions.js'
-import { money, paymentsReady } from './payments.js'
+import { paymentsReady } from './payments.js'
 import { adReceivedEmail, adDecisionEmail, noticeEmail } from './email-templates.js'
 
 const now = () => Date.now()
@@ -61,11 +62,11 @@ sells('ad', {
     await t.run("UPDATE ads SET active = 1, status = 'live', paid_at = ?, ends_at = ? WHERE id = ?", now(), from + meta.days * 86400000, p.item_id)
   },
   after: async (p) => {
-    guard.sendMail(adsNotifyEmail(), `Advert paid: ${p.label}`, `${p.label} was paid for (${money(Number(p.amount))}) and is live.`).catch(() => {})
+    guard.sendMail(adsNotifyEmail(), `Advert paid: ${p.label}`, `${p.label} was paid for (${priceText(p.amount, p.currency)}) and is live.`).catch(() => {})
   },
 })
 
-const mine = (row) => ({ ...serializeAd(row), price: row.price ? Number(row.price) : null, paid: !!row.paid_at, contactEmail: row.contact_email || '', phone: row.phone || '', reviewNote: row.review_note || '', reviewedAt: row.reviewed_at || null })
+const mine = (row) => ({ ...serializeAd(row), price: row.price ? Number(row.price) : null, currency: row.currency || 'NGN', paid: !!row.paid_at, contactEmail: row.contact_email || '', phone: row.phone || '', reviewNote: row.review_note || '', reviewedAt: row.reviewed_at || null })
 
 export const whereOf = (row) => (row.reach === 'city' ? row.city : row.reach === 'region' ? `${row.region} State` : row.reach === 'country' ? findCountry(row.country)?.name || row.country : 'everyone')
 
@@ -93,6 +94,14 @@ export function adRoutes(app) {
     if (reach === 'city' && city.length < 2) return err(res, 400, 'Which city should see it?')
     if (reach === 'region' && !region) return err(res, 400, 'Which state should see it?')
     if (reach === 'country' && !country) return err(res, 400, 'Which country should see it?')
+    // Which size. With only one on sale it's left empty: shown as before.
+    const settings = await adSettings()
+    const sizes = sizesOn(settings)
+    const size = sizes.length < 2 ? '' : sizes.some((s) => s.id === b.size) ? b.size : 'basic'
+    const currency = currencyFor(req.userRow)
+    const base = await priceOf(`ad_${reach}_${days}`, currency)
+    const price = sizePrice(base, size || 'basic', settings.times, currency)
+    if (size && size !== 'basic' && !price) return err(res, 400, 'That size isn’t on sale for this choice yet. Pick the basic one.')
     const open = await q.get("SELECT COUNT(*)::int AS n FROM ads WHERE owner_id = ? AND status = 'pending'", req.userId)
     if ((open?.n || 0) >= MAX_OPEN) return err(res, 429, `You already have ${MAX_OPEN} requests waiting. We’ll review them first.`)
     if (!(await guard.writeGuard(req, res))) return
@@ -107,10 +116,10 @@ export function adRoutes(app) {
     const id = uid('ad')
     const accent = ACCENT.test(String(b.accent || '')) ? b.accent : '#6B4EFF'
     await q.run(`INSERT INTO ads (id, owner_id, business_name, tagline, cta_label, accent, emoji, reach, active, status,
-      contact_email, phone, link, logo, cover, video, created_at, days, city, region, country, price)
-      VALUES (?, ?, ?, ?, ?, ?, '✨', ?, 0, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      contact_email, phone, link, logo, cover, video, created_at, days, city, region, country, price, currency, size, details)
+      VALUES (?, ?, ?, ?, ?, ?, '✨', ?, 0, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id, req.userId, businessName, clip(b.tagline, 90), clip(b.ctaLabel, 20) || 'Learn more', accent, reach,
-    contactEmail, clip(b.phone, 30), link, logo, cover, video, now(), days, city, region, country, await priceOf(`ad_${reach}_${days}`))
+    contactEmail, clip(b.phone, 30), link, logo, cover, video, now(), days, city, region, country, price, currency, size, size === 'basic' ? '' : clip(b.details, DETAILS_MAX))
     const row = await q.get('SELECT * FROM ads WHERE id = ?', id)
 
     // Notifications never block the request: it is already saved.
@@ -131,7 +140,7 @@ export function adRoutes(app) {
     if (await guard.over(`buy:${req.userId}`, { max: 20, windowMs: 3600000 })) return err(res, 429, 'That’s a lot of attempts. Try again in a while.')
     await guard.record(`buy:${req.userId}`)
     try {
-      const c = await checkout(req, { kind: 'ad', itemId: row.id, amount: Number(row.price), meta: { days: row.days }, back: '/adverts', label: `Advert for ${row.business_name}, ${row.days} days` })
+      const c = await checkout(req, { kind: 'ad', itemId: row.id, amount: Number(row.price), currency: row.currency || 'NGN', meta: { days: row.days }, back: '/adverts', label: `Advert for ${row.business_name}, ${row.days} days` })
       res.json(await c.start())
     } catch (e) { err(res, e.status || 500, e.message) }
   })
@@ -173,7 +182,7 @@ export function adRoutes(app) {
 
     if (waits && row.status === 'pending' && row.contact_email) {
       const mail = noticeEmail({ subject: `Your advert for ${row.business_name} is approved`, name: (await getUserById(row.owner_id))?.name, heading: 'Approved. Pay to go live',
-        paragraphs: [`Your advert is approved to run for ${days || row.days || 30} days. It costs ${money(Number(row.price))}. Open Your adverts on VOIDAJ to pay, and it goes live straight away.`] })
+        paragraphs: [`Your advert is approved to run for ${days || row.days || 30} days. It costs ${priceText(row.price, row.currency || 'NGN')}. Open Your adverts on VOIDAJ to pay, and it goes live straight away.`] })
       guard.sendMail(row.contact_email, mail.subject, mail.text, mail.html).catch(() => {})
     } else if (row.status === 'pending' && row.contact_email) {
       const decided = adDecisionEmail({ name: (await getUserById(row.owner_id))?.name, business: row.business_name, approved: decision === 'approve', note })

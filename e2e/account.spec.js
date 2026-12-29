@@ -53,6 +53,7 @@ test('someone who left at the code step can finish by signing in', async ({ page
   await page.getByPlaceholder('First and last name').fill('Left Early')
   await page.getByPlaceholder('you@example.com').fill(email)
   await page.getByPlaceholder('At least 6 characters').fill(PASSWORD)
+  await page.getByPlaceholder('Type it again').fill(PASSWORD)
   await page.getByRole('button', { name: 'I Agree and Create Account' }).click()
   await expect(page.getByPlaceholder('123456')).toBeVisible()
   // The sentence with their email reads across the card, not in columns
@@ -79,6 +80,7 @@ test('a wrong sign-up code is refused, and a new code works', async ({ page }) =
   await page.getByPlaceholder('First and last name').fill('Code Person')
   await page.getByPlaceholder('you@example.com').fill(email)
   await page.getByPlaceholder('At least 6 characters').fill(PASSWORD)
+  await page.getByPlaceholder('Type it again').fill(PASSWORD)
   await page.getByRole('button', { name: 'I Agree and Create Account' }).click()
   const note = page.getByText(/so your code is \d{6}/)
   await expect(note).toBeVisible()
@@ -108,6 +110,7 @@ test('forgot password: a code, a new password, and the old one stops working', a
   const code = (await note.textContent()).match(/(\d{6})/)[1]
   await page.getByPlaceholder('123456').fill(code)
   await page.getByPlaceholder('At least 6 characters').fill('a-brand-new-password')
+  await page.getByPlaceholder('Type it again').fill('a-brand-new-password')
   await page.getByRole('button', { name: 'Set new password and sign in' }).click()
   await expect(page).toHaveURL(/\/home/)
 

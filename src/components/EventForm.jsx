@@ -22,7 +22,7 @@ export const EVENT_FORMATS = [
   { id: 'hybrid', label: 'Hybrid', icon: 'globe' },
 ]
 
-const blank = { title: '', date: '', time: '', venue: '', description: '', cover: '', category: '', format: 'in-person', capacity: '', inviteOnly: false, keepFor: '', endTime: '', paid: false, tickets: [newTicket()], cohosts: '' }
+const blank = { title: '', date: '', time: '', venue: '', description: '', cover: '', coverFit: 'cover', category: '', format: 'in-person', capacity: '', inviteOnly: false, keepFor: '', endTime: '', paid: false, tickets: [newTicket()], cohosts: '' }
 
 // An unfinished event is kept on this device as a draft (Events note:
 // "save drafts"), one per place the form is opened from.
@@ -201,7 +201,8 @@ export function EventForm({ community, onCreated, onCancel, heading, editing }) 
       <Field label="About the event" hint="Optional">
         <textarea className="composer-body" value={form.description} onChange={set('description')} placeholder="Tell people what to expect: the plan, what to bring, dress code…" rows={3} maxLength={600} aria-label="About the event" />
       </Field>
-      <CoverPicker kind="event" label="Event photo (optional)" value={form.cover} onChange={(cover) => setForm((f) => ({ ...f, cover }))} onBusy={setUploading} />
+      <CoverPicker kind="event" label="Event photo (optional)" value={form.cover} onChange={(cover) => setForm((f) => ({ ...f, cover }))} onBusy={setUploading}
+        fit={form.coverFit} onFit={(coverFit) => setForm((f) => ({ ...f, coverFit }))} />
       {!editing && (
         <label className="field">
           <span>Keep this event up for <em>after the day it happens</em></span>

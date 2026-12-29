@@ -1,0 +1,121 @@
+// Pause, recently deleted, warnings and limits, and email choices, on screen.
+import pg from 'pg'
+import { test, expect, quickAccount, signInInPage, unique } from './helpers.js'
+import { overlapProblems } from '../scripts/layout-check.mjs'
+
+test.use({ actionTimeout: 8000 })
+const url = process.env.DATABASE_URL || ''
+const local = /@(127\.0\.0\.1|localhost)[:/]/.test(url)
+const sql = async (text, args) => { const c = new pg.Client({ connectionString: url }); await c.connect(); try { return await c.query(text, args) } finally { await c.end() } }
+const shot = async (page, name, full = false) => {
+  await page.waitForTimeout(process.env.SHOTS ? 900 : 200)
+  if (process.env.SHOTS) await page.screenshot({ fullPage: full, path: `${process.env.SHOTS}/${name}-${test.info().project.name}.png` })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+  expect(await page.evaluate(overlapProblems, {})).toEqual([])
+}
+const block = (page, title) => page.locator('.settings-block', { has: page.locator('.settings-block-head strong', { hasText: new RegExp(`^${title}$`) }) })
+
+test('pause an account, then sign in to bring it back', async ({ page }) => {
+  const { email, password } = await quickAccount(page)
+  await page.goto('/settings/data')
+  await shot(page, 'care-data', true)
+  const pause = block(page, 'Pause your account')
+  await pause.getByRole('button', { name: 'Pause my account' }).click()
+  await pause.getByLabel('Enter your password to confirm').fill('not-it')
+  await pause.getByRole('button', { name: 'Pause my account' }).click()
+  await expect(pause.getByRole('alert')).toContainText('isn’t right')
+  await pause.getByLabel('Enter your password to confirm').fill(password)
+  await pause.getByRole('button', { name: 'Pause my account' }).click()
+  await expect(page.getByText('Your account is paused.')).toBeVisible()
+  expect((await (await page.request.get('/api/auth/me')).json()).user).toBeNull()
+  await signInInPage(page, email, password)
+  await expect(page.getByText('Welcome back. Your account is visible again.')).toBeVisible()
+  await expect(page).toHaveURL(/\/home/)
+})
+
+test('deleting an account leaves time to change your mind', async ({ page }) => {
+  const { email, password } = await quickAccount(page)
+  await page.goto('/settings/data')
+  const del = block(page, 'Delete your account')
+  await expect(del).toContainText('deleted after 30 days')
+  await del.getByRole('button', { name: 'Delete my account' }).click()
+  await del.getByLabel('Enter your password to confirm').fill(password)
+  await shot(page, 'care-delete')
+  await del.getByRole('button', { name: 'Delete my account' }).click()
+  await expect(page.getByText(/Your account will be deleted on/)).toBeVisible()
+  await signInInPage(page, email, password)
+  await expect(page.getByText('Your account won’t be deleted.')).toBeVisible()
+})
+
+test('get a deleted post back, or clear it for good', async ({ page }) => {
+  await quickAccount(page)
+  const make = async (body) => (await (await page.request.post('/api/posts', { data: { body, audience: 'public' } })).json()).post
+  const [one, two] = [await make(`Keep me ${unique()}`), await make(`Clear me ${unique()}`)]
+  for (const p of [one, two]) expect((await page.request.delete(`/api/posts/${p.id}`)).ok()).toBeTruthy()
+  await page.goto('/settings/data')
+  const box = block(page, 'Recently deleted')
+  await expect(box.locator('li')).toHaveCount(2)
+  await expect(box).toContainText('Post · 7 days left')
+  await shot(page, 'care-deleted')
+  await box.locator('li', { hasText: 'Keep me' }).getByRole('button', { name: 'Restore' }).click()
+  await expect(page.getByText('Post restored.')).toBeVisible()
+  await box.locator('li', { hasText: 'Clear me' }).getByRole('button', { name: /for good/ }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete for good' }).click()
+  await expect(box).toContainText('Nothing here.')
+  expect((await page.request.get(`/api/posts/${one.id}`)).status()).toBe(200)
+  expect((await page.request.get(`/api/posts/${two.id}`)).status()).toBe(404)
+})
+
+test('the team limits someone, who sees why and asks again', async ({ page, browser, baseURL }) => {
+  test.skip(!local, 'makes an admin straight in a local database')
+  const name = `Lim Ited${unique()}`
+  const context = await browser.newContext({ baseURL, viewport: page.viewportSize() }); await context.addInitScript(() => { try { localStorage.setItem('voidaj_tour_done', '1') } catch { /* private mode */ } })
+  const them = await context.newPage(); await quickAccount(them, { name })
+  await them.goto('/settings/standing')
+  await expect(them.getByText('Your account is in good standing')).toBeVisible()
+  const boss = await quickAccount(page, { name: 'Team Lead' })
+  await sql('UPDATE users SET is_admin = 1, is_founder = 1 WHERE email = $1', [boss.email])
+  await page.goto('/admin?tab=users&tool=members')
+  await page.getByLabel('Search accounts').fill(name)
+  await page.getByRole('button', { name: `Warn, limit or suspend ${name}` }).locator('visible=true').click()
+  const box = page.getByRole('dialog', { name })
+  await box.getByRole('radio', { name: 'Limit' }).click()
+  await box.getByLabel('Posting and takes').check()
+  await box.getByLabel('For how long').selectOption('7')
+  await box.getByLabel('Reason, which they’ll see').fill('Posting the same advert again and again')
+  await shot(page, 'care-enforce')
+  await box.getByRole('button', { name: 'Limit account' }).click()
+  await expect(box.getByText('has been told.')).toBeVisible()
+  await expect(box.locator('.care-rows li')).toHaveCount(1)
+  await page.goto('/admin?tab=safety&tool=bans')
+  await expect(page.locator('.care-rows')).toContainText(name)
+  await shot(page, 'care-log')
+  await page.goto('/admin?tab=safety&tool=deleted')
+  await expect(page.getByRole('heading', { name: 'How long things wait' })).toBeVisible()
+  await shot(page, 'care-admin-deleted', true)
+
+  const no = await them.request.post('/api/posts', { data: { body: 'Buy now', audience: 'public' } })
+  expect(no.status()).toBe(403)
+  await them.goto('/settings/standing')
+  await expect(them.getByText('Part of your account is limited')).toBeVisible()
+  await expect(them.locator('.standing-item')).toContainText('Posting the same advert again and again.')
+  await them.getByRole('button', { name: 'Ask us to look again' }).click()
+  await them.getByLabel('Why should we look again?').fill('They were different adverts.')
+  await shot(them, 'care-standing')
+  await them.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(them.getByText('Sent. Someone on the team')).toBeVisible()
+  await context.close()
+})
+
+test('choose which emails come', async ({ page }) => {
+  await quickAccount(page)
+  await page.goto('/settings/notifications')
+  const emails = block(page, 'Emails')
+  await expect(emails.getByRole('switch', { name: /News and offers/ })).not.toBeChecked()
+  await emails.locator('label', { hasText: 'Jobs and services' }).click()
+  await expect(emails.getByRole('switch', { name: /Jobs and services/ })).not.toBeChecked()
+  await shot(page, 'care-emails', true)
+  await page.reload()
+  await expect(block(page, 'Emails').getByRole('switch', { name: /Jobs and services/ })).not.toBeChecked()
+  await expect(block(page, 'Emails').getByRole('switch', { name: /Your posts/ })).toBeChecked()
+})

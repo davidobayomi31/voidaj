@@ -110,7 +110,7 @@ function ServiceSheet({ id, onClose, onEdit, onBumped }) {
             </ul>
           )}
           <div className="composer-foot">
-            <ShareLinkButton path={`/services?s=${s.id}`} title={s.title} text={`${s.title} by ${s.provider.name} on VOIDAJ`} />
+            <ShareLinkButton path={`/services?s=${s.id}`} title={s.title} text={`Check out this business on VOIDAJ: ${s.title} by ${s.provider.name}`} />
             <ForwardButton path={`/jobs?job=${s.id}`} title={`${s.title} by ${s.provider.name}`} />
             {s.isMine
               ? <button className="btn primary small" onClick={() => onEdit(s)}><Icon name="edit" size={14} /> Edit service</button>
@@ -119,7 +119,7 @@ function ServiceSheet({ id, onClose, onEdit, onBumped }) {
                 : <Link to="/auth" className="btn primary small">Sign in to contact</Link>}
           </div>
           {!s.isMine && s.pricing === 'paid' && (
-            <p className="meta-dim svc-note">VOIDAJ doesn’t hold or guarantee payment. Agree the price first, and never pay anyone who asks for money before you’ve met or seen proof.</p>
+            <p className="meta-dim svc-note">VOIDAJ doesn’t hold or guarantee payment. You can pay in person when you meet. Agree the price first, and never pay anyone who asks for money before you’ve met or seen proof.</p>
           )}
         </>}
       </div>

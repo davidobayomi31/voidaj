@@ -376,6 +376,7 @@ const HISTORY = {
   'report.dismissed': { icon: 'check', say: (e) => <>dismissed a report on a {e.targetType}{e.targetUser && <> by {e.targetUser.name}</>}</> },
   'rules.updated': { icon: 'edit', say: () => <>updated the moderators’ rules</> },
   'cover.updated': { icon: 'image', say: (e) => <>{e.summary === 'Removed the cover photo' ? 'removed' : 'changed'} the cover photo</> },
+  'owner.changed': { icon: 'user-check', say: (e) => <>handed the community to {e.targetUser ? <Link to={`/profile/${e.targetUser.id}`} className="post-author">{e.targetUser.name}</Link> : 'someone'}</> },
   'owner.left': { icon: 'shield', say: (e) => <>left Voidaj, so {e.targetUser ? <Link to={`/profile/${e.targetUser.id}`} className="post-author">{e.targetUser.name}</Link> : 'someone'} became the owner</> },
 }
 

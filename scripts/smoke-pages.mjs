@@ -7,7 +7,7 @@
 // joined. The repo and its logs are public, so page text and addresses of
 // people's things are never printed. Exits 1 if any page is broken.
 import { chromium } from '@playwright/test'
-import { overlapProblems } from './layout-check.mjs'
+import { overflowProblems, overlapProblems, squeezedProblems } from './layout-check.mjs'
 
 const BASE = (process.argv[2] || 'https://voidaj.com').replace(/\/$/, '')
 const { SMOKE_EMAIL: email, SMOKE_PASSWORD: password, SMOKE_CHANNEL: channel } = process.env
@@ -17,7 +17,7 @@ const PAGES = [
   ['Home', '/home'], ['Explore', '/explore'], ['For you', '/suggestions'], ['Events', '/events'],
   ['Quick Jobs', '/jobs'], ['Find people', '/jobs?view=people'], ['My jobs', '/jobs?view=mine'], ['Services', '/services'],
   ['Communities', '/communities'], ['Businesses', '/businesses'], ['Chat', '/chats'], ['Group chats', '/chats?tab=groups'],
-  ['Notifications', '/notifications'], ['Your profile', '/profile/me'], ['Badges', '/badges'], ['Invite', '/invite'], ['Saved', '/saved'],
+  ['Notifications', '/notifications'], ['Your profile', '/profile/me'], ['Badges', '/badges'], ['VOIDAJ Journey', '/journey'], ['Inviting people', '/journey?tab=invite'], ['Saved', '/saved'],
   ['Add Hub', '/add'], ['Settings', '/settings'], ['Account settings', '/settings/account'], ['Privacy settings', '/settings/privacy'], ['Your year', '/year'],
 ]
 // The newest of each kind of thing, opened too. Nothing there yet is fine.
@@ -67,8 +67,11 @@ async function look(context, name, path, open) {
       await page.locator('.modal-backdrop').waitFor({ timeout: 8_000 }).catch(() => wrong.add('the pop-up did not open'))
       await page.waitForTimeout(500)
     }
-    // Things drawn on top of each other. No page text: these logs are public.
-    for (const p of await page.evaluate(overlapProblems, { words: false })) wrong.add(p)
+    // Things drawn on top of each other, cut off, or squeezed to nothing. No
+    // page text: these logs are public. The last two were added on Dec 28,
+    // when Nuel found a squeezed job title and cut-off buttons on pages this
+    // check had passed.
+    for (const problems of [overlapProblems, overflowProblems, squeezedProblems]) for (const p of await page.evaluate(problems, { words: false })) wrong.add(p)
   } catch (e) { wrong.add(String(e.message).split('\n')[0].slice(0, 160)) }
   await page.close()
   return [...wrong].join('; ')

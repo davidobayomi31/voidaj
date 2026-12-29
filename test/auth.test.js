@@ -70,8 +70,7 @@ describe('auth', () => {
     const res = await friend.post('/api/auth/register')
       .send({ name: 'Friend', email: `friend-${Date.now()}@ex.co`, password: 'longenough', birthDate: '1999-05-05', ref: user.id })
     expect(res.status).toBe(200)
-    const mine = (await inviter.get('/api/me/referrals')).body
-    expect(mine.count).toBe(1)
+    expect((await q.all('SELECT id FROM users WHERE referred_by = ?', user.id)).length).toBe(1)
     // Points and badges come once the friend takes part (Dec 23: active
     // friends only, see test/unlocks.test.js).
     expect((await inviter.get(`/api/users/${user.id}/journey`)).body.points).toBe(before.points)

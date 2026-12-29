@@ -202,7 +202,10 @@ export function LoomSheet({ post, onClose, onLoomed }) {
     try {
       if (navigator.share) { await navigator.share({ title: 'VOIDAJ', text: excerpt, url }); setDone('Shared') }
       else { await navigator.clipboard.writeText(url); setDone('Link copied') }
-    } catch { /* closed the share sheet */ }
+    } catch (e) {
+      // Closing the share sheet is fine; anything else gets the link to copy by hand.
+      if (e?.name !== 'AbortError') setError(`Copying didn’t work here. The link is ${url}`)
+    }
   }
 
   return (
@@ -218,12 +221,15 @@ export function LoomSheet({ post, onClose, onLoomed }) {
         {done ? (
           <div className="eg-done"><Icon name="check" size={22} /><b>{done}</b><button className="btn primary small" onClick={onClose}>Done</button></div>
         ) : step === 'menu' ? (
+          <>
           <div className="eg-options">
             <button onClick={() => setStep('feed')}><span className="eg-opt-ic violet"><Icon name="home" size={18} /></span><span><b>Loom to Feed</b><em>Share to your network</em></span><Icon name="chevron-right" size={18} /></button>
             <button onClick={() => setStep('community')}><span className="eg-opt-ic teal"><Icon name="community" size={18} /></span><span><b>Loom to Community</b><em>Share to a community</em></span><Icon name="chevron-right" size={18} /></button>
             <button onClick={() => setStep('chat')}><span className="eg-opt-ic blue"><Icon name="message-circle" size={18} /></span><span><b>Loom in Chat</b><em>Send to someone</em></span><Icon name="chevron-right" size={18} /></button>
             <button onClick={external}><span className="eg-opt-ic orange"><Icon name="share" size={18} /></span><span><b>Loom Externally</b><em>Share outside VOIDAJ</em></span><Icon name="chevron-right" size={18} /></button>
           </div>
+            {error && <p className="auth-error" role="alert" style={{ overflowWrap: 'anywhere' }}>{error}</p>}
+          </>
         ) : (
           <>
             <div className="eg-quote"><Avatar user={post.author} size={28} /><span><b>{post.author.name}</b><em>{excerpt}</em></span></div>

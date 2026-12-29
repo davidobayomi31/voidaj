@@ -1,7 +1,7 @@
 // Community ratings — a trust signal members leave so newcomers can tell
 // a community is real and active, not a scam or an abandoned shell.
-// Scores are shown as a bare number out of 5 — no star glyphs, and no
-// rating count next to it, which read as a confusing "(3)".
+// Shown in words, with how many people said so: a bare "4.2/5" told nobody
+// anything (Nuel, Dec 26: "something better than number ratings").
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useApp } from '../state.jsx'
@@ -31,13 +31,15 @@ export function RatingScale({ value, onRate, disabled }) {
   )
 }
 
+const WORDS = ['Not what it says', 'A bit quiet', 'Okay', 'Good', 'Great']
+const TRUST = [[4.5, 'Loved by members', 'heart', 'love'], [3.5, 'Trusted by members', 'badge-check', 'good'], [2.5, 'Mixed views', 'users', 'mixed'], [0, 'Members have doubts', 'info', 'low']]
+const trustOf = (rating) => TRUST.find(([from]) => rating.avg >= from)
+
 export function RatingSummary({ rating }) {
-  if (!rating || !rating.count) return <span className="meta-dim rating-summary unrated">Not yet rated</span>
-  return (
-    <span className="meta-dim rating-summary">
-      <strong className="rating-score">{rating.avg}/5</strong>
-    </span>
-  )
+  // One person's view isn't a verdict, so it takes two before it says anything.
+  if (!rating || rating.count < 2) return null
+  const [, label, icon, tone] = trustOf(rating)
+  return <span className={`trust-chip ${tone}`} title={`${rating.count} members said how it is`}><Icon name={icon} size={12} /> {label}</span>
 }
 
 export function RatingWidget({ community, onRated }) {
@@ -53,15 +55,15 @@ export function RatingWidget({ community, onRated }) {
   }
   return (
     <div className="card side-card">
-      <div className="side-card-head"><Icon name="shield" size={15} /> Community trust rating</div>
-      <div className="rating-widget-row">
-        <strong className="rating-score large">{community.rating?.avg ? `${community.rating.avg}/5` : '—'}</strong>
-        <span className="meta-dim">from {count} {count === 1 ? 'rating' : 'ratings'}</span>
-      </div>
-      <p className="meta-dim">
-        {community.rating?.mine ? 'Your rating:' : 'Vouch for this community — is it real and active?'}
+      <div className="side-card-head"><Icon name="shield" size={15} /> What members say</div>
+      <p className="rating-widget-row">
+        {count > 1 ? <><RatingSummary rating={community.rating} /> <span className="meta-dim">{count} people said so</span></>
+          : <span className="meta-dim">{count ? 'One person has had their say. More are needed before it shows.' : 'Nobody has said yet.'}</span>}
       </p>
-      <RatingScale value={community.rating?.mine || 0} onRate={rate} disabled={busy} />
+      <p className="meta-dim">{community.rating?.mine ? 'You said:' : 'How is this community?'}</p>
+      <div className="trust-pick" role="group" aria-label="How is this community?">
+        {WORDS.map((w, i) => <button key={w} type="button" className={community.rating?.mine === i + 1 ? 'on' : ''} aria-pressed={community.rating?.mine === i + 1} disabled={busy} onClick={() => rate(i + 1)}>{w}</button>)}
+      </div>
     </div>
   )
 }

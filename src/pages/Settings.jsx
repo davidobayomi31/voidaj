@@ -4,13 +4,13 @@
 // Payments (coming soon), Appearance, Security, Preferences, Help &
 // Support, Terms & Policies and Data.
 import { PlanSettings } from '../components/Plans.jsx'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BankPicker } from '../components/BankPicker.jsx'
 import { askConfirm } from '../components/ConfirmHost.jsx'
 import { Link, NavLink, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
-import { TAGS, CHARTER } from '../data/seed.js'
+import { CHARTER } from '../data/seed.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
 import { Avatar } from '../components/bits.jsx'
 import { Eagle } from '../components/Eagle.jsx'
@@ -19,6 +19,10 @@ import { CONTACT_EMAIL } from '../contact.js'
 import { COUNTRIES, flagOf, countryName } from '../countries.js'
 import { VERIFICATION_IS_REAL } from '../verification.js'
 import { IdVerify } from '../components/IdVerify.jsx'
+import { MyAsks, useInterests } from '../components/Asks.jsx'
+import { interestList } from '../interests.js'
+import { AlertSettings } from '../components/Alerts.jsx'
+import { PauseAccount, DeleteAccount, RecentlyDeleted, Standing } from '../components/AccountCare.jsx'
 import { ReportProblem, VerificationRequest, ArchivedPosts } from '../components/Dec18.jsx'
 import { BlueCheck } from '../components/Badges.jsx'
 
@@ -30,11 +34,12 @@ const SECTIONS = [
   { id: 'payments', icon: 'wallet', tone: 'teal', label: 'Payments', sub: 'Get paid for jobs, your card for hiring' },
   { id: 'plan', icon: 'award', tone: 'violet', label: 'Subscription & Plans', sub: 'Your plan, what you’re using and what you’ve paid for' },
   { id: 'appearance', icon: 'moon', tone: 'indigo', label: 'Appearance', sub: 'Light or dark mode' },
+  { id: 'standing', icon: 'shield', tone: 'green', label: 'Account standing', sub: 'Any warnings or limits on your account' },
   { id: 'security', icon: 'lock', tone: 'red', label: 'Security', sub: 'Sign-ins and devices' },
   { id: 'preferences', icon: 'sparkle', tone: 'pink', label: 'Preferences', sub: 'Language, location, accessibility, interests' },
   { id: 'help', icon: 'info', tone: 'blue', label: 'Help & Support', sub: 'Get help or report a problem' },
   { id: 'terms', icon: 'book', tone: 'navy', label: 'Terms & Policies', sub: 'The VOIDAJ Charter and how we use your data' },
-  { id: 'data', icon: 'layers', tone: 'yellow', label: 'Data', sub: 'Download your data or delete your account' },
+  { id: 'data', icon: 'layers', tone: 'yellow', label: 'Data', sub: 'Get deleted things back, download your data, pause or delete your account' },
 ]
 
 export default function Settings() {
@@ -47,7 +52,7 @@ export default function Settings() {
   const current = SECTIONS.find((s) => s.id === section)
   if (!current) return <Navigate to="/settings" replace />
 
-  const Body = { account: Account, privacy: Privacy, security: Security, notifications: Notifications, verification: Verification, payments: Payments, plan: PlanSettings, appearance: Appearance, preferences: Preferences, help: Help, terms: Terms, data: Data }[section]
+  const Body = { account: Account, privacy: Privacy, security: Security, standing: Standing, notifications: Notifications, verification: Verification, payments: Payments, plan: PlanSettings, appearance: Appearance, preferences: Preferences, help: Help, terms: Terms, data: Data }[section]
   return (
     <div className={`page settings-page settings2 ${picked ? 'is-section' : 'is-index'}`}>
       <header className="page-head"><h1>Settings</h1></header>
@@ -93,7 +98,7 @@ function Verification() {
       </Block>
       <Block title="Step 2 · Get the blue check (Verified)"
         sub="Ask the VOIDAJ team to verify your account, business, trade (Verified Pro), community or event.">
-        {user.idVerified || user.features?.idVerification === false ? <VerificationRequest /> : (
+        {user.idVerified ? <VerificationRequest /> : (
           <p className="meta-dim"><Icon name="lock" size={14} /> Finish step 1 first. Once the team has approved your ID check, you can ask for the blue check here.</p>
         )}
       </Block>
@@ -130,7 +135,7 @@ function PaySoonList({ withJobs }) {
 
 // A worker's bank account, which Paystack pays job money into. Adding or
 // changing it takes a code from the member's email; a change takes effect
-// 24 hours later and can be cancelled until then (server/payments.js).
+// some hours later (founders set how many) and can be cancelled until then (server/payments.js).
 const fmtWhen = (t) => new Date(t).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 function PayoutCode({ pending, onSaved }) {
@@ -140,6 +145,11 @@ function PayoutCode({ pending, onSaved }) {
   return (
     <form className="settings-form" onSubmit={(e) => { e.preventDefault(); save.run(async () => onSaved(await api.confirmPayout(code)), 'Bank account confirmed') }}>
       <p className="meta-dim">We emailed you a 6-digit code to confirm <b>{pending.bankName} ••••{pending.last4}</b> ({pending.accountName}). It works for 30 minutes.</p>
+      {pending.nameMatches === false && (
+        <p className="settings-pay-warn" role="status">
+          Your bank has this account as <b>{pending.accountName}</b>, which doesn’t match the legal name you entered ({pending.legalName}). Check it’s the right account. If it is, you can still confirm it.
+        </p>
+      )}
       <Field label="Code from your email">
         <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="482915" required />
       </Field>
@@ -152,10 +162,41 @@ function PayoutCode({ pending, onSaved }) {
   )
 }
 
-function PayoutForm({ current, pending, onSaved }) {
+// The name on the bank account, as the member writes it. Kept apart from the
+// profile name (which can be a nickname) and never shown on the profile: the
+// server checks the bank's name for the account against it.
+const LEGAL_LABEL = 'Legal name (as on your bank account)'
+const LEGAL_HINT = 'First name and surname, as your bank has them. It stays private: it isn’t shown on your profile, and your profile name doesn’t change.'
+const legalNameReady = (s) => s.trim().split(/\s+/).filter((w) => /\p{L}/u.test(w)).length >= 2
+
+// For a bank account added before legal names were asked for, or to correct
+// one. Nothing waits on it.
+function LegalNameForm({ current, onSaved, onCancel }) {
+  const [name, setName] = useState(current.legalName || '')
+  const save = useSaver()
+  return (
+    <form className="settings-form settings-legal-name" onSubmit={(e) => { e.preventDefault(); save.run(async () => { onSaved(await api.saveLegalName(name)); onCancel?.() }, 'Legal name saved') }}>
+      {!current.legalName && (
+        <p className="meta-dim">Add your legal name, so we can check that <b>{current.bankName} ••••{current.last4}</b> is your account. Payments keep going to it in the meantime.</p>
+      )}
+      <Field label={LEGAL_LABEL} hint={LEGAL_HINT}>
+        <input value={name} onChange={(e) => setName(e.target.value.slice(0, 100))} autoComplete="name" placeholder="Adaeze Grace Sampleton" required />
+      </Field>
+      <div className="settings-actions">
+        {onCancel && <button type="button" className="btn ghost small" onClick={onCancel}>Cancel</button>}
+        <button className="btn primary small" disabled={save.busy || !legalNameReady(name) || name.trim() === current.legalName}>{save.busy ? 'Saving…' : 'Save legal name'}</button>
+        {save.note}
+      </div>
+    </form>
+  )
+}
+
+function PayoutForm({ current, pending, hours, onSaved }) {
   const [banks, setBanks] = useState(null)
   const [bankCode, setBankCode] = useState('')
   const [account, setAccount] = useState('')
+  const [legalName, setLegalName] = useState(current?.legalName || '')
+  const [editingName, setEditingName] = useState(false)
   const [editing, setEditing] = useState(!current)
   const [banksError, setBanksError] = useState('')
   const save = useSaver()
@@ -170,9 +211,13 @@ function PayoutForm({ current, pending, onSaved }) {
         {current && (
           <div className="settings-pay-saved">
             <Icon name="check" size={16} />
-            <span><b>{current.accountName}</b><em>{current.bankName} · ••••{current.last4}</em></span>
+            <span><b>{current.accountName}</b><em>{current.bankName} · ••••{current.last4}{current.legalName && ` · Legal name: ${current.legalName}`}</em></span>
+            {current.legalName && !editingName && <button className="btn ghost small" onClick={() => setEditingName(true)}>Edit name</button>}
             {!pending && <button className="btn ghost small" onClick={() => setEditing(true)}>Change</button>}
           </div>
+        )}
+        {current && (!current.legalName || editingName) && (
+          <LegalNameForm current={current} onSaved={onSaved} onCancel={current.legalName ? () => setEditingName(false) : null} />
         )}
         {pending?.confirmed && (
           <div className="settings-pay-saved pending">
@@ -187,18 +232,21 @@ function PayoutForm({ current, pending, onSaved }) {
   }
   const submit = (e) => {
     e.preventDefault()
-    save.run(async () => { const r = await api.savePayout(bankCode, account); onSaved(r); setEditing(false) })
+    save.run(async () => { const r = await api.savePayout(bankCode, account, legalName); onSaved(r); setEditing(false) })
   }
   return (
     <form className="settings-form" onSubmit={submit}>
+      <Field label={LEGAL_LABEL} hint={LEGAL_HINT}>
+        <input value={legalName} onChange={(e) => setLegalName(e.target.value.slice(0, 100))} autoComplete="name" placeholder="Adaeze Grace Sampleton" required />
+      </Field>
       <BankPicker banks={banks} value={bankCode} onChange={setBankCode} />
       {banksError && <p className="auth-error" role="alert">{banksError}</p>}
-      <Field label="Account number" hint={current ? 'We check the name on the account with your bank and email you a code. The change takes effect 24 hours later.' : '10 digits. We check the name on the account with your bank and email you a code.'}>
+      <Field label="Account number" hint={current ? `We check the name on the account with your bank and email you a code. The change takes effect ${hours} hours later.` : '10 digits. We check the name on the account with your bank and email you a code.'}>
         <input value={account} onChange={(e) => setAccount(e.target.value.replace(/\D/g, '').slice(0, 10))} inputMode="numeric" placeholder="0123456789" required />
       </Field>
       <div className="settings-actions">
         {current && <button type="button" className="btn ghost small" onClick={() => setEditing(false)}>Cancel</button>}
-        <button className="btn primary small" disabled={save.busy || !bankCode || account.length !== 10}>{save.busy ? 'Checking…' : 'Continue'}</button>
+        <button className="btn primary small" disabled={save.busy || !bankCode || account.length !== 10 || !legalNameReady(legalName)}>{save.busy ? 'Checking…' : 'Continue'}</button>
         {save.note}
       </div>
     </form>
@@ -237,7 +285,7 @@ function Payments() {
   return (
     <>
       <Block title="Get paid for jobs" sub="When you do a paid Quick Job, the full agreed price goes straight to this account. VOIDAJ takes no cut and never holds the money.">
-        <PayoutForm current={me.payout} pending={me.pendingPayout} onSaved={setMe} />
+        <PayoutForm current={me.payout} pending={me.pendingPayout} hours={me.payoutHours} onSaved={setMe} />
       </Block>
 
       <Block title="Card for hiring" sub="Saved securely by Paystack. It’s only charged when a job you hired for is done: the agreed price plus the card processing fee. It can’t be removed while a job you hired for is still going, but you can replace it.">
@@ -361,7 +409,10 @@ function useSaver() {
 function useInstantSettings() {
   const { user, saveProfile } = useApp()
   const { run, note } = useSaver()
-  const set = (patch) => run(() => saveProfile({ settings: patch }))
+  // One at a time, in order: two quick changes sent together could each be
+  // saved over the other.
+  const last = useRef(Promise.resolve())
+  const set = (patch) => run(() => (last.current = last.current.catch(() => {}).then(() => saveProfile({ settings: patch }))))
   return { settings: user.settings, set, note }
 }
 
@@ -474,6 +525,14 @@ function Privacy() {
   const loc = useSaver()
   return (
     <>
+      <Block title="Who can see your profile" sub="Your page and the posts on it. Others only see your name, @username and photo. Posts in a community stay visible there.">
+        <Choice name="profile" value={settings.who.profile} onChange={(v) => set({ who: { profile: v } })} options={[
+          { id: 'everyone', label: 'Everyone', sub: 'Anyone, signed in or not' },
+          { id: 'members', label: 'Members only', sub: 'People signed in to VOIDAJ' },
+          { id: 'connections', label: 'Connections only', sub: 'Only people you’ve connected with' },
+        ]} />
+      </Block>
+
       <Block title="Location visibility" sub="What other members see about where you are.">
         <Choice name="privacy" value={user.privacy} onChange={(v) => loc.run(() => saveProfile({ privacy: v }))} options={[
           { id: 'exact', label: 'Show my area', sub: [user.area || 'Your area', user.city].filter(Boolean).join(', ') },
@@ -492,12 +551,70 @@ function Privacy() {
         {note}
       </Block>
 
+      <Block title="Who can reach you" sub="Connections are the people you’ve connected with, not everyone who connected with you.">
+        {REACH.map(([k, label, sub]) => (
+          <label key={k} className="privacy-row"><span><b>{label}</b><em>{sub}</em></span>
+            <select value={settings.who[k]} onChange={(e) => set({ who: { [k]: e.target.value } })}>
+              <option value="everyone">Everyone</option><option value="connections">Connections</option><option value="nobody">Nobody</option>
+            </select>
+          </label>
+        ))}
+      </Block>
+
+      <Block title="What people see">
+        {SEEN.map(([k, label, sub]) => <Toggle key={k} label={label} sub={sub} checked={settings.show[k]} onChange={(v) => set({ show: { [k]: v } })} />)}
+        <p className="meta-dim">Who sees that you’re going to an event is chosen on each event, when you say you’re going.</p>
+      </Block>
+
+      <Block title="Picked for you">
+        {PICKED.map(([k, label, sub]) => <Toggle key={k} label={label} sub={sub} checked={settings.show[k]} onChange={(v) => set({ show: { [k]: v } })} />)}
+      </Block>
+
+      <Muted />
       <Blocked />
 
-      <Block title="Profile visibility">
-        <Soon>Your profile is visible to everyone right now. Members-only and connections-only profiles are coming.</Soon>
+      <Block title="Your data">
+        <p className="meta-dim">Download a copy of what you’ve put on VOIDAJ, or pause or delete your account, from <Link to="/settings/account">Account</Link>.</p>
       </Block>
     </>
+  )
+}
+const REACH = [
+  ['connect', 'Connect with you', 'Who can add you to their connections'],
+  ['invites', 'Invite you', 'To events, group chats and business teams'],
+  ['tags', 'Tag you', 'Who can write your @username in a post or take'],
+  ['takes', 'Leave takes on your posts', 'Takes already there stay'],
+  ['looms', 'Loom your posts', 'Who can share your posts to their feed or a community'],
+]
+const SEEN = [
+  ['online', 'When you’re online', 'The green dot and when you were last here'],
+  ['receipts', 'When you’ve read a message', 'If this is off, you don’t see it for others either'],
+  ['connections', 'Your followers, following and connections', 'The lists of names. The numbers still show'],
+  ['communities', 'Your communities', 'On your profile and in member lists. People inside a community still see you there'],
+  ['search', 'Find you in search', 'People who already follow or connected with you still can'],
+  ['suggested', 'Suggest you to people', 'In People like you and the list of new members'],
+]
+const PICKED = [
+  ['personal', 'Suggestions based on your interests', 'People, communities, events and jobs on the For you page'],
+  ['localAds', 'Adverts based on where you live', 'If this is off, you only see adverts meant for everyone'],
+]
+
+// People you've muted or restricted, from the ••• on their profile.
+function Muted() {
+  const [people, setPeople] = useState(null)
+  useEffect(() => { api.myMutes().then(setPeople).catch(() => setPeople([])) }, [])
+  const undo = async (id) => { await api.setMute(id, null); setPeople((p) => p.filter((x) => x.id !== id)) }
+  return (
+    <Block title="Muted and restricted people" sub="Muted: you don’t see their posts, and nothing they do notifies you. Restricted: the same, and only the two of you see their takes on your posts. They aren’t told.">
+      {people === null ? <p className="meta-dim">Loading…</p> : !people.length ? <p className="meta-dim">Nobody. Mute or restrict someone from the ••• on their profile.</p> : (
+        <ul className="settings-blocked">
+          {people.map((p) => (
+            <li key={p.id}><Avatar user={p} size={30} /><span>{p.name} <em>{p.kind === 'restrict' ? 'Restricted' : 'Muted'}</em></span>
+              <button className="btn ghost small" onClick={() => undo(p.id)}>{p.kind === 'restrict' ? 'Unrestrict' : 'Unmute'}</button></li>
+          ))}
+        </ul>
+      )}
+    </Block>
   )
 }
 
@@ -593,20 +710,30 @@ function Notifications() {
         <div className="settings-toggles">
           <Toggle label="Messages" sub="New direct messages" checked={n.messages} onChange={(v) => set({ notify: { messages: v } })} />
           <Toggle label="Jobs" sub="New jobs that match what you do, and interest in jobs you post" checked={n.jobs} onChange={(v) => set({ notify: { jobs: v } })} />
-          <Toggle label="Communities" sub="Reports to review in communities you help run" checked={n.community} onChange={(v) => set({ notify: { community: v } })} />
+          <Toggle label="Communities" sub="New posts in your communities, and reports in ones you help run" checked={n.community} onChange={(v) => set({ notify: { community: v } })} />
+          <Toggle label="Events" sub="A reminder the day before an event you’re going to" checked={n.events} onChange={(v) => set({ notify: { events: v } })} />
         </div>
         {note}
-        <Soon>Event reminders, once you can RSVP to events.</Soon>
       </Block>
 
       <Block title="How to reach me">
         <div className="settings-toggles">
           <Toggle
             label="Browser notifications" checked={n.push && perm === 'granted'} onChange={setPush} disabled={perm === 'unsupported' || perm === 'denied'}
-            sub={perm === 'denied' ? 'Blocked in your browser’s site settings — allow notifications there first.' : perm === 'unsupported' ? 'This browser doesn’t support notifications.' : 'A pop-up on this device when a job you can do is posted'}
+            sub={perm === 'denied' ? 'Blocked in your browser’s site settings — allow notifications there first.' : perm === 'unsupported' ? 'This browser doesn’t support notifications.' : 'A pop-up for new messages while VOIDAJ is open in another tab'}
           />
         </div>
-        <Soon>Email notifications.</Soon>
+      </Block>
+
+      <AlertSettings settings={settings} set={set} ui={{ Block, Toggle, Choice }} />
+
+      <Block title="Emails" sub="Which emails we send you. Each one also has a link to stop it.">
+        <div className="settings-toggles">
+          <Toggle label="Jobs and services" sub="Someone wants your job or service, or makes an offer" checked={settings.email.jobs} onChange={(v) => set({ email: { jobs: v } })} />
+          <Toggle label="Your posts" sub="A post is about to leave the feed, or a scheduled one didn’t go up" checked={settings.email.posts} onChange={(v) => set({ email: { posts: v } })} />
+          <Toggle label="News and offers from VOIDAJ" sub="Off unless you turn it on" checked={settings.email.news} onChange={(v) => set({ email: { news: v } })} />
+        </div>
+        <p className="meta-dim settings-foot">These always come: sign-in codes and security, receipts, refunds and plan reminders, jobs you’ve agreed to, tickets, and anything about warnings, limits or deleting your account.</p>
       </Block>
     </>
   )
@@ -664,6 +791,9 @@ function Preferences() {
   const placeSave = useSaver()
   const [interests, setInterests] = useState(user.interests)
   const interestSave = useSaver()
+  const choices = useInterests()
+  // A question answered below can add or take off interests.
+  useEffect(() => setInterests(user.interests), [user.interests.join()]) // eslint-disable-line
   const toggleTag = (t) => setInterests((list) => (list.includes(t) ? list.filter((x) => x !== t) : [...list, t]))
 
   return (
@@ -705,9 +835,9 @@ function Preferences() {
 
       <Block title="Content preferences" sub="Your interests decide which people, communities and events are suggested to you.">
         <div className="settings-tags">
-          {Object.entries(TAGS).map(([id, t]) => (
+          {interestList(choices, { keep: user.interests }).map(([id, label]) => (
             <button key={id} type="button" className={`settings-tag ${interests.includes(id) ? 'on' : ''}`} aria-pressed={interests.includes(id)} onClick={() => toggleTag(id)}>
-              {interests.includes(id) && <Icon name="check" size={12} />} {t.label}
+              {interests.includes(id) && <Icon name="check" size={12} />} {label}
             </button>
           ))}
         </div>
@@ -715,6 +845,10 @@ function Preferences() {
           <button className="btn primary small" disabled={interestSave.busy} onClick={() => interestSave.run(() => saveProfile({ interests }))}>Save interests</button>
           {interestSave.note}
         </div>
+      </Block>
+
+      <Block title="Questions you’ve answered" sub="Only you see these. Change them any time.">
+        <MyAsks />
       </Block>
     </>
   )
@@ -763,25 +897,14 @@ function Help() {
 
 // ── Data ─────────────────────────────────────────────────────────────
 function Data() {
-  const { user, setUser } = useApp()
-  // Accounts made with Google or Apple have no password: they type DELETE.
-  const noPassword = user?.hasPassword === false
-  const navigate = useNavigate()
-  const [confirming, setConfirming] = useState(false)
-  const [password, setPassword] = useState('')
-  const del = useSaver()
-
-  const remove = (e) => {
-    e.preventDefault()
-    del.run(async () => {
-      await api.deleteAccount(password)
-      setUser(null)
-      navigate('/', { replace: true })
-    }, 'Account deleted')
-  }
-
   return (
     <>
+      <Block title="Drafts and scheduled posts" sub="Posts you’ve saved for later, or set to go up at a time you picked.">
+        <Link to="/drafts" className="btn ghost small">Open drafts</Link>
+      </Block>
+      <Block title="Recently deleted" sub="What you’ve deleted waits here in case you change your mind.">
+        <RecentlyDeleted />
+      </Block>
       <Block title="Archived posts" sub="Public posts leave the feed after 90 days and wait here. Bring any back for another 90 days.">
         <ArchivedPosts />
       </Block>
@@ -789,27 +912,16 @@ function Data() {
         <a className="btn ghost small" href={api.exportUrl} download><Icon name="arrow-down" size={14} /> Download my data</a>
       </Block>
 
-      <Block title="Delete your account" sub="This can’t be undone." danger>
-        <ul className="settings-consequences">
-          <li>Your profile, connections, private messages and sign-in are removed.</li>
-          <li>Your posts and comments stay in their threads, credited to “Former member”.</li>
-          <li>Jobs you posted are closed. Communities you own pass to their most senior remaining member.</li>
-        </ul>
-        {!confirming ? (
-          <button className="btn danger small" onClick={() => setConfirming(true)}><Icon name="trash" size={14} /> Delete my account</button>
-        ) : (
-          <form className="settings-form" onSubmit={remove}>
-            <Field label={noPassword ? 'Type DELETE to confirm' : 'Enter your password to confirm'}>
-              <input type={noPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete={noPassword ? 'off' : 'current-password'} autoFocus />
-            </Field>
-            <div className="settings-actions">
-              <button className="btn danger small" disabled={del.busy || (noPassword ? password !== 'DELETE' : !password)}>Permanently delete</button>
-              <button type="button" className="btn ghost small" onClick={() => { setConfirming(false); setPassword('') }}>Cancel</button>
-              {del.note}
-            </div>
-          </form>
-        )}
-        <Soon>Deactivating — hiding your account for a while without deleting it.</Soon>
+      <Block title="Ask about your data" sub="Correct something you can’t change yourself, ask us to stop using your data in some way, or make a privacy complaint. A person on the team reads it. This is free on every plan.">
+        <ReportProblem start="data" />
+      </Block>
+
+      <Block title="Pause your account" sub="Hide it for a while without deleting anything.">
+        <PauseAccount />
+      </Block>
+
+      <Block title="Delete your account" danger>
+        <DeleteAccount />
       </Block>
     </>
   )

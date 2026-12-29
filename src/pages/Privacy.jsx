@@ -51,8 +51,9 @@ export default function Privacy() {
           While it waits, the video and the name are stored encrypted and only VOIDAJ
           administrators can view them. <strong>The moment the check is decided, both are
           deleted</strong>; we keep only the kind of check, the date, a reference number, who
-          reviewed it, and whether it passed (or why not). If nobody reviews it within 14 days,
-          they are deleted and you can send it again. We don't ask for ID documents or your ID
+          reviewed it, and whether it passed (or why not). They stay stored, encrypted, until
+          someone reviews the check. To have them deleted sooner, write to us or delete your
+          account. We don't ask for ID documents or your ID
           number. The check is optional, and you can ask us to remove the badge.
         </p>
         <p>
@@ -72,6 +73,9 @@ export default function Privacy() {
           To stop fraud, we also keep a fingerprint of a saved card (from Paystack, not the
           card number) and a scrambled code made from a payout account number, so we can
           tell when the same card or bank account is used on more than one VOIDAJ account.
+          When you add a bank account for payouts, we also keep the legal name you give for
+          it and the name your bank has on the account, to check the account is yours. Your
+          legal name isn’t shown on your profile; only you and the VOIDAJ team can see it.
           When something looks wrong, such as the same person on both sides of a job, the
           VOIDAJ team is shown a note to look at.
         </p>
@@ -121,6 +125,7 @@ export default function Privacy() {
           <li><strong>Supabase</strong> — hosts the database, so everything above is stored there, and holds uploaded images.</li>
           <li><strong>Resend</strong> — sends confirmation emails. Receives your email address, your first name and the code. We send no marketing email of any kind.</li>
           <li><strong>Paystack</strong> — only if you pay for or get paid for a Quick Job through VOIDAJ. Paystack takes your card details directly; we never see or store your card number, only a token Paystack gives us to charge the card when a job you hired for is done, plus its type, last four digits, expiry and the fingerprint described above. If you get paid, we send Paystack your name, bank and account number so it can pay you, and keep the bank name, the name on the account and its last four digits.</li>
+          <li><strong>LiveKit</strong> — only if you go into a live room. It carries the sound and video between the people in the room, and gets your name, your VOIDAJ account number and your IP address. We don't record rooms.</li>
           <li><strong>Google or Apple</strong> — only if you choose to sign in with them. They tell us an account identifier, your email and your name (and Google, a profile photo). We don't send them anything about what you do on VOIDAJ.</li>
           <li><strong>Google Fonts</strong> and <strong>OpenFreeMap</strong> — serve the typeface and the map tiles on My City. Like anything your browser loads, they see your IP address.</li>
         </ul>
@@ -150,7 +155,7 @@ export default function Privacy() {
         </p>
       </Section>
 
-      <Section title="Cookies">
+      <Section id="cookies" title="Cookies">
         <p>VOIDAJ sets two cookies, both necessary to sign you in. There are no advertising or tracking cookies, which is why there is no cookie banner.</p>
         <ul>
           <li><strong>is_token</strong> — keeps you signed in for 30 days. Not readable by scripts.</li>
@@ -165,17 +170,19 @@ export default function Privacy() {
           <li><strong>Control who sees you</strong> — Settings → Privacy sets your location visibility and who may message you. Settings → Profile can keep you out of the people-for-hire directory.</li>
           <li><strong>Take a copy</strong> — Settings → Data gives you everything we hold, as a file.</li>
           <li><strong>Block someone</strong> — from their profile. They can't message you and you won't see their posts.</li>
-          <li><strong>Delete your account</strong> — Settings → Data.</li>
+          <li><strong>Pause or delete your account</strong> — Settings → Data. A paused account is hidden until you sign in again.</li>
         </ul>
       </Section>
 
       <Section title="What deleting your account actually does">
         <p>We'd rather tell you precisely than say “we delete everything”, because we don't.</p>
+        <p>Your account is hidden straight away and kept for up to 30 days in case you change your mind: signing in brings it back. You can also choose to delete it at once. When it's deleted:</p>
         <p><strong>Removed completely:</strong> your email, password, any linked Google or Apple account, your name, handle, biography, phone number, date of birth, location, photos, interests, skills, settings, and your private messages — including the copy held by the person you were talking to. Your memberships, connections, votes and sign-in history go too.</p>
-        <p><strong>Kept:</strong> your posts and comments, which stay in the threads they belong to, credited to “Former member” and no longer linked to you. This is so other people's conversations don't fall apart. Communities you owned pass to another member rather than closing.</p>
-        <p><strong>Also kept:</strong> images you uploaded remain in storage and reachable by their direct link, as described above. The record of paid jobs you were on is kept for a year, as described above, and a note the team made about possible fraud stays with them.</p>
+        <p><strong>Kept:</strong> your comments, which stay in the threads they belong to, credited to “Former member”. Your posts are taken down for everyone. This is so other people's conversations don't fall apart. Communities you owned pass to another member rather than closing.</p>
+        <p><strong>Also kept:</strong> images you uploaded remain in storage and reachable by their direct link, as described above. The record of paid jobs you were on is kept for a year, as described above, and a note the team made about possible fraud stays with them. If the team has limited what your account can do, we keep a scrambled copy of your email address until that ends, so the limit isn’t escaped by starting again.</p>
+        <p><strong>Things you delete one by one:</strong> posts, comments, communities, business pages and extra profiles are hidden straight away and wait in Settings → Data for up to 30 days, so you can get them back or clear them sooner. Something that has been reported is kept, hidden, until the report has been looked at.</p>
         <p>While you’re on a paid job that isn’t finished or paid, you can’t delete your account: finish it, cancel it, or wait for the team to decide a problem report first. Photos you added to jobs are deleted with your account.</p>
-        <p>If you want a post or comment removed as well, delete it before you delete your account, or write to us and we'll do it.</p>
+        <p>If you want a comment removed as well, delete it before you delete your account, or write to us and we'll do it.</p>
       </Section>
 
       <Section title="How your data is protected">

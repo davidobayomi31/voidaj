@@ -25,6 +25,8 @@ export const test = base.extend({
     // The tour would cover the page on a first visit.
     await page.addInitScript(() => { try { localStorage.setItem('voidaj_tour_done', '1') } catch { /* private mode */ } })
     await use(page)
+    // An answer a test was still changing when it ended isn't a failure.
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
     expect(problems, 'errors while the test ran').toEqual([])
   },
 })
@@ -38,6 +40,11 @@ export async function signUpInPage(page, { name = `Ada Test${unique()}`, email =
   await page.getByPlaceholder('First and last name').fill(name)
   await page.getByPlaceholder('you@example.com').fill(email)
   await page.getByPlaceholder('At least 6 characters').fill(PASSWORD)
+  // Both have to match, capitals included (Nuel, Dec 26).
+  await page.getByPlaceholder('Type it again').fill(PASSWORD.toUpperCase())
+  await page.getByRole('button', { name: 'I Agree and Create Account' }).click()
+  await expect(page.locator('.auth-error')).toContainText('aren’t the same')
+  await page.getByPlaceholder('Type it again').fill(PASSWORD)
   await page.getByRole('button', { name: 'I Agree and Create Account' }).click()
   // The code step: without email set up, the page shows the code.
   const note = page.getByText(/so your code is \d{6}/)

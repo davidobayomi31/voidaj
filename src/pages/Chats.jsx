@@ -23,11 +23,14 @@ import { moneyTalk } from '../money-words.js'
 import PageTip from '../components/PageTip.jsx'
 import { LinkCard } from '../components/LinkCard.jsx'
 import { ChatInfo } from '../components/ChatInfo.jsx'
+import { askConfirm } from '../components/ConfirmHost.jsx'
 import { GroupPeople } from '../components/GroupPeople.jsx'
 import { NameBadges } from '../components/Badges.jsx'
+import { BadgeArt } from './Badges.jsx'
 import { findCommunity } from '../communities.js'
 import { toast } from '../components/Toast.jsx'
 import { Overlay } from '../components/Overlay.jsx'
+import { SiteNote } from '../components/Notes.jsx'
 
 // ── Helpers ────────────────────────────────────────────────────────────
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
@@ -73,15 +76,16 @@ function OriginCard({ context, compact = false }) {
   const o = ORIGIN[context.kind] ?? ORIGIN.post
   const inside = (
     <>
-      {context.image ? <img src={context.image} alt="" /> : <IconTile name={o.icon} tone={o.tone} size={compact ? 26 : 40} />}
+      {context.image && !context.expired ? <img src={context.image} alt="" /> : <IconTile name={o.icon} tone={o.tone} size={compact ? 26 : 40} />}
       <span>
         <b>{context.kind === 'person' ? context.title : `Re: ${context.title}`}</b>
-        <em>{compact ? (context.kind === 'status' ? o.label : [o.label, context.sub].filter(Boolean).join(' · ')) : o.re}</em>
+        <em>{compact ? (context.kind === 'status' ? (context.expired ? 'Status expired' : o.label) : [o.label, context.sub].filter(Boolean).join(' · ')) : o.re}</em>
       </span>
       {context.link && <Icon name="chevron-right" size={18} />}
     </>
   )
-  // A status disappears after a day, so there's nothing to open.
+  if (context.expired) return <div className={`dm-origin gone ${compact ? 'compact' : ''}`}>{inside}</div>
+  // A status plays from the row on Home, so there's no page to open.
   if (!context.link) return <div className={`dm-origin ${compact ? 'compact' : ''}`}>{inside}</div>
   return <Link to={context.link} className={`dm-origin ${compact ? 'compact' : ''}`}>{inside}</Link>
 }
@@ -89,7 +93,7 @@ function OriginCard({ context, compact = false }) {
 // A quiet note under messages about paying outside VOIDAJ or "I've paid
 // you" alerts (moneyTalk in src/money-words.js), and on job chats.
 function MoneyNote() {
-  return <p className="dm-money-note"><Icon name="shield" size={12} /> Money paid outside VOIDAJ isn’t protected, and a screenshot or SMS alert isn’t proof of payment. For a job, only trust the payment status on the job page.</p>
+  return <SiteNote place="chat.money" className="dm-money-note" />
 }
 
 // The chip under a name in the inbox.
@@ -104,7 +108,18 @@ const initials = (name = '?') => name.split(' ').map((w) => w[0]).slice(0, 2).jo
 function Face({ user, size = 44, group }) {
   return (
     <span className="dm-face" style={{ width: size, height: size, fontSize: size * 0.36, '--c': user?.color || user?.accent || '#8a8177' }}>
-      {group ? <Icon name="users" size={Math.round(size * 0.42)} /> : initials(user?.name)}
+      {group ? <Icon name="users" size={Math.round(size * 0.42)} /> : user?.photo ? <img className="dm-face-photo" src={user.photo} alt="" loading="lazy" /> : initials(user?.name)}
+    </span>
+  )
+}
+
+// A face in the list, with the badge they chose to show on their photo.
+function InboxFace({ user }) {
+  const badge = user?.photoBadge?.kind === 'badge' ? user.photoBadge : null
+  return (
+    <span className="dm-face-wrap">
+      <Face user={user} size={56} />
+      {badge && <span className="avatar-badge" title={badge.name}><BadgeArt badge={badge} size={21} /></span>}
     </span>
   )
 }
@@ -150,7 +165,7 @@ function Delivery({ m, mine, isGroup }) {
 const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏']
 const REACTION_NAMES = { '👍': 'Thumbs up', '❤️': 'Heart', '😂': 'Laughing', '😮': 'Surprised', '😢': 'Sad', '🙏': 'Thank you' }
 const EDIT_MS = 15 * MIN
-function MessageMenu({ m, mine, canReply, onReact, onReply, onEdit, onClose }) {
+function MessageMenu({ m, mine, canReply, onReact, onReply, onEdit, onDelete, onClose }) {
   const ref = useRef(null)
   useEffect(() => {
     ref.current?.scrollIntoView({ block: 'nearest' })
@@ -166,15 +181,16 @@ function MessageMenu({ m, mine, canReply, onReact, onReply, onEdit, onClose }) {
   const copy = () => navigator.clipboard?.writeText(m.body).then(() => toast('Copied.')).catch(() => {})
   return (
     <div className="dm-menu" ref={ref} tabIndex={-1} role="group" aria-label="Message options">
-      {canReply && (
+      {canReply && !m.deleted && (
         <div className="dm-menu-emoji">
           {REACTIONS.map((e) => <button key={e} type="button" aria-pressed={my === e} className={my === e ? 'on' : ''} aria-label={REACTION_NAMES[e]} onClick={act(() => onReact(m, my === e ? null : e))}>{e}</button>)}
         </div>
       )}
       <div className="dm-menu-acts">
-        {canReply && <button type="button" onClick={act(() => onReply(m))}><Icon name="reply" size={15} /> Reply</button>}
+        {canReply && !m.deleted && <button type="button" onClick={act(() => onReply(m))}><Icon name="reply" size={15} /> Reply</button>}
         {canReply && mine && m.body && Date.now() - m.createdAt < EDIT_MS && <button type="button" onClick={act(() => onEdit(m))}><Icon name="edit" size={15} /> Edit</button>}
         {m.body && <button type="button" onClick={act(copy)}><Icon name="file-text" size={15} /> Copy</button>}
+        <button type="button" className="danger" onClick={act(() => onDelete(m, mine))}><Icon name="trash" size={15} /> Delete</button>
       </div>
     </div>
   )
@@ -187,7 +203,7 @@ function Quote({ to, meId, onOpen }) {
 }
 
 // ── Thread ─────────────────────────────────────────────────────────────
-function Thread({ messages, meId, other, isGroup, intro, canReply = true, onReact, onReply, onEdit }) {
+function Thread({ messages, meId, other, isGroup, intro, canReply = true, look, onReact, onReply, onEdit, onDelete }) {
   const boxRef = useRef(null)
   const [menu, setMenu] = useState(null)
   const goTo = (id) => {
@@ -206,7 +222,7 @@ function Thread({ messages, meId, other, isGroup, intro, canReply = true, onReac
   const rows = useMemo(() => buildRows(messages, meId), [messages, meId])
 
   return (
-    <div className="dm-thread" ref={boxRef}>
+    <div className="dm-thread" data-look={look || undefined} ref={boxRef}>
       {intro}
       {rows.map((r) => {
         if (r.kind === 'stamp') return <div key={r.id} className="dm-stamp">{stamp(r.at)}</div>
@@ -220,6 +236,7 @@ function Thread({ messages, meId, other, isGroup, intro, canReply = true, onReac
               {m.context && <OriginCard context={m.context} compact />}
               {m.replyTo && <Quote to={m.replyTo} meId={meId} onOpen={goTo} />}
               {m.media?.length > 0 && <div className="dm-media" title={stamp(m.createdAt)}><MediaView media={m.media} /></div>}
+              {m.deleted && <button type="button" className="dm-bubble dm-deleted" onClick={() => setMenu((x) => (x === m.id ? null : m.id))}><Icon name="trash" size={13} /> {mine ? 'You deleted this message' : 'This message was deleted'}</button>}
               {m.body && <div className="dm-bubble" title={stamp(m.createdAt)} onClick={() => { if (!String(window.getSelection?.() || '')) setMenu((x) => (x === m.id ? null : m.id)) }}>{m.body}</div>}
               {m.reactions?.length > 0 && (
                 <span className="dm-reactions">
@@ -230,7 +247,7 @@ function Thread({ messages, meId, other, isGroup, intro, canReply = true, onReac
               {m.body && <LinkCard text={m.body} />}
               {!isGroup && !mine && moneyTalk(m.body) && <MoneyNote />}
               {(last || m.editedAt) && <span className="dm-foot">{m.editedAt && <span className="dm-meta">Edited</span>}{last && <Delivery m={m} mine={mine} isGroup={isGroup} />}</span>}
-              {menu === m.id && <MessageMenu m={m} mine={mine} canReply={canReply} onReact={onReact} onReply={onReply} onEdit={onEdit} onClose={() => setMenu(null)} />}
+              {menu === m.id && <MessageMenu m={m} mine={mine} canReply={canReply} onReact={onReact} onReply={onReply} onEdit={onEdit} onDelete={onDelete} onClose={() => setMenu(null)} />}
             </div>
             <button type="button" className="dm-more" aria-label="Message options" aria-expanded={menu === m.id} onClick={() => setMenu((x) => (x === m.id ? null : m.id))}><Icon name="smile" size={16} /></button>
           </div>
@@ -326,7 +343,7 @@ function NewMessage({ profile, onPick, onClose }) {
     <button key={u.id} className="dm-person" onClick={() => onPick(u.id)}>
       <Face user={u} size={44} />
       <span className="dm-person-text">
-        <strong>{u.name}</strong>
+        <strong>{u.name}<NameBadges user={u} /></strong>
         <span className="dm-muted">{u.handle || u.title}</span>
       </span>
     </button>
@@ -439,7 +456,7 @@ function InboxPicker({ value, unread, requests, onPick }) {
 
 // Whether a fresh copy of a chat says anything new: messages, ticks,
 // reactions or edits.
-const mark = (m) => `${m.id}|${m.read}|${m.editedAt || ''}|${m.replyTo?.gone ? 1 : ''}|${(m.reactions || []).map((r) => `${r.emoji}${r.count}${r.mine}`).join()}`
+const mark = (m) => `${m.id}|${m.deleted ? 1 : ''}|${m.context?.expired ? 1 : ''}|${m.read}|${m.editedAt || ''}|${m.replyTo?.gone ? 1 : ''}|${(m.reactions || []).map((r) => `${r.emoji}${r.count}${r.mine}`).join()}`
 const sameMessages = (a, b) => a.length === b.length && a.every((m, i) => mark(m) === mark(b[i]))
 
 export default function Chats() {
@@ -543,6 +560,23 @@ export default function Chats() {
   const react = async (m, emoji) => { try { swap(await api.reactToMessage(chatKind, m.id, emoji)) } catch (e) { alert(e.message) } }
   const saveEdit = async (body) => { swap(await api.editMessage(chatKind, draft.editing.id, body)); setDraft(null); if (tab === 'groups') loadChats(); else loadConversations() }
   const startReply = (m) => setDraft({ reply: { id: m.id, who: (m.fromId ?? m.author?.id) === user.id ? 'yourself' : (m.author ?? dmUser)?.name?.split(' ')[0] || 'them', text: m.body || 'Photo or voice note' } })
+  // Your own message can go for everyone; anything can go from your view.
+  const [removing, setRemoving] = useState(null) // {m, mine}
+  const removeMessage = async (forEveryone) => {
+    const { m } = removing
+    setRemoving(null)
+    try {
+      const left = await api.deleteMessage(chatKind, m.id, forEveryone)
+      if (left) swap(left); else setMessages((ms) => ms.filter((x) => x.id !== m.id))
+      if (tab === 'groups') loadChats(); else loadConversations()
+    } catch (e) { alert(e.message) }
+  }
+  const deleteChat = async (kind, id, name) => {
+    if (!(await askConfirm({ title: 'Delete this chat?', body: `Every message goes from your side and can’t be brought back. ${kind === 'dm' ? `${name} keeps their copy.` : 'Everyone else in the group keeps theirs, and you stay in it.'}`, confirm: 'Delete chat', danger: true }))) return
+    await api.deleteChatForMe(kind, id)
+    setShowInfo(false); setMessages([]); closeThread()
+    if (kind === 'dm') loadConversations(); else loadChats()
+  }
   const setPrefs = async (kind, id, prefs) => {
     const next = await api.setChatPrefs(kind, id, prefs)
     shown.current[kind] = ++asked.current
@@ -611,6 +645,8 @@ export default function Chats() {
   const dmRows = conversations
     .filter((c) => !needle || `${c.other.name} ${c.context?.title || ''}`.toLowerCase().includes(needle))
     .filter((c) => (needle ? true : filter === 'archived' ? c.archived : !c.archived))
+    // A request stays under Requests until you've written back (Nuel, Dec 28).
+    .filter((c) => needle || filter === 'archived' || filter === 'requests' || !c.request)
     .filter((c) => ({ all: true, archived: true, direct: !c.context || c.context.kind === 'profile', jobs: c.context?.kind === 'job', events: c.context?.kind === 'event', communities: c.context?.kind === 'community', requests: c.request }[filter] ?? true))
   const requests = conversations.filter((c) => c.request && !c.archived).length
   // The conversation's subject: the newest message that carried one.
@@ -622,10 +658,10 @@ export default function Chats() {
   const conversation = conversations.find((c) => c.other.id === activeDm)
   const group = chats.find((c) => c.id === activeGroup)
   const threadOpen = tab === 'direct' ? !!activeDm : !!activeGroup
-  const unreadTotal = conversations.reduce((n, c) => n + (c.muted ? 0 : c.unread || 0), 0)
+  const unreadTotal = conversations.reduce((n, c) => n + (c.muted || c.request ? 0 : c.unread || 0), 0)
   const roomClosed = !!group?.communityId && !!findCommunity(group.communityId)?.chatOff
   const roomSeen = !!group?.communityId && !!findCommunity(group.communityId)?.chatPreview
-  const threadProps = { onReact: react, onReply: startReply, onEdit: (m) => setDraft({ editing: { id: m.id, body: m.body } }) }
+  const threadProps = { onReact: react, onReply: startReply, look: user.chatLook, onEdit: (m) => setDraft({ editing: { id: m.id, body: m.body } }), onDelete: (m, mine) => setRemoving({ m, mine }) }
   const composerProps = { reply: draft?.reply, editing: draft?.editing, onDropDraft: () => setDraft(null), onSaveEdit: saveEdit }
 
   const groupItem = (c) => (
@@ -674,9 +710,9 @@ export default function Chats() {
                 )}
                 {dmRows.map((c) => (
                   <button key={c.other.id} className={`dm-item ${activeDm === c.other.id ? 'active' : ''} ${c.unread ? 'unread' : ''}`} onClick={() => openDm(c.other.id)}>
-                    <Face user={c.other} size={56} />
+                    <InboxFace user={c.other} />
                     <span className="dm-item-text">
-                      <span className="dm-item-name">{c.other.name}{c.blocked ? <span className="dm-request">Blocked</span> : c.request && <span className="dm-request">Request</span>}{c.muted && <span className="dm-request dm-quiet">Muted</span>}</span>
+                      <span className="dm-item-name">{c.other.name}<NameBadges user={c.other} />{c.blocked ? <span className="dm-request">Blocked</span> : c.request && <span className="dm-request">Request</span>}{c.muted && <span className="dm-request dm-quiet">Muted</span>}</span>
                       <OriginChip context={c.context} />
                       <span className="dm-item-preview">
                         <span className="dm-item-last">{c.lastMessage}</span>
@@ -696,9 +732,9 @@ export default function Chats() {
                       <p className="dm-list-label">People</p>
                       {more.map((u) => (
                         <button key={u.id} className="dm-item" onClick={() => { setSearch(''); openDm(u.id) }}>
-                          <Face user={u} size={56} />
+                          <InboxFace user={u} />
                           <span className="dm-item-text">
-                            <span className="dm-item-name">{u.name}</span>
+                            <span className="dm-item-name">{u.name}<NameBadges user={u} /></span>
                             <span className="dm-item-preview"><span className="dm-item-last">{u.handle || u.title || 'Send a message'}</span></span>
                           </span>
                         </button>
@@ -831,15 +867,26 @@ export default function Chats() {
       </div>
 
       {showInfo && tab === 'direct' && dmUser && (
-        <ChatInfo prefs={conversation} onPrefs={(p) => setPrefs('dm', dmUser.id, p)} other={dmUser} meId={user.id} vanishLabel={VANISH_LABEL[vanish]} blocked={block.blocked} onClose={() => setShowInfo(false)}
+        <ChatInfo onDelete={() => deleteChat('dm', dmUser.id, dmUser.name.split(' ')[0])} prefs={conversation} onPrefs={(p) => setPrefs('dm', dmUser.id, p)} other={dmUser} meId={user.id} vanishLabel={VANISH_LABEL[vanish]} blocked={block.blocked} onClose={() => setShowInfo(false)}
           onBlock={() => api.toggleBlock(dmUser.id).then(() => { setBlock((b) => ({ ...b, blocked: !b.blocked })); loadConversations() })} />
       )}
       {showInfo && tab === 'groups' && group && (
-        <ChatInfo prefs={group} onPrefs={(p) => setPrefs('group', group.id, p)} group={group} meId={user.id} onClose={() => setShowInfo(false)} onPeople={() => { setShowInfo(false); setShowPeople(true) }} />
+        <ChatInfo onDelete={() => deleteChat('group', group.id, group.name)} prefs={group} onPrefs={(p) => setPrefs('group', group.id, p)} group={group} meId={user.id} onClose={() => setShowInfo(false)} onPeople={() => { setShowInfo(false); setShowPeople(true) }} />
       )}
       {showPeople && group && (
         <GroupPeople group={group} meId={user.id} onChange={loadChats} onClose={() => setShowPeople(false)}
           onLeft={() => { closeThread(); setMessages([]); loadChats() }} />
+      )}
+      {removing && (
+        <Overlay onClick={() => setRemoving(null)}>
+          <div className="dm-modal dm-remove" role="dialog" aria-modal="true" aria-label="Delete message" onClick={(e) => e.stopPropagation()}>
+            <strong>Delete this message?</strong>
+            {removing.mine && !removing.m.deleted && <button type="button" className="btn danger" onClick={() => removeMessage(true)}>Delete for everyone</button>}
+            <button type="button" className="btn ghost" onClick={() => removeMessage(false)}>Delete for me</button>
+            <button type="button" className="btn ghost" onClick={() => setRemoving(null)}>Cancel</button>
+            <span className="dm-muted">{removing.mine && !removing.m.deleted ? 'They may have read it already.' : 'They’ll still have their copy.'} It can’t be brought back.</span>
+          </div>
+        </Overlay>
       )}
       {composing && <NewMessage profile={profile} onPick={openDm} onClose={() => setComposing(false)} />}
     </div>
