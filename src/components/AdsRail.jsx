@@ -433,11 +433,22 @@ export function HomeAds({ max: most = 4 }) {
   const all = useRailAds()
   const [i, setI] = useState(0)
   const [open, setOpen] = useState(null)
+  // They stay put while a finger is on one or one is open, so a slow tap
+  // opens the advert that was tapped (QA robot, Dec 28).
+  const [touching, setTouching] = useState(false)
+  const held = touching || !!open
   useEffect(() => {
-    if (all.length <= max) return
+    if (!touching) return
+    const off = () => setTouching(false)
+    const ends = ['pointerup', 'pointercancel', 'blur']
+    ends.forEach((e) => window.addEventListener(e, off))
+    return () => ends.forEach((e) => window.removeEventListener(e, off))
+  }, [touching])
+  useEffect(() => {
+    if (all.length <= max || held) return
     const t = setInterval(() => setI((n) => (n + 1) % all.length), 5000)
     return () => clearInterval(t)
-  }, [all.length, max])
+  }, [all.length, max, held])
   const advertise = () => { setOpen(null); navigate(user ? '/adverts/new' : '/auth') }
   return (
     // Nuel, Nov 28: "We need to make this stand out a bit." Dec 19: "I'm
@@ -449,9 +460,11 @@ export function HomeAds({ max: most = 4 }) {
         <button type="button" className="ads-bars-add" onClick={advertise}><Icon name="plus" size={12} /> Advertise</button>
       </div>
       {all.length === 0 && <button type="button" className="ad-bar ad-bar-empty" onClick={advertise}><Icon name="store" size={18} /><span className="ad-bar-text"><strong>Your business here</strong><span>Reach people near you. Tap to advertise.</span></span><Icon name="chevron-right" size={16} /></button>}
-      <div className="ads-bars-list">
-        {windowOf(all, i, max).map((ad) => (ad.size === 'premium' ? <AdCard key={ad.id} ad={ad} active /> :
-          <button key={ad.id} type="button" className="ad-bar" style={{ '--accent': ad.accent }} onClick={() => setOpen(ad)} aria-label={`Advert: ${ad.businessName}. Tap to see the full advert`}>
+      <div className="ads-bars-list" onPointerDown={() => setTouching(true)}>
+        {/* One button per place, not per advert, so none is swapped out from
+            under a tap. */}
+        {windowOf(all, i, max).map((ad, place) => (ad.size === 'premium' ? <AdCard key={ad.id} ad={ad} active /> :
+          <button key={`place-${place}`} type="button" className="ad-bar" style={{ '--accent': ad.accent }} onClick={() => setOpen(ad)} aria-label={`Advert: ${ad.businessName}. Tap to see the full advert`}>
             <AdMark ad={ad} size={34} />
             <span className="ad-bar-text">
               <strong>{ad.businessName}</strong>
