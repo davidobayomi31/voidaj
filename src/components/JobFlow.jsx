@@ -7,7 +7,7 @@
 // (server/payments.js, server/job-safety.js) show up here too: the
 // up-front part, price changes, proof photos, "please fix this", no-shows,
 // cancellation fees and problem reports with the other side's answer.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
@@ -334,6 +334,9 @@ export function JobFlow({ job, onChange }) {
   const [note, setNote] = useState('')
 
   const [needsPayout, setNeedsPayout] = useState(false)
+  // The message is at the foot of a long pop-up, so bring it into view.
+  const errorRef = useRef(null)
+  useEffect(() => { if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }) }, [error])
   const [params, setParams] = useSearchParams()
   useEffect(() => { api.jobFlow(job.id).then(setFlow).catch(() => {}) }, [job.id, job.status])
   // Back from Paystack (saving a card, or Pay another way): check the
@@ -491,7 +494,7 @@ export function JobFlow({ job, onChange }) {
           {flow.theirReview && <p className="meta-dim">{other?.name} gave you <Stars value={flow.theirReview.rating} />{flow.theirReview.body ? `: “${flow.theirReview.body}”` : ''}</p>}
         </div>
       )}
-      {error && <p className="auth-error" role="alert">{error}</p>}
+      {error && <p ref={errorRef} className="auth-error" role="alert">{error}</p>}
       {needsPayout && <Link to="/settings/payments" className="btn brand-outline small"><Icon name="wallet" size={14} /> Add your bank account</Link>}
       {flow.addLegalName && !needsPayout && (
         <p className="meta-dim job-legal-name-note">

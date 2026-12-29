@@ -423,6 +423,9 @@ function Account() {
   const infoSave = useSaver()
   const [email, setEmail] = useState({ email: user.email || '', password: '' })
   const emailSave = useSaver()
+  // A new address takes effect when its code is typed into the bar at the
+  // top, so the box has to follow the account.
+  useEffect(() => { setEmail((f) => ({ ...f, email: user.email || '' })) }, [user.email])
   const [pw, setPw] = useState({ current: '', next: '', confirm: '' })
   const pwSave = useSaver()
 
@@ -432,7 +435,7 @@ function Account() {
   }
   const saveEmail = (e) => {
     e.preventDefault()
-    emailSave.run(async () => { setUser(await api.changeEmail(email.email, email.password)); setEmail((f) => ({ ...f, password: '' })) }, email.email.trim().toLowerCase() === user.email ? 'Email kept' : 'Now type in the code we sent to your new address')
+    emailSave.run(async () => { setUser(await api.changeEmail(email.email, email.password)); setEmail((f) => ({ ...f, password: '' })) }, email.email.trim().toLowerCase() === user.email ? 'Email kept' : 'We emailed you a code. Type it in the box at the top of this page')
   }
   const savePw = (e) => {
     e.preventDefault()
