@@ -14,7 +14,7 @@ import { featuresFor } from './countries.js'
 import { SUPABASE_ROOT_CA } from './supabase-ca.js'
 import { VERIFICATION_IS_REAL } from './verification.js'
 import { samplesShown, realUser } from './samples.js'
-import { canSeePost } from './post-access.js'
+import { canSeePost, loomTitle } from './post-access.js'
 import { allows } from './privacy.js'
 import { LEVELS, journeySettings } from './journey-rules.js'
 
@@ -2290,9 +2290,10 @@ export async function serializePost(row, viewerId, { nested = false } = {}) {
   ])
   const author = publicUser(authorRow) || { id: row.author_id, name: 'Unknown', color: '#888' }
   const community = row.community_id ? await q.get('SELECT id, name, accent, cover FROM communities WHERE id = ?', row.community_id) : null
+  const originalUp = !!original && !original.hidden && original.audience !== 'followers' && await canSeePost(original, viewerId)
   return {
     activeUntil: row.active_until ? Number(row.active_until) : null, archived: Number(row.hidden) === 3,
-    id: row.id, communityId: row.community_id, title: row.title, body: row.body,
+    id: row.id, communityId: row.community_id, title: row.loom_of && !originalUp ? loomTitle(row.title) : row.title, body: row.body,
     audience: row.audience || 'community', city: row.city || '',
     editedAt: row.edited_at ? Number(row.edited_at) : null,
     location: row.location || '', category: row.category || null, takesOff: !!row.takes_off || !(await allows(authorRow, viewerId, 'takes')), loomOff: row.author_id !== viewerId && readSettings(authorRow).who.looms === 'nobody',
@@ -2303,7 +2304,7 @@ export async function serializePost(row, viewerId, { nested = false } = {}) {
     myVote: mine,
     commentCount: countRow.n, createdAt: row.created_at, ago: timeAgo(row.created_at),
     sparks, loomCount: loomRow.n, views: Number(seenRow?.n || 0),
-    loomOf: original && !original.hidden && original.audience !== 'followers' && await canSeePost(original, viewerId) ? await serializePost(original, viewerId, { nested: true }) : row.loom_of ? { missing: true } : null,
+    loomOf: originalUp ? await serializePost(original, viewerId, { nested: true }) : row.loom_of ? { missing: true } : null,
   }
 }
 

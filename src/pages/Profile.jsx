@@ -23,7 +23,7 @@ import { toast } from '../components/Toast.jsx'
 import { VoidajMark } from '../components/VoidajMark.jsx'
 import { CoverPicker } from '../components/CoverPicker.jsx'
 import { FeedPost } from '../components/Feed.jsx'
-import { useFavorites } from '../favorites.js'
+import { useCheckedFavorites } from '../favorites.js'
 import { PortfolioSection } from '../components/Portfolio.jsx'
 import { JobHistory } from '../components/JobHistory.jsx'
 import { VoicesSection, CopyLink, SECTION_CATALOG } from '../components/Voices.jsx'
@@ -501,7 +501,7 @@ function IdMini({ user, isMe }) {
 }
 
 function SavedTab() {
-  const saved = useFavorites()
+  const saved = useCheckedFavorites().filter((f) => !f.gone)
   if (!saved.length) return <p className="meta-dim">Nothing saved yet. Tap the bookmark on a post, event or person to keep it here.</p>
   return (
     <ul className="card pf-saved">

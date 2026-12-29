@@ -210,6 +210,8 @@ export const viewStatus = (id) => req(`/statuses/${id}/view`, { method: 'POST' }
 export const deleteStatus = (id) => req(`/statuses/${id}`, { method: 'DELETE' })
 export const reactToStatus = (id, emoji) => req(`/statuses/${id}/react`, { method: 'POST', body: { emoji } }).then((d) => d.reaction)
 export const statusViewers = (id) => req(`/statuses/${id}/viewers`).then((d) => d.viewers)
+// Which of these posts can still be opened, with their titles (src/favorites.js).
+export const stashPosts = (ids) => req(`/stash/posts?ids=${ids.map(encodeURIComponent).join(',')}`).then((d) => d.posts)
 export const getPost = (id) => req(`/posts/${id}`)
 export const addComment = (postId, body) => req(`/posts/${postId}/comments`, { method: 'POST', body })
 export const vote = (targetType, targetId, value) =>

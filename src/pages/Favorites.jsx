@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon } from '../components/Icons.jsx'
-import { useFavorites, removeFavorite, STASH_COLLECTIONS } from '../favorites.js'
+import { useCheckedFavorites, removeFavorite, STASH_COLLECTIONS } from '../favorites.js'
 
 const KINDS = [
   { id: 'all', label: 'All' },
@@ -19,7 +19,7 @@ const KINDS = [
 const ICON = Object.fromEntries(KINDS.filter((k) => k.icon).map((k) => [k.id, k.icon]))
 
 export default function Favorites() {
-  const favorites = useFavorites()
+  const favorites = useCheckedFavorites()
   const [kind, setKind] = useState('all')
   const [coll, setColl] = useState('all')
   const inColl = coll === 'all' ? favorites : favorites.filter((f) => (f.collection || 'all') === coll)
@@ -65,7 +65,7 @@ export default function Favorites() {
             <div key={`${f.kind}-${f.id}`} className="card notif-item fav-item card-link">
               <span className="notif-icon"><Icon name={ICON[f.kind] ?? 'heart'} size={17} /></span>
               <span className="notif-text">
-                <Link to={f.href} className="stretched"><strong>{f.title}</strong></Link>
+                {f.gone ? <span className="meta-dim">{f.title}</span> : <Link to={f.href} className="stretched"><strong>{f.title}</strong></Link>}
                 {f.subtitle && <span className="meta-dim fav-sub">{f.subtitle}</span>}
               </span>
               <button type="button" className="icon-btn fav-btn on" onClick={() => removeFavorite(f.kind, f.id)} aria-label={`Remove ${f.title} from favorites`} title="Remove from favorites">
