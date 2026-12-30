@@ -93,13 +93,17 @@ const starsOf = batch(async (ids) => byId(await q.all('SELECT business_id AS id,
 const listingsOf = batch(async (ids) => listsById(ids, await q.all('SELECT * FROM business_listings WHERE business_id = ANY(?) ORDER BY created_at DESC', ids), 'business_id'))
 const followedBy = batch(async (ids, viewer) => byId(await q.all('SELECT business_id AS id FROM business_follows WHERE business_id = ANY(?) AND user_id = ?', ids, viewer)))
 const promotedOf = batch(async (ids) => listsById(ids, await q.all('SELECT business_id, listing_id FROM business_promotions WHERE ends_at > ? AND business_id = ANY(?)', now(), ids), 'business_id'))
-// Services the owner offers under Jobs & Services are the business's too, so
-// a business that has posted one doesn't say "0 listings" (Nuel, Dec 29:
-// "Post not listing"). Only when the owner has one business: with two or more
-// we can't tell which it belongs to. Jobs are left out: they're people the
-// owner wants to hire, not something the business offers.
-const servicesBy = batch(async (owners) => listsById(owners, await q.all(`SELECT * FROM jobs WHERE poster_id = ANY(?) AND status = 'open' AND kind = 'service'
-  AND poster_id IN (SELECT owner_id FROM businesses GROUP BY owner_id HAVING COUNT(*) = 1) ORDER BY created_at DESC`, owners), 'poster_id'))
+// Services offered under Jobs & Services are the business's too, so a
+// business that has posted one doesn't say "0 listings" (Nuel, Dec 29: "Post
+// not listing"). The form asks who it's for (David, Dec 30), and it counts
+// while whoever posted it owns the business or is on its team. Services from
+// before that go to the owner's business when they have only one: with two or
+// more we can't tell which. Jobs are left out: they're people to hire, not
+// something the business offers.
+const servicesOf = batch(async (ids) => listsById(ids, await q.all(`SELECT j.*, b.id AS for_business FROM businesses b JOIN jobs j ON
+    (j.business_id = b.id AND (j.poster_id = b.owner_id OR EXISTS (SELECT 1 FROM business_team t WHERE t.business_id = b.id AND t.user_id = j.poster_id)))
+    OR (j.business_id IS NULL AND j.poster_id = b.owner_id AND NOT EXISTS (SELECT 1 FROM businesses x WHERE x.owner_id = b.owner_id AND x.id <> b.id))
+  WHERE b.id = ANY(?) AND j.status = 'open' AND j.kind = 'service' ORDER BY j.created_at DESC`, ids), 'for_business'))
 const serializeService = (j) => ({ id: j.id, title: j.title, category: j.category, budget: j.budget || '', currency: j.currency || 'NGN', area: [j.area, j.city].filter(Boolean).join(', ') })
 
 async function serializeBusiness(row, viewerId, { full = false } = {}) {
@@ -109,7 +113,7 @@ async function serializeBusiness(row, viewerId, { full = false } = {}) {
     listingsOf(row.id),
     viewerId ? followedBy(row.id, viewerId) : null,
     promotedOf(row.id),
-    servicesBy(row.owner_id),
+    servicesOf(row.id),
   ])
   const promoted = new Set(promos.map((p) => p.listing_id))
   // The colour and pinned listing show while the owner's plan includes them.
@@ -211,6 +215,14 @@ async function onTeam(row, userId) {
   return (await entitlementsFor(await getUserById(row.owner_id))).team > 0
 }
 
+// The businesses someone may post as: their own, then the ones they help run.
+export async function mayPostAs(userId) {
+  const mine = await q.all('SELECT id, name FROM businesses WHERE owner_id = ? ORDER BY created_at', userId)
+  const helping = await q.all('SELECT b.* FROM business_team t JOIN businesses b ON b.id = t.business_id WHERE t.user_id = ? AND b.owner_id <> t.user_id ORDER BY b.created_at', userId)
+  const allowed = await Promise.all(helping.map((b) => onTeam(b, userId)))
+  return [...mine.map((b) => ({ id: b.id, name: b.name, isOwner: true })), ...helping.filter((_, i) => allowed[i]).map((b) => ({ id: b.id, name: b.name, isOwner: false }))]
+}
+
 export function businessRoutes(app) {
   // `adminToo` lets an admin do it as well: taking a business down (Nuel,
   // Dec 3: "I've tried so many times to take it down").
@@ -255,6 +267,11 @@ export function businessRoutes(app) {
   app.get('/api/businesses/mine', requireAuth, async (req, res) => {
     const rows = await q.all('SELECT * FROM businesses WHERE owner_id = ? ORDER BY created_at DESC', req.userId)
     res.json({ businesses: await Promise.all(rows.map((r) => serializeBusiness(r, req.userId))) })
+  })
+
+  // For the "Posting as" choice on the service form.
+  app.get('/api/businesses/post-as', requireAuth, async (req, res) => {
+    res.json({ businesses: await mayPostAs(req.userId) })
   })
 
   // Promoted listings for the Home feed and My City, newest promotion first.

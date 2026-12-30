@@ -338,6 +338,8 @@ export const listBusinesses = (params = {}) => {
   return req(`/businesses${qs ? `?${qs}` : ''}`).then((d) => d.businesses)
 }
 export const myBusinesses = () => req('/businesses/mine').then((d) => d.businesses)
+// The businesses you can post a service as: yours, and ones you help run.
+export const postAsBusinesses = () => req('/businesses/post-as').then((d) => d.businesses)
 export const promotedListings = (city) => req(`/businesses/promoted${city ? `?city=${encodeURIComponent(city)}` : ''}`).then((d) => d.listings)
 export const getBusiness = (id) => req(`/businesses/${id}`).then((d) => d.business)
 export const createBusiness = (body) => req('/businesses', { method: 'POST', body }).then((d) => d.business)
