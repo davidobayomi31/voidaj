@@ -7,26 +7,31 @@
 // a currency Paystack takes are paid through VOIDAJ (server/payments.js);
 // the rules that keep both sides honest are in server/job-safety.js.
 import crypto from 'crypto'
-import q, { publicUser, getUserById, serializeJob, timeAgo } from './db.js'
+import q, { publicUser, getUserById, serializeJob, timeAgo, transaction } from './db.js'
 import { requireAuth } from './auth.js'
 import * as guard from './guard.js'
 import { readImage } from './storage.js'
 import { noticeEmail } from './email-templates.js'
 import * as payments from './payments.js'
+import { twoStepPassed } from './dec18.js'
 import {
   hireCheck, raiseFlag, logEvent, recordFor, savePhotos, photosFor, revealed, reportBanUntil, cancelFeeFor, jobSafetyRoutes,
   CANCEL_GRACE_MS, REPORT_WINDOW_MS, RESPOND_MS, MAX_CHANGE_ROUNDS, MAX_PHOTOS,
 } from './job-safety.js'
 
-const { isPayable, parseAmount, feeFor, money, cardOf, payoutOf, paymentFor, extrasFor, paymentView, startJobPayment, cancelJobPayment, chargeSavedCard, chargeExtra } = payments
+const { isPayable, parseAmount, feeFor, money, cardOf, payoutOf, paymentFor, extrasFor, paymentView, startJobPayment, cancelJobPayment, tryCharge, chargeExtra, paidParts, pageOpenFor, stopJobPayment, coverWithParts } = payments
 const uid = (p) => `${p}-${crypto.randomUUID().slice(0, 8)}`
 const now = () => Date.now()
 const err = (res, code, msg, extra = {}) => res.status(code).json({ error: msg, ...extra })
+// The team only, after the emailed code, like the other admin pages.
+const adminOnly = (req, res, next) => (!req.userRow?.is_admin ? err(res, 403, 'Admins only.')
+  : !twoStepPassed(req) ? err(res, 403, 'Confirm the code we emailed you first.', { code: 'two_step' }) : next())
 const teamEmail = () => (process.env.TEAM_NOTIFY_EMAIL || process.env.ADS_NOTIFY_EMAIL || '').trim() || 'hello@voidaj.com'
 
 // What a problem report is about.
 export const REPORT_KINDS = ['not_done', 'poor_quality', 'no_show', 'not_paid', 'damage', 'off_platform', 'other']
 
+const SAME_TAP_MS = 2 * 60 * 1000
 async function loadJob(req, res) {
   const job = await q.get('SELECT * FROM jobs WHERE id = ?', String(req.params.id).slice(0, 80))
   if (!job) { err(res, 404, 'Job not found.'); return null }
@@ -51,8 +56,9 @@ const reviewOut = async (r) => ({
 async function cancelFeeNow(job, agreement) {
   if (!isPayable(job) || job.status !== 'in_progress' || !agreement?.amount || !agreement.accepted_at) return 0
   if (now() - Number(agreement.accepted_at) < CANCEL_GRACE_MS) return 0
-  const upfront = (await extrasFor(job.id)).find((x) => x.kind === 'upfront' && x.status === 'paid')
-  return Math.max(0, cancelFeeFor(agreement.amount) - (upfront ? Number(upfront.amount) : 0))
+  const extras = await extrasFor(job.id)
+  const upfront = extras.find((x) => x.kind === 'upfront' && x.status === 'paid')
+  return Math.max(0, cancelFeeFor(agreement.amount) - (upfront ? Number(upfront.amount) : 0) - paidParts(extras))
 }
 
 // Everything one job's page needs, from where the viewer stands.
@@ -117,7 +123,9 @@ async function flowFor(job, viewerId) {
     // Paystack payments (server/payments.js): whether this job is paid
     // through VOIDAJ, and where its payment stands, for the two people on it.
     payable: isPayable(job),
-    payment: role ? paymentView(await paymentFor(job.id), agreement) : null,
+    payment: role ? paymentView(await paymentFor(job.id), agreement, paidParts(extras)) : null,
+    // A payment page they opened and can go back to.
+    payPageOpen: role === 'poster' && await pageOpenFor(job.id),
     extras: role ? extras.map((x) => paymentView(x)) : [],
     // A worker on a paid job whose bank account was added before legal names
     // were asked for gets a reminder to add theirs. Nothing waits on it.
@@ -210,14 +218,22 @@ export function jobFlowRoutes(app) {
       if (agreement?.amount && !(await payoutOf(req.userId))) {
         return err(res, 400, 'Add the bank account you want paying into before you accept. You get the full agreed price.', { code: 'payout_required' })
       }
-      await q.run('UPDATE job_agreements SET accepted_at = ? WHERE job_id = ?', now(), job.id)
-      await setStage(job.id, 'in_progress')
+      // One answer counts, so the up-front part is only ever asked for once.
+      const mine = await transaction(async (t) => {
+        const { changes } = await t.run("UPDATE jobs SET status = 'in_progress', status_at = ? WHERE id = ? AND status = 'selected'", now(), job.id)
+        if (changes) await t.run('UPDATE job_agreements SET accepted_at = ? WHERE job_id = ?', now(), job.id)
+        return !!changes
+      })
+      if (!mine) return err(res, 400, 'This agreement has already been answered.')
       await logEvent(req, job.id, 'accepted')
       if (agreement?.amount && agreement.upfront && isPayable(job)) await chargeExtra(job, 'upfront', Number(agreement.upfront))
     } else {
-      await q.run('DELETE FROM job_agreements WHERE job_id = ?', job.id)
-      await q.run('UPDATE jobs SET worker_id = NULL WHERE id = ?', job.id)
-      await setStage(job.id, 'open')
+      const mine = await transaction(async (t) => {
+        const { changes } = await t.run("UPDATE jobs SET status = 'open', status_at = ?, worker_id = NULL WHERE id = ? AND status = 'selected'", now(), job.id)
+        if (changes) await t.run('DELETE FROM job_agreements WHERE job_id = ?', job.id)
+        return !!changes
+      })
+      if (!mine) return err(res, 400, 'This agreement has already been answered.')
       await q.run("UPDATE job_interests SET status = 'withdrawn', status_at = ? WHERE job_id = ? AND user_id = ?", now(), job.id, req.userId)
       await logEvent(req, job.id, 'turned_down')
     }
@@ -238,6 +254,15 @@ export function jobFlowRoutes(app) {
       paused: role === 'poster' && job.status === 'open',
       open: role === 'poster' && job.status === 'paused',
     }
+    // "Done" from both sides at about the same time is one "done": the second
+    // sees the job as it now is, and the worker's photos of the work are kept.
+    const alreadyDone = async (fresh) => {
+      if (role === 'worker' && !(await q.get("SELECT 1 FROM job_photos WHERE job_id = ? AND user_id = ? AND purpose = 'proof' AND created_at > ?", job.id, req.userId, now() - SAME_TAP_MS))) {
+        try { await savePhotos({ jobId: job.id, userId: req.userId, purpose: 'proof', list: req.body?.photos }) } catch (e) { return err(res, 400, e.message) }
+      }
+      return res.json(await flowFor(fresh, req.userId))
+    }
+    if (to === 'completed' && role && job.status === 'completed' && now() - Number(job.status_at) < SAME_TAP_MS) return alreadyDone(job)
     if (!allowed[to]) return err(res, 400, 'That can’t be done at this stage.')
     const agreement = await q.get('SELECT * FROM job_agreements WHERE job_id = ?', job.id)
     // Cancelling once the worker has started costs a fee, agreed to here.
@@ -251,7 +276,13 @@ export function jobFlowRoutes(app) {
         for (const d of (Array.isArray(req.body?.photos) ? req.body.photos : []).slice(0, MAX_PHOTOS)) readImage(d)
       } catch (e) { return err(res, 400, e.message) }
     }
-    await setStage(job.id, to)
+    // Moved on once, from the stage we just checked.
+    const { changes } = await q.run('UPDATE jobs SET status = ?, status_at = ? WHERE id = ? AND status = ?', to, now(), job.id, job.status)
+    if (!changes) {
+      const fresh = await reload(job.id)
+      if (fresh.status !== to) return err(res, 400, 'That can’t be done at this stage.')
+      return to === 'completed' ? alreadyDone(fresh) : res.json(await flowFor(fresh, req.userId))
+    }
     await logEvent(req, job.id, to === 'completed' ? 'marked_done' : to)
     if (to === 'completed') {
       if (role === 'worker') await savePhotos({ jobId: job.id, userId: req.userId, purpose: 'proof', list: req.body?.photos })
@@ -343,8 +374,7 @@ export function jobFlowRoutes(app) {
   })
 
   // The VOIDAJ team's list of disputes (Admin page).
-  app.get('/api/admin/disputes', requireAuth, async (req, res) => {
-    if (!req.userRow?.is_admin) return err(res, 403, 'Admins only.')
+  app.get('/api/admin/disputes', requireAuth, adminOnly, async (req, res) => {
     const rows = await q.all('SELECT d.*, j.title FROM job_disputes d JOIN jobs j ON j.id = d.job_id ORDER BY (d.status = \'open\') DESC, d.created_at ASC LIMIT 100')
     res.json({
       disputes: await Promise.all(rows.map(async (d) => ({
@@ -359,8 +389,7 @@ export function jobFlowRoutes(app) {
   // team sets), or cancel with nothing owed. The team can also mark the
   // report unfounded (two of those and the person can't report for a
   // while) and record a no-show.
-  app.post('/api/admin/disputes/:id/resolve', requireAuth, async (req, res) => {
-    if (!req.userRow?.is_admin) return err(res, 403, 'Admins only.')
+  app.post('/api/admin/disputes/:id/resolve', requireAuth, adminOnly, async (req, res) => {
     const d = await q.get('SELECT * FROM job_disputes WHERE id = ?', req.params.id)
     if (!d) return err(res, 404, 'Dispute not found.')
     if (d.status !== 'open') return err(res, 400, 'This dispute has already been decided.')
@@ -374,8 +403,9 @@ export function jobFlowRoutes(app) {
       if (part == null || !agreement?.amount || part >= Number(agreement.amount)) return err(res, 400, 'Enter the part to pay as a number, less than the agreed price.')
     }
     const note = String(req.body?.note || '').trim().slice(0, 600)
-    await q.run("UPDATE job_disputes SET status = 'resolved', outcome = ?, paid_amount = ?, unfounded = ?, note = ?, resolved_at = ?, resolver_id = ? WHERE id = ?",
+    const decided = await q.run("UPDATE job_disputes SET status = 'resolved', outcome = ?, paid_amount = ?, unfounded = ?, note = ?, resolved_at = ?, resolver_id = ? WHERE id = ? AND status = 'open'",
       outcome, part, req.body?.unfounded ? 1 : 0, note, now(), req.userId, d.id)
+    if (!decided.changes) return err(res, 400, 'This dispute has already been decided.')
     let warning = ''
     if (outcome === 'cancel') {
       await setStage(d.job_id, 'cancelled')
@@ -385,13 +415,21 @@ export function jobFlowRoutes(app) {
       await setStage(d.job_id, 'completed')
       await q.run('UPDATE job_no_shows SET overturned = 1 WHERE job_id = ?', d.job_id)
       if (agreement?.amount && isPayable(job)) {
-        const upfrontPaid = (await extrasFor(d.job_id)).filter((x) => x.kind === 'upfront' && x.status === 'paid').reduce((s, x) => s + Number(x.amount), 0)
-        const owed = (part ?? Number(agreement.amount)) - upfrontPaid
         const p = await paymentFor(d.job_id)
-        if (owed <= 0) await cancelJobPayment(d.job_id)
+        // An up-front part still being paid on its own was already left out of
+        // the job's payment, so it counts too once there is one.
+        const extras = await extrasFor(d.job_id)
+        const upfront = extras.filter((x) => x.kind === 'upfront' && (x.status === 'paid' || (p && x.status !== 'cancelled'))).reduce((s, x) => s + Number(x.amount), 0)
+        const owed = (part ?? Number(agreement.amount)) - upfront - paidParts(extras)
+        if (owed <= 0 && p?.status !== 'paid') {
+          await stopJobPayment(d.job_id)
+          if (!p) await coverWithParts(d.job_id)
+          if (owed < 0) warning = `${money(-owed, agreement.currency || 'NGN')} more than this was already paid. Refund it in the Paystack dashboard; it comes out of VOIDAJ’s balance.`
+        }
         else if (p && ['awaiting', 'due'].includes(p.status)) {
-          if (part != null) await q.run('UPDATE job_payments SET amount = ?, fee = ? WHERE id = ?', owed, feeFor(owed), p.id)
-          await chargeSavedCard(p.id, 'team')
+          if (part != null) await q.run("UPDATE job_payments SET amount = ?, fee = ? WHERE id = ? AND status IN ('awaiting', 'due')", owed, feeFor(owed), p.id)
+          const { wait, until } = await tryCharge(p.id, 'team')
+          if (wait) warning = `The poster already started a payment for this job, so their card wasn’t charged now. If that payment doesn’t arrive, the card is tried by itself from ${new Date(until).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' })} (Lagos time). If it arrives and is too much, you’ll get a payment check saying what to refund.`
         } else if (!p) await startJobPayment(job, agreement, 'team', { amount: owed })
         else if (p.status === 'paid' && part != null) warning = 'This job was already paid in full. A partial refund has to be made in the Paystack dashboard; it comes out of VOIDAJ’s balance.'
       }
@@ -411,5 +449,5 @@ export function jobFlowRoutes(app) {
     res.json({ ok: true, warning })
   })
 
-  jobSafetyRoutes(app, { loadJob, roleIn, flowFor, payments })
+  jobSafetyRoutes(app, { loadJob, roleIn, flowFor, payments, adminOnly })
 }

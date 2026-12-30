@@ -38,7 +38,7 @@ test('“Matches for you” and “Jobs near you” have no services in them', a
 test('Hot this week shows the whole picture', async ({ page }, info) => {
   await quickAccount(page)
   const poster = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000"><rect width="800" height="1000" fill="#123a8c"/><text x="400" y="80" font-size="70" fill="#fff" text-anchor="middle">FIRST LINE</text><text x="400" y="960" font-size="70" fill="#fff" text-anchor="middle">LAST LINE</text></svg>')}`
-  await page.route('**/api/posts', async (r) => {
+  await page.route(/\/api\/posts(\?|$)/, async (r) => {
     if (r.request().method() !== 'GET') return r.continue()
     const post = { id: 'p-hot', title: '🎄🎄', body: '', createdAt: Date.now(), author: { id: 'u-x', name: 'VOIDAJ spokes Master' }, media: [{ kind: 'image', src: poster }], sparks: { total: 2 }, score: 0, commentCount: 0, loomCount: 0 }
     return r.fulfill({ json: { posts: [post] } })

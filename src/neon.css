@@ -625,7 +625,6 @@ a.pf2-idcard:hover { box-shadow: var(--glow-strong); }
 .explore2 .filter-row button.on { background: var(--grad-btn); color: #fff; border-color: transparent; }
 .row-head h2 { display: inline-flex; align-items: center; gap: 6px; }
 .row-head h2 .icon { color: var(--orange); }
-.xp-rail { gap: 12px; }
 .xp-card { flex-shrink: 0; width: 148px; display: flex; flex-direction: column; gap: 3px; padding: 0; border: 0; background: none; text-align: left; color: var(--text); cursor: pointer; }
 .xp-photo { display: grid; place-items: center; width: 100%; height: 108px; border-radius: 16px; overflow: hidden; background: var(--surface-2); border: 1px solid var(--border-soft); margin-bottom: 4px; }
 .xp-photo img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.4s var(--ease-out); }
@@ -854,11 +853,6 @@ a.pf2-idcard:hover { box-shadow: var(--glow-strong); }
    rails into a grid, so the cards must fill their cells rather than keep
    their phone width (Oct 28: "empty and all spaced out"). */
 @media (min-width: 900px) {
-  .rail.xp-rail { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: 16px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; padding-bottom: 6px; }
-  .rail.xp-rail > :nth-child(n + 9) { display: flex; }
-  .rail.xp-rail { scroll-snap-type: none; scroll-padding-inline: 0; }
-  .rail.xp-rail > .xp-card { width: auto; }
-  .xp-rail .xp-photo { height: 160px; }
   .rail.cm-pop-rail { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
   .rail.cm-pop-rail > .cm-pop { width: auto; }
   .rail.job-cat-rail { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }

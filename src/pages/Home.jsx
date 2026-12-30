@@ -363,7 +363,6 @@ export default function Home() {
   const [tab, setTab] = useState('foryou')
   const [feed, setFeed] = useState(null)
   const allAds = useAds()
-  const [posts, setPosts] = useState([])
   const [jobs, setJobs] = useState([])
   const [madeEvents, setMadeEvents] = useState([])
   const { all: communities } = useCommunities()
@@ -410,9 +409,8 @@ export default function Home() {
         if (!fresh) { setFeed(null); setFeedError(e.message || 'Couldn’t load posts.') }
       })
   }, [tab, user?.id, loading, fresh, retry])
-  useEffect(() => { api.listPosts().then(setPosts).catch(() => setPosts([])) }, [user])
   // Services aren't jobs, and the row says “Jobs near you” (Nuel, Dec 28).
-  useEffect(() => { api.listJobs().then((l) => setJobs(l.filter((j) => j.kind !== 'service'))).catch(() => setJobs([])) }, [user])
+  useEffect(() => { api.listJobs().then((l) => setJobs(l.filter((j) => j.kind !== 'service'))).catch(() => setJobs([])) }, [user?.id])
   useEffect(() => {
     const today = new Date().toISOString().slice(0, 10)
     api.listEvents().then((list) => setMadeEvents(list.filter((e) => e.date >= today))).catch(() => {})

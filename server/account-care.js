@@ -13,6 +13,7 @@
 // has to remember to skip them.
 import crypto from 'crypto'
 import q, { transaction, getUserById } from './db.js'
+import { titlesFor } from './post-access.js'
 import { requireAuth, checkPassword, clearSession } from './auth.js'
 import { roomFor } from './plans.js'
 import { endRoomsOf } from './live.js'
@@ -117,7 +118,8 @@ export async function deleteOwn(kind, row) {
   if (was === 1 || was === DELETED_BY_AUTHOR || was === GONE_WITH_COMMUNITY) return null
   const { changes } = await q.run(`UPDATE ${table} SET hidden = ? WHERE id = ? AND COALESCE(hidden, 0) = ?`, DELETED_BY_AUTHOR, row.id, was)
   if (!changes) return null
-  return putAway({ kind, itemId: row.id, ownerId: row.author_id, by: row.author_id, title: row.title || row.body || (kind === 'take' ? 'A take' : 'A post'), data: { was } })
+  const title = kind === 'take' ? '' : (await titlesFor([row.loom_of], row.author_id))(row.title, row.loom_of)
+  return putAway({ kind, itemId: row.id, ownerId: row.author_id, by: row.author_id, title: title || row.body || (kind === 'take' ? 'A take' : 'A post'), data: { was } })
 }
 
 class Refused extends Error {}

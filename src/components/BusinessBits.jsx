@@ -57,7 +57,7 @@ export function BusinessCard({ business }) {
           <em>{business.categoryLabel}{business.city ? ` · ${business.city}` : ''}</em>
           <span className="biz-card-meta">
             {business.rating?.count ? `${business.rating.avg}/5` : 'New on VOIDAJ'}
-            {' · '}{business.listingsCount} {business.listingsCount === 1 ? 'listing' : 'listings'}
+            {business.listingsCount > 0 && ` · ${business.listingsCount} ${business.listingsCount === 1 ? 'listing' : 'listings'}`}
           </span>
         </span>
       </span>
@@ -76,6 +76,7 @@ export function ListingCard({ listing, business, onOpen, to }) {
         {business && <span className="lst-biz">{business.name} <Verified on={business.verified} size={12} /></span>}
         <b>{listing.title}</b>
         {listing.price != null && <span className="lst-price">{naira(listing.price, listing.currency)}</span>}
+        {listing.priceText && <span className="lst-price">{listing.priceText}</span>}
         {listing.area && <span className="lst-area"><Icon name="map-pin" size={12} /> {listing.area}</span>}
       </span>
     </>

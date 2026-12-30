@@ -13,7 +13,7 @@ import q from './db.js'
 import { requireAuth } from './auth.js'
 import { isFounder, audit } from './founder.js'
 import { realUser, notBySample, realCommunity } from './samples.js'
-import { lookup } from './geocode.js'
+import { lookup, placeLater } from './geocode.js'
 import { KNOWN_CITIES, findCity } from './cities.js'
 import { findCountry } from './countries.js'
 import * as guard from './guard.js'
@@ -73,7 +73,7 @@ export function mapRoutes(app, { requireAdmin }) {
     const [w, s, e, n] = ['w', 's', 'e', 'n'].map((k) => Number(req.query[k]))
     if (![w, s, e, n].every(Number.isFinite) || s >= n) return err(res, 400, 'Move the map and try again.')
     await seedCities()
-    await placeSome().catch(() => {})
+    placeLater('areas', placeSome)
     const asked = String(req.query.kinds || '').split(',').filter(Boolean)
     const kinds = MAP_KINDS.filter((k) => set.kinds[k] && (!asked.length || asked.includes(k)))
     const words = low(req.query.q).slice(0, 60)
