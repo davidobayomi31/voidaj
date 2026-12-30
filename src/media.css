@@ -88,3 +88,16 @@
 .feed-post .media-view:not(.compact) .media-strip:not(.many) .media-photo img[data-tall] {
   aspect-ratio: auto; max-height: 560px; object-fit: contain; background: var(--surface-2);
 }
+
+/* Camera Studio, first version (Dec 23): a line of text added in the video
+   editor sits over the video on the post. */
+.clip-wrap { position: relative; }
+.clip-wrap .media-video { display: block; }
+.clip-text {
+  position: absolute; left: 6%; right: 6%; z-index: 1; text-align: center; pointer-events: none;
+  color: #fff; font-weight: 700; font-size: clamp(15px, 4vw, 22px); line-height: 1.2;
+  text-shadow: 0 0 3px rgba(0,0,0,.9), 0 1px 6px rgba(0,0,0,.8); overflow-wrap: anywhere;
+}
+.clip-text.at-top { top: 6%; }
+.clip-text.at-middle { top: 50%; transform: translateY(-50%); }
+.clip-text.at-bottom { bottom: 16%; }
