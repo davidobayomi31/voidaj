@@ -1527,6 +1527,10 @@ ALTER TABLE business_promotions ADD COLUMN IF NOT EXISTS via TEXT DEFAULT '';
 -- until when it stays above the others.
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS bumped_at BIGINT;
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS bumped_until BIGINT;
+-- The business a service was posted as. '' means "as myself"; NULL means
+-- nobody was asked (services from before Dec 30).
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS business_id TEXT;
+CREATE INDEX IF NOT EXISTS jobs_business ON jobs (business_id) WHERE business_id IS NOT NULL;
 -- Extras bought by the month, { id: until } (server/plan-time.js), and what
 -- they let someone pick. profile_style is NULL until they choose one apart
 -- from their card's.
@@ -2435,9 +2439,17 @@ export const bumpedUntil = (row) => (Number(row.bumped_until) > Date.now() ? Num
 
 const jobInterest = batch(async (ids) => byId(await q.all("SELECT job_id AS id, COUNT(*) AS n, COUNT(*) FILTER (WHERE offer <> '') AS offers FROM job_interests WHERE job_id = ANY(?) GROUP BY job_id", ids)), () => ({ n: 0, offers: 0 }))
 const myInterest = batch(async (ids, viewer) => byId(await q.all('SELECT job_id AS id, offer, offer_note FROM job_interests WHERE user_id = ? AND job_id = ANY(?)', viewer, ids)))
+// The business a service was posted as, while whoever posted it still owns
+// the business or is on its team. Leaving the team takes the name off.
+const jobBusiness = batch(async (ids) => new Map((await q.all(`SELECT j.id AS job_id, b.id, b.name FROM jobs j JOIN businesses b ON b.id = j.business_id
+  JOIN users o ON o.id = b.owner_id AND o.deleted_at IS NULL AND o.suspended_at IS NULL
+  WHERE j.id = ANY(?) AND (b.owner_id = j.poster_id OR EXISTS (SELECT 1 FROM business_team t WHERE t.business_id = b.id AND t.user_id = j.poster_id))`, ids))
+  .map((r) => [r.job_id, { id: r.id, name: r.name }])), () => null)
+export const businessOfJob = (row) => (row.business_id ? jobBusiness(row.id) : null)
+
 export async function serializeJob(row, viewerId) {
   const isPoster = viewerId && viewerId === row.poster_id
-  const [posterRow, interest, mineRow, offers] = await Promise.all([
+  const [posterRow, interest, mineRow, offers, business] = await Promise.all([
     getUserById(row.poster_id),
     jobInterest(row.id),
     viewerId
@@ -2448,6 +2460,7 @@ export async function serializeJob(row, viewerId) {
       ? q.all(`SELECT u.*, ji.offer, ji.offer_note, ji.created_at AS offered_at FROM job_interests ji JOIN users u ON u.id = ji.user_id
           WHERE ji.job_id = ? ORDER BY ji.created_at DESC`, row.id)
       : Promise.resolve(null),
+    businessOfJob(row),
   ])
   const poster = publicUser(posterRow) || { id: row.poster_id, name: 'Unknown', color: '#888' }
   return {
@@ -2459,7 +2472,7 @@ export async function serializeJob(row, viewerId) {
     arrangement: row.arrangement || (row.remote ? 'remote' : 'local'), exchange: row.exchange || '',
     country: row.country || 'NG', currency: row.currency || 'NGN', workerId: row.worker_id || null, statusAt: row.status_at || row.created_at,
     workersNeeded: Math.max(1, Number(row.workers_needed) || 1), groupId: row.group_id || null,
-    status: row.status, poster, interested: interest.n, offerCount: interest.offers,
+    status: row.status, poster, business, interested: interest.n, offerCount: interest.offers,
     iInterested: !!mineRow, myOffer: mineRow?.offer || '', myOfferNote: mineRow?.offer_note || '',
     offers: offers ? offers.map((o) => ({ user: publicUser(o), offer: o.offer || '', note: o.offer_note || '', ago: timeAgo(o.offered_at) })) : undefined,
     createdAt: row.created_at, ago: timeAgo(row.created_at), bumpedUntil: bumpedUntil(row),

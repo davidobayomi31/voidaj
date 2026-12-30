@@ -52,3 +52,16 @@
   .job-row-side .job-price { text-align: left; }
   .job-row-side .fav-btn { margin: 0 0 0 auto; }
 }
+
+/* The business a service is offered by, and the hint under "Posting as". */
+.svc-biz { color: var(--text); font-weight: 600; text-decoration: none; min-width: 0; overflow-wrap: anywhere; }
+.svc-biz:hover { text-decoration: underline; }
+.svc-biz svg { flex: none; }
+.svc-form .field em { font-style: normal; font-weight: 500; }
+
+/* Tabs on Services and Businesses keep each name on one line, and slide
+   sideways when they don't all fit ("My services (1)" was cut off). */
+.biz-views { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
+.biz-views::-webkit-scrollbar { display: none; }
+.biz-views > * { flex: 0 0 auto; white-space: nowrap; }
+.biz-views button { display: inline-flex; align-items: center; gap: 6px; padding-inline: 14px; }
