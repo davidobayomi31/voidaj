@@ -37,6 +37,7 @@
 /* Photo cards on Explore slide with dots. The plain row showed the computer's
    own scroll bar across the names under the pictures. */
 .slider-row.photo-cards > * { flex-basis: 148px; width: auto; }
+.slider-row.ev-cards > * { flex-basis: 210px; }
 @media (min-width: 1024px) {
   .slider-row.photo-cards { gap: 16px; }
   .slider-row.photo-cards > * { flex-basis: 200px; }

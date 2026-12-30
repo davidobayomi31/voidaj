@@ -241,7 +241,7 @@ function Discover({ posts, events, jobs, communities, people, businesses }) {
       <CityNews posts={posts} city={city} country={profile.country} />
       <section className="section">
         <div className="row-head"><h2><span className="xp-head-tile pick"><Icon name="sparkle" size={15} /></span> Suggested for You</h2></div>
-        <div className="rail xp-rail">{suggested.map(({ key, ...t }) => <PhotoCard key={key} {...t} />)}</div>
+        <Slider className="photo-cards" label="Suggested for You">{suggested.map(({ key, ...t }) => <PhotoCard key={key} {...t} />)}</Slider>
       </section>
       <Row icon="users" tone="pick" title="People you might like" to="/explore?type=people" items={likeYou}>{(u) => <PersonCard key={u.id} user={u} />}</Row>
       <Row icon="user-plus" tone="place" title="New members" to="/explore?type=people" items={newest}>{(u) => <PersonCard key={u.id} user={u} />}</Row>
