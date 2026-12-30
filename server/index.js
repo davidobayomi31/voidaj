@@ -28,7 +28,7 @@ import { paySafetyRoutes } from './pay-safety.js'
 import { siteGate, siteRoutes, switchedOff, offWords } from './site-switches.js'
 import { eventInsightRoutes } from './event-insights.js'
 import { eventRoutes, eventRole, joinEventCircle, findByHandle } from './events-extra.js'
-import { geocodeEvent } from './geocode.js'
+import { geocodeEvent, placeLater } from './geocode.js'
 import { jobFlowRoutes } from './jobs-flow.js'
 import { noticeEmail } from './email-templates.js'
 import { paymentRoutes } from './payments.js'
@@ -1322,8 +1322,10 @@ app.get('/api/events', async (req, res) => {
 // looks up a couple of events that haven't been placed yet, so older ones
 // fill in over time.
 app.get('/api/events/map', async (req, res) => {
-  const todo = await q.all("SELECT id FROM events WHERE geo_q IS NULL AND COALESCE(format, 'in-person') <> 'online' AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at DESC LIMIT 2", now())
-  for (const t of todo) await geocodeEvent(t.id)
+  placeLater('events', async () => {
+    const todo = await q.all("SELECT id FROM events WHERE geo_q IS NULL AND COALESCE(format, 'in-person') <> 'online' AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at DESC LIMIT 2", now())
+    for (const t of todo) await geocodeEvent(t.id)
+  })
   const today = new Date().toISOString().slice(0, 10)
   const rows = await q.all(`SELECT * FROM events WHERE lat IS NOT NULL AND date >= ? AND COALESCE(invite_only, 0) = 0 AND ${OPEN_EVENT}
     AND (expires_at IS NULL OR expires_at > ?) ORDER BY date LIMIT 200`, today, now())
@@ -1399,7 +1401,7 @@ async function createEvent(req, res, audience, communityId) {
     await q.run("INSERT INTO event_hosts (event_id, user_id, role, added_at) VALUES (?, ?, 'cohost', ?) ON CONFLICT DO NOTHING", id, userId, now())
     await joinEventCircle(id, userId)
   }
-  await geocodeEvent(id)
+  placeLater(`event:${id}`, () => geocodeEvent(id))
   res.json({ event: serializeEvent(await q.get('SELECT * FROM events WHERE id = ?', id)) })
 }
 
@@ -2455,14 +2457,14 @@ app.get('/api/people/search', async (req, res) => {
 // connections). Up to 60 people; hidden badges left out.
 app.get('/api/badges', async (req, res) => {
   const ids = [...new Set(String(req.query.ids || '').split(',').map((x) => x.trim()).filter(Boolean))].slice(0, 60)
-  const out = {}
-  for (const id of ids) {
+  // Everyone at once, so it's a few questions to the database and not 17 each.
+  const out = await Promise.all(ids.map(async (id) => {
     const row = await getUserById(id)
-    if (!row || row.deleted_at) { out[id] = []; continue }
+    if (!row || row.deleted_at) return [id, []]
     const j = await journey(row)
-    out[id] = [...j.badges, ...j.custom].filter((b) => row.id === req.userId || !b.hidden)
-  }
-  res.json({ badges: out })
+    return [id, [...j.badges, ...j.custom].filter((b) => row.id === req.userId || !b.hidden)]
+  }))
+  res.json({ badges: Object.fromEntries(out) })
 })
 
 app.get('/api/users/:id/journey', async (req, res) => {

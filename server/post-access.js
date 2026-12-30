@@ -6,6 +6,7 @@
 // or an answer from the Companion. Posts in a community belong there, and
 // follow the community's rules instead. Blocks count everywhere.
 import q, { STAFF_SQL } from './db.js'
+import { batch } from './batch.js'
 
 // No block between the viewer and the person in this column, whichever of
 // them made it. Takes the viewer's id twice. Their blocks are looked up once
@@ -30,10 +31,11 @@ export const visibleSql = (p = 'posts') => `((COALESCE(${p}.audience, 'public') 
 export const viewerArgs = (userId) => [userId || '', userId || '', ...openArgs(userId)]
 export const NOT_FOLLOWERS_ONLY = "COALESCE(audience, 'public') <> 'followers'"
 
+const seePost = batch(async (ids, viewer) => new Map((await q.all(`SELECT id FROM posts WHERE id = ANY(?) AND ${visibleSql()}`, ids, ...viewerArgs(viewer))).map((r) => [r.id, true])), () => false)
 export async function canSeePost(row, userId) {
   if (!row) return false
   if (row.author_id === userId) return true
-  return !!(await q.get(`SELECT 1 FROM posts WHERE id = ? AND ${visibleSql()}`, row.id, ...viewerArgs(userId)))
+  return seePost(row.id, userId || '')
 }
 
 // A loom into a community is titled "Loomed: " and the first words of the post

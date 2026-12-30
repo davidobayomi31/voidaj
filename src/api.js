@@ -195,6 +195,8 @@ export const suggestions = () => req('/suggestions')
 // Attachments are uploaded first; the post carries only their links (src/upload.js).
 const withMedia = async (body, purpose) => (body?.media?.length ? { ...body, media: await prepareMedia(body.media, purpose) } : body)
 export const editPost = async (id, body) => req(`/posts/${encodeURIComponent(id)}`, { method: 'PATCH', body: await withMedia(body, 'post') }).then((d) => d.post)
+// The newest ones for a page that shows a mix of everything.
+export const newestPosts = () => listPosts({ limit: 300 })
 export const createPost = async (body) => req('/posts', { method: 'POST', body: await withMedia(body, 'post') }).then((d) => d.post)
 // Saved drafts and scheduled posts (server/drafts.js).
 export const listDrafts = () => req('/drafts')

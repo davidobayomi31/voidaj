@@ -9,7 +9,6 @@
 import { realUser, realCommunity, notBySample } from './samples.js'
 import q, { readSettings, publicUser, serializeCommunity, serializeEvent, serializeJob, parseJson } from './db.js'
 import { requireAuth } from './auth.js'
-import * as guard from './guard.js'
 
 const norm = (v) => String(v ?? '').trim().toLowerCase()
 const list = (v) => parseJson(v).map(norm).filter(Boolean)
@@ -21,12 +20,12 @@ export async function matchPeople(me, { limit = 24 } = {}) {
   const myCommunities = new Set((await q.all('SELECT community_id FROM memberships WHERE user_id = ?', me.id)).map((r) => r.community_id))
   const myCity = norm(me.city)
   const [blocked, following, rows, memberships] = await Promise.all([
-    guard.blockedIds(me.id),
+    q.all('SELECT blocked_id AS id FROM user_blocks WHERE blocker_id = ? UNION SELECT blocker_id FROM user_blocks WHERE blocked_id = ?', me.id, me.id),
     q.all('SELECT followee_id FROM follows WHERE follower_id = ?', me.id),
     q.all(`SELECT * FROM users u WHERE deleted_at IS NULL AND id <> ? AND ${realUser('u')} ORDER BY last_seen_at DESC NULLS LAST LIMIT 600`, me.id),
     q.all('SELECT user_id, community_id FROM memberships'),
   ])
-  const skip = new Set([...blocked, ...following.map((r) => r.followee_id)])
+  const skip = new Set([...blocked.map((r) => r.id), ...following.map((r) => r.followee_id)])
   const byUser = new Map()
   for (const m of memberships) {
     if (!myCommunities.has(m.community_id)) continue
@@ -34,7 +33,7 @@ export async function matchPeople(me, { limit = 24 } = {}) {
   }
   const out = []
   for (const r of rows) {
-    if (skip.has(r.id) || r.profile_scope === 'connections' || !readSettings(r).show.suggested || (await guard.eitherBlocked(me.id, r.id))) continue
+    if (skip.has(r.id) || r.profile_scope === 'connections' || !readSettings(r).show.suggested) continue
     const sharedInterests = [...new Set(list(r.interests))].filter((x) => myInterests.has(x))
     const sharedCommunities = byUser.get(r.id) || 0
     const sameCity = !!myCity && r.privacy !== 'hidden' && norm(r.city) === myCity

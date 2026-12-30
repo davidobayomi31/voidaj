@@ -8,8 +8,14 @@ const number = (levels) => levels.map((l, level) => ({ level, ...l }))
 export const LEVELS = number(FIRST_LEVELS)
 
 let cache = null
+let asking = null // people who ask while it's being read share the answer
 export async function journeySettings(q, fresh = false) {
-  if (!fresh && cache && cache.at > Date.now() - 10_000) return cache.value
+  if (fresh) return readJourney(q)
+  if (cache && cache.at > Date.now() - 10_000) return cache.value
+  asking ??= readJourney(q).finally(() => { asking = null })
+  return asking
+}
+async function readJourney(q) {
   let s = {}
   try { s = JSON.parse((await q.get("SELECT value FROM site_settings WHERE id = 'journey'"))?.value || '{}') } catch (e) {
     // A slow database must not put everyone back on the first settings.

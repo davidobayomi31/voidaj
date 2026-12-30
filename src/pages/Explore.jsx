@@ -231,12 +231,12 @@ function Discover({ posts, events, jobs, communities, people, businesses }) {
           {tabs.length === 1 ? <div className="row-head"><h2>{tabs[0][1]}</h2></div> : <div className="seg small" role="group" aria-label="Show">
             {tabs.map(([id, label]) => <button key={id} type="button" aria-pressed={shownPick === id} className={shownPick === id ? 'on' : ''} onClick={() => setPick(id)}>{label}</button>)}
           </div>}
-          <div className="rail xp-rail">{picks[shownPick].map(({ key, ...t }) => <PhotoCard key={key} {...t} img={t.img ?? null} />)}</div>
+          <Slider key={shownPick} className="photo-cards" label={tabs.find(([id]) => id === shownPick)[1]}>{picks[shownPick].map(({ key, ...t }) => <PhotoCard key={key} {...t} img={t.img ?? null} />)}</Slider>
         </section>
       )}
       <section className="section">
         <div className="row-head"><h2><span className="xp-head-tile trend"><Icon name="zap" size={15} /></span> Trending Now</h2><Link to="/events">See all <Icon name="arrow" size={13} /></Link></div>
-        <div className="rail xp-rail">{trending.map(({ key, ...t }) => <PhotoCard key={key} {...t} />)}</div>
+        <Slider className="photo-cards" label="Trending Now">{trending.map(({ key, ...t }) => <PhotoCard key={key} {...t} />)}</Slider>
       </section>
       <CityNews posts={posts} city={city} country={profile.country} />
       <section className="section">
@@ -252,12 +252,12 @@ function Discover({ posts, events, jobs, communities, people, businesses }) {
       <Row icon="briefcase" tone="trend" title="Remote and freelance work" to="/jobs" items={remote}>{(j) => <JobCard key={j.id} job={j} />}</Row>
       <section className="section">
         <div className="row-head"><h2><span className="xp-head-tile place"><Icon name="map-pin" size={15} /></span> Places</h2></div>
-        <div className="rail xp-rail">
+        <Slider className="photo-cards" label="Places">
           {CITIES.map((c) => (
             <PhotoCard key={c.id} onClick={() => { setPlace(c.name); navigate('/home') }} img={c.photo ?? null}
               icon="map-pin" tone={c.live ? 'blue' : 'teal'} title={c.name} sub={c.live ? 'Live now' : 'Look around'} place={c.name} />
           ))}
-        </div>
+        </Slider>
       </section>
       <section className="section">
         <div className="row-head"><h2><span className="xp-head-tile pop"><Icon name="heart" size={15} /></span> Popular Posts</h2><Link to="/explore?type=posts">See all <Icon name="arrow" size={13} /></Link></div>
@@ -304,7 +304,7 @@ export default function Explore() {
   const [madeEvents, setMadeEvents] = useState([])
 
   useEffect(() => {
-    api.listPosts().then(setPosts).catch(() => {})
+    api.newestPosts().then(setPosts).catch(() => {})
     api.listJobs().then(setJobs).catch(() => {})
     api.listBusinesses().then((b) => setBusinesses(b || [])).catch(() => {})
     api.listEvents().then(setMadeEvents).catch(() => {})

@@ -16,6 +16,7 @@ import { deleteBusiness } from './account-care.js'
 import { notBySample } from './samples.js'
 import crypto from 'crypto'
 import q, { publicUser, getUserById } from './db.js'
+import { batch, byId, listsById } from './batch.js'
 import * as guard from './guard.js'
 import { refusal } from './privacy.js'
 import { PROMO_DAYS, currencyFor, priceOf, checkout, sells } from './pricing.js'
@@ -77,12 +78,6 @@ export const PROMOTION = {
 // page but too heavy for lists, so lists get links only.
 const listImage = (s) => (String(s || '').startsWith('data:') ? '' : s || '')
 
-async function liveListingIds(businessIds) {
-  if (!businessIds.length) return new Set()
-  const rows = await q.all(`SELECT listing_id FROM business_promotions WHERE ends_at > ? AND business_id = ANY(?)`, now(), businessIds)
-  return new Set(rows.map((r) => r.listing_id))
-}
-
 function serializeListing(row, promoted, { inline = true, country } = {}) {
   return {
     id: row.id, businessId: row.business_id, kind: row.kind, title: row.title, description: row.description,
@@ -92,14 +87,31 @@ function serializeListing(row, promoted, { inline = true, country } = {}) {
   }
 }
 
+// One question to the database for a whole page of businesses (batch.js).
+const followersOf = batch(async (ids) => byId(await q.all('SELECT business_id AS id, COUNT(*) AS n FROM business_follows WHERE business_id = ANY(?) GROUP BY business_id', ids)))
+const starsOf = batch(async (ids) => byId(await q.all('SELECT business_id AS id, COUNT(*) AS n, AVG(stars) AS avg FROM business_reviews WHERE business_id = ANY(?) GROUP BY business_id', ids)))
+const listingsOf = batch(async (ids) => listsById(ids, await q.all('SELECT * FROM business_listings WHERE business_id = ANY(?) ORDER BY created_at DESC', ids), 'business_id'))
+const followedBy = batch(async (ids, viewer) => byId(await q.all('SELECT business_id AS id FROM business_follows WHERE business_id = ANY(?) AND user_id = ?', ids, viewer)))
+const promotedOf = batch(async (ids) => listsById(ids, await q.all('SELECT business_id, listing_id FROM business_promotions WHERE ends_at > ? AND business_id = ANY(?)', now(), ids), 'business_id'))
+// Services the owner offers under Jobs & Services are the business's too, so
+// a business that has posted one doesn't say "0 listings" (Nuel, Dec 29:
+// "Post not listing"). Only when the owner has one business: with two or more
+// we can't tell which it belongs to. Jobs are left out: they're people the
+// owner wants to hire, not something the business offers.
+const servicesBy = batch(async (owners) => listsById(owners, await q.all(`SELECT * FROM jobs WHERE poster_id = ANY(?) AND status = 'open' AND kind = 'service'
+  AND poster_id IN (SELECT owner_id FROM businesses GROUP BY owner_id HAVING COUNT(*) = 1) ORDER BY created_at DESC`, owners), 'poster_id'))
+const serializeService = (j) => ({ id: j.id, title: j.title, category: j.category, budget: j.budget || '', currency: j.currency || 'NGN', area: [j.area, j.city].filter(Boolean).join(', ') })
+
 async function serializeBusiness(row, viewerId, { full = false } = {}) {
-  const [followers, rating, listings, following] = await Promise.all([
-    q.get('SELECT COUNT(*) AS n FROM business_follows WHERE business_id = ?', row.id),
-    q.get('SELECT COUNT(*) AS n, AVG(stars) AS avg FROM business_reviews WHERE business_id = ?', row.id),
-    q.all('SELECT * FROM business_listings WHERE business_id = ? ORDER BY created_at DESC', row.id),
-    viewerId ? q.get('SELECT 1 FROM business_follows WHERE business_id = ? AND user_id = ?', row.id, viewerId) : null,
+  const [followers, rating, listings, following, promos, services] = await Promise.all([
+    followersOf(row.id),
+    starsOf(row.id),
+    listingsOf(row.id),
+    viewerId ? followedBy(row.id, viewerId) : null,
+    promotedOf(row.id),
+    servicesBy(row.owner_id),
   ])
-  const promoted = await liveListingIds([row.id])
+  const promoted = new Set(promos.map((p) => p.listing_id))
   // The colour and pinned listing show while the owner's plan includes them.
   const looks = row.style || row.pinned_listing || full ? await entitlementsFor(await getUserById(row.owner_id)) : {}
   const pinned = looks.businessStyles && listings.find((l) => l.id === row.pinned_listing)
@@ -112,7 +124,7 @@ async function serializeBusiness(row, viewerId, { full = false } = {}) {
     verified: !!row.verified, ownerId: row.owner_id, isOwner: viewerId === row.owner_id, canManage: viewerId === row.owner_id || await onTeam(row, viewerId),
     followers: followers?.n || 0, isFollowing: !!following,
     rating: { count: rating?.n || 0, avg: rating?.avg ? Math.round(rating.avg * 10) / 10 : null },
-    listingsCount: listings.length, promoted: promoted.size > 0, createdAt: row.created_at,
+    listingsCount: listings.length + services.length, promoted: promoted.size > 0, createdAt: row.created_at,
     ...(looks.businessStyles && row.style ? { look: row.style } : {}),
     // The first few listings, for cards in lists.
     preview: listings.slice(0, 3).map((l) => serializeListing(l, promoted, { inline: false, country: row.country })),
@@ -121,6 +133,7 @@ async function serializeBusiness(row, viewerId, { full = false } = {}) {
     Object.assign(out, {
       phone: row.phone || '', website: row.website || '', hours: row.hours || '',
       listings: listings.map((l) => ({ ...serializeListing(l, promoted, { country: row.country }), ...(l === pinned ? { pinned: true } : {}) })),
+      services: services.map(serializeService),
       canStyle: !!looks.businessStyles,
       owner: publicUser(await getUserById(row.owner_id)),
     })
