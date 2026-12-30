@@ -935,7 +935,6 @@ button.ad2 { font: inherit; text-align: left; width: 100%; }
 /* Events in rows like Explore (Nuel, Dec 3): New events, Hot, Friends are
    going, You might like, then the full list. */
 .ev-row { margin-top: 18px; }
-.ev-row .rail.xp-rail { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; padding-bottom: 6px; }
 .ev-mini { flex: 0 0 210px; display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; background: var(--surface); border: 1px solid var(--border-soft); color: var(--text); text-decoration: none; }
 .ev-mini-photo { position: relative; height: 120px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); }
 .ev-mini-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }

@@ -14,9 +14,10 @@ import { featuresFor } from './countries.js'
 import { SUPABASE_ROOT_CA } from './supabase-ca.js'
 import { VERIFICATION_IS_REAL } from './verification.js'
 import { samplesShown, realUser } from './samples.js'
-import { canSeePost } from './post-access.js'
+import { canSeePost, loomTitle } from './post-access.js'
 import { allows } from './privacy.js'
 import { LEVELS, journeySettings } from './journey-rules.js'
+import { batch, byId, listsById, counts, zero } from './batch.js'
 
 // pg hands back BIGINT and NUMERIC as strings, to protect values too large
 // for a JS number. Here they are only millisecond timestamps, counts and a
@@ -809,7 +810,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS email_confirmed_at BIGINT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email_code TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email_code_expires BIGINT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email_code_tries INTEGER DEFAULT 0;
-UPDATE users SET email_confirmed_at = COALESCE(created_at, 0) WHERE email_confirmed_at IS NULL AND email_code IS NULL;
+UPDATE users SET email_confirmed_at = COALESCE(created_at, 0) WHERE email_confirmed_at IS NULL AND email_code IS NULL
+  AND COALESCE(created_at, 0) < 1794846655000; -- 16 Nov 2026, when email codes were added: this runs again with every change here
 CREATE TABLE IF NOT EXISTS user_blocks (
   blocker_id TEXT NOT NULL,
   blocked_id TEXT NOT NULL,
@@ -1752,6 +1754,31 @@ CREATE TABLE IF NOT EXISTS user_mutes (
   created_at BIGINT NOT NULL,
   PRIMARY KEY (user_id, other_id)
 );
+-- A new email address waiting for its code (server/guard.js). The account
+-- keeps its current address until the code comes back.
+CREATE TABLE IF NOT EXISTS email_changes (
+  user_id TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  code_expires BIGINT NOT NULL,
+  tries INTEGER DEFAULT 0,
+  created_at BIGINT NOT NULL
+);
+-- Every time a job payment was sent to Paystack (server/payments.js): a card
+-- charge or a payment page. All are kept, so money is always matched to its
+-- job, whichever one it arrives on.
+CREATE TABLE IF NOT EXISTS job_payment_refs (
+  reference TEXT PRIMARY KEY,
+  payment_id TEXT NOT NULL,
+  how TEXT NOT NULL,
+  amount BIGINT NOT NULL,
+  fee BIGINT NOT NULL,
+  status TEXT DEFAULT 'open',
+  url TEXT,
+  created_at BIGINT NOT NULL,
+  closed_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS job_payment_refs_payment ON job_payment_refs (payment_id);
 `
 
 // ── Roles ────────────────────────────────────────────────────────────
@@ -1965,14 +1992,18 @@ const DID = {
   event: "EXISTS (SELECT 1 FROM event_rsvps x WHERE x.user_id = u.id AND x.status = 'going' AND x.created_at <= u.created_at + ?)",
   job: 'EXISTS (SELECT 1 FROM job_interests x WHERE x.user_id = u.id AND x.created_at <= u.created_at + ?)',
 }
-export async function friendsOf(userId) {
+const invitedBy = batch(async (ids) => {
   const { rules } = await journeySettings(q)
   const does = rules.does.filter((d) => DID[d])
-  const rows = await q.all(`SELECT u.id, u.email, u.created_at, (u.email_confirmed_at IS NOT NULL OR ?) AS confirmed,
+  return listsById(ids, await q.all(`SELECT u.referred_by, u.id, u.email, u.created_at, (u.email_confirmed_at IS NOT NULL OR ?) AS confirmed,
       ${does.map((d) => `(${DID[d]})::int`).join(' + ') || '0'} AS did, c.flags, c.decision, c.reason, c.at AS checked_at
     FROM users u LEFT JOIN invite_checks c ON c.user_id = u.id AND c.inviter_id = u.referred_by
-    WHERE u.referred_by = ? AND u.deleted_at IS NULL AND u.suspended_at IS NULL AND COALESCE(u.is_seed, 0) = 0
-    ORDER BY u.created_at DESC`, !confirmNeeded(), ...does.map(() => rules.days * 86400000), userId)
+    WHERE u.referred_by = ANY(?) AND u.deleted_at IS NULL AND u.suspended_at IS NULL AND COALESCE(u.is_seed, 0) = 0
+    ORDER BY u.created_at DESC`, !confirmNeeded(), ...does.map(() => rules.days * 86400000), ids), 'referred_by')
+})
+export async function friendsOf(userId) {
+  const { rules } = await journeySettings(q)
+  const rows = await invitedBy(userId)
   const ready = (r) => r.confirmed && r.did >= rules.need
   // Looked at once, when they'd first count.
   if (rules.check) for (const r of rows) if (r.flags == null && ready(r)) r.flags = await checkInvite(userId, r, rules)
@@ -2005,32 +2036,40 @@ export async function friendCounts(userId) {
   return { joined: all.length, active: n('counted'), checking: n('checking') }
 }
 
+// Each count a journey needs, for everyone on the page in one question.
+const tally = (from, who, where = '') => batch(async (ids) => counts(await q.all(`SELECT ${who} AS id, COUNT(*)::int AS n FROM ${from} WHERE ${who} = ANY(?) ${where} GROUP BY ${who}`, ids)), zero)
+const DONE = {
+  posts: tally('posts', 'author_id', 'AND hidden = 0 AND loom_of IS NULL'),
+  takes: tally('comments', 'author_id', 'AND hidden = 0'),
+  sparksGiven: tally('post_sparks', 'user_id'),
+  sparksGot: tally('post_sparks s JOIN posts p ON p.id = s.post_id', 'p.author_id', 'AND s.user_id <> p.author_id'),
+  looms: tally('posts', 'author_id', 'AND loom_of IS NOT NULL'),
+  communities: tally('memberships', 'user_id'),
+  communitiesBuilt: tally('memberships', 'user_id', "AND role = 'owner'"),
+  eventsHosted: tally('events', 'creator_id'),
+  jobsDone: tally('job_interests', 'user_id', "AND status = 'hired'"),
+  jobsPosted: tally('jobs', 'poster_id'),
+  followers: tally('follows', 'followee_id'),
+}
+const badgesMade = batch(async (ids) => listsById(ids, await q.all('SELECT * FROM custom_badges WHERE owner_id = ANY(?) ORDER BY created_at DESC', ids), 'owner_id'))
+const achieved = batch(async (ids) => listsById(ids, await q.all('SELECT * FROM journey_earned WHERE user_id = ANY(?) AND revoked_at IS NULL ORDER BY at', ids), 'user_id'))
+// Your place in the queue of real members, counting deleted accounts too,
+// so a number is never handed out twice.
+const placeInQueue = batch(async (ids) => counts(await q.all(`SELECT me.id, COUNT(*)::int AS n FROM users me JOIN users u
+  ON COALESCE(u.is_seed, 0) = 0 AND (u.created_at < me.created_at OR (u.created_at = me.created_at AND u.id <= me.id)) WHERE me.id = ANY(?) GROUP BY me.id`, ids)), zero)
+
 export async function journey(row) {
   const id = row.id
   const { achievements, rules } = await journeySettings(q) // the levels too
-  const n = (sql, ...a) => q.get(sql, ...a).then((r) => r?.n ?? 0)
-  const [posts, takes, sparksGiven, sparksGot, looms, communities, communitiesBuilt, eventsHosted, jobsDone, jobsPosted, followers, referrals, custom, got] = await Promise.all([
-    n('SELECT COUNT(*)::int AS n FROM posts WHERE author_id = ? AND hidden = 0 AND loom_of IS NULL', id),
-    n('SELECT COUNT(*)::int AS n FROM comments WHERE author_id = ? AND hidden = 0', id),
-    n('SELECT COUNT(*)::int AS n FROM post_sparks WHERE user_id = ?', id),
-    n('SELECT COUNT(*)::int AS n FROM post_sparks s JOIN posts p ON p.id = s.post_id WHERE p.author_id = ? AND s.user_id <> ?', id, id),
-    n('SELECT COUNT(*)::int AS n FROM posts WHERE author_id = ? AND loom_of IS NOT NULL', id),
-    n('SELECT COUNT(*)::int AS n FROM memberships WHERE user_id = ?', id),
-    n("SELECT COUNT(*)::int AS n FROM memberships WHERE user_id = ? AND role = 'owner'", id),
-    n('SELECT COUNT(*)::int AS n FROM events WHERE creator_id = ?', id),
-    n("SELECT COUNT(*)::int AS n FROM job_interests WHERE user_id = ? AND status = 'hired'", id),
-    n('SELECT COUNT(*)::int AS n FROM jobs WHERE poster_id = ?', id),
-    n('SELECT COUNT(*)::int AS n FROM follows WHERE followee_id = ?', id),
+  const [done, referrals, custom, got, memberNo] = await Promise.all([
+    Promise.all(Object.entries(DONE).map(async ([k, count]) => [k, await count(id)])).then(Object.fromEntries),
     friendCounts(id).then((f) => f.active), // active friends only (Dec 23)
-    q.all('SELECT * FROM custom_badges WHERE owner_id = ? ORDER BY created_at DESC', id),
-    q.all('SELECT * FROM journey_earned WHERE user_id = ? AND revoked_at IS NULL ORDER BY at', id),
+    badgesMade(id),
+    achieved(id),
+    row.is_seed ? 0 : placeInQueue(id),
   ])
   const earnedPoints = got.reduce((sum, g) => sum + g.points, 0)
-  // Your place in the queue of real members, counting deleted accounts too,
-  // so a number is never handed out twice.
-  const memberNo = row.is_seed ? 0 : await n(
-    'SELECT COUNT(*)::int AS n FROM users u, (SELECT created_at, id FROM users WHERE id = ?) me WHERE COALESCE(u.is_seed, 0) = 0 AND (u.created_at < me.created_at OR (u.created_at = me.created_at AND u.id <= me.id))', id)
-  const stats = { posts, takes, sparksGiven, sparksGot, looms, communities, communitiesBuilt, eventsHosted, jobsDone, jobsPosted, followers, referrals,
+  const stats = { ...done, referrals,
     verified: !!row.id_verified, memberNo, joinedYear: new Date(row.created_at || Date.now()).getFullYear() }
   const points = Object.entries(POINTS).reduce((sum, [k, w]) => sum + (k === 'verified' ? (stats.verified ? w : 0) : Math.min(stats[k] || 0, MOST[k] ?? Infinity) * w), 0) + earnedPoints
   const { level, next } = ladderFor(points, referrals)
@@ -2147,15 +2186,19 @@ export function readSettings(row) {
 const AGE_ASKED_FROM = Date.UTC(2026, 10, 19, 16, 0, 0)
 const num = (v) => Number(v) || 0
 
+// How long a new email address waits for its code before it's forgotten.
+export const EMAIL_CHANGE_MS = 24 * 60 * 60 * 1000
+
 // The full "me" object the frontend keeps as the current user.
 export async function selfUser(row) {
   if (!row) return null
-  const [communities, connections, following, followers, credits] = await Promise.all([
+  const [communities, connections, following, followers, credits, newEmail] = await Promise.all([
     q.all('SELECT community_id AS id, role FROM memberships WHERE user_id = ?', row.id),
     q.all(`SELECT c.other_id FROM connections c JOIN users u ON u.id = c.other_id WHERE c.user_id = ? AND u.deleted_at IS NULL AND ${realUser('u')}`, row.id),
     q.all(`SELECT f.followee_id FROM follows f JOIN users u ON u.id = f.followee_id WHERE f.follower_id = ? AND u.deleted_at IS NULL AND ${realUser('u')}`, row.id),
     q.get(`SELECT COUNT(*)::int AS n FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ? AND u.deleted_at IS NULL AND ${realUser('u')}`, row.id),
     q.all("SELECT type, SUM(uses - used)::int AS n FROM journey_grants WHERE user_id = ? AND status = 'active' AND used < uses AND (until IS NULL OR until > ?) GROUP BY type", row.id, Date.now()),
+    q.get('SELECT email FROM email_changes WHERE user_id = ? AND created_at > ?', row.id, Date.now() - EMAIL_CHANGE_MS),
   ])
   return {
     ...publicUser(row, { full: true }),
@@ -2186,6 +2229,8 @@ export async function selfUser(row) {
     country: row.country || 'NG',
     features: featuresFor(row.country || 'NG'),
     emailConfirmed: !!row.email_confirmed_at || !!row.is_seed,
+    // A new address they've asked for, still waiting for its code.
+    emailPending: newEmail?.email || '',
     plan: activePlan(row).plan, planUntil: activePlan(row).until,
     // What the composer and the digital card need to know about the plan.
     chatLook: infoOf(row).gives.chatStyles ? row.chat_style || '' : '', planGives: infoOf(row).gives,
@@ -2194,7 +2239,13 @@ export async function selfUser(row) {
   }
 }
 
-export const getUserById = (id) => q.get('SELECT * FROM users WHERE id = ?', id)
+const usersById = batch(async (ids) => byId(await q.all('SELECT * FROM users WHERE id = ANY(?)', ids)))
+// Everyone who asks gets their own copy, so nobody changes someone else's.
+export const getUserById = async (id) => {
+  if (typeof id !== 'string') return q.get('SELECT * FROM users WHERE id = ?', id)
+  const row = await usersById(id)
+  return row && { ...row }
+}
 export const getUserByEmail = (email) => q.get('SELECT * FROM users WHERE email = ?', String(email).toLowerCase())
 // Sign in with an email or a username (Nuel, Dec 20). Handles are stored
 // with their @, and "nuel" or "@nuel" both work.
@@ -2206,14 +2257,22 @@ export const getUserByLogin = (login) => {
 }
 
 // ── Post / comment serialization with live scores ────────────────────
-async function myVote(viewerId, type, id) {
-  if (!viewerId) return 0
-  const row = await q.get('SELECT value FROM votes WHERE user_id = ? AND target_type = ? AND target_id = ?', viewerId, type, id)
-  return row?.value ?? 0
-}
-
-const scoreOf = async (type, id) =>
-  (await q.get('SELECT COALESCE(SUM(value),0) AS s FROM votes WHERE target_type = ? AND target_id = ?', type, id)).s
+// Everything on a page asks for these at once, and each goes to the database
+// as one question (server/batch.js).
+const votesOn = Object.fromEntries(['post', 'comment'].map((type) => [type, {
+  mine: batch(async (ids, viewer) => counts(await q.all('SELECT target_id AS id, value FROM votes WHERE user_id = ? AND target_type = ? AND target_id = ANY(?)', viewer, type, ids), 'value'), zero),
+  score: batch(async (ids) => counts(await q.all('SELECT target_id AS id, SUM(value) AS n FROM votes WHERE target_type = ? AND target_id = ANY(?) GROUP BY target_id', type, ids)), zero),
+}]))
+const myVote = async (viewerId, type, id) => (viewerId ? votesOn[type].mine(id, viewerId) : 0)
+const scoreOf = (type, id) => votesOn[type].score(id)
+const takeCount = batch(async (ids, viewer) => counts(await q.all(`SELECT post_id AS id, COUNT(*) AS n FROM comments
+  WHERE post_id = ANY(?) AND hidden = 0 AND ${TAKE_SHOWN('comments')} GROUP BY post_id`, ids, viewer, viewer)), zero)
+const loomCount = batch(async (ids) => counts(await q.all('SELECT loom_of AS id, COUNT(*) AS n FROM posts WHERE loom_of = ANY(?) AND hidden = 0 GROUP BY loom_of', ids)), zero)
+const seenCount = batch(async (ids) => counts(await q.all('SELECT post_id AS id, COUNT(*) AS n FROM post_seen WHERE post_id = ANY(?) GROUP BY post_id', ids)), zero)
+const postById = batch(async (ids) => byId(await q.all('SELECT * FROM posts WHERE id = ANY(?)', ids)))
+const communityBit = batch(async (ids) => byId(await q.all('SELECT id, name, accent, cover FROM communities WHERE id = ANY(?)', ids)))
+const sparkKinds = batch(async (ids) => listsById(ids, await q.all('SELECT post_id, kind, COUNT(*) AS n FROM post_sparks WHERE post_id = ANY(?) GROUP BY post_id, kind', ids), 'post_id'))
+const mySpark = batch(async (ids, viewer) => counts(await q.all('SELECT post_id AS id, kind FROM post_sparks WHERE user_id = ? AND post_id = ANY(?)', viewer, ids), 'kind'), () => null)
 
 export const SPARK_KINDS = ['spark', 'insight', 'support', 'fire', 'relate']
 
@@ -2221,12 +2280,12 @@ export const SPARK_KINDS = ['spark', 'insight', 'support', 'fire', 'relate']
 // base_score keeps the demo posts' starting numbers.
 async function sparksFor(row, viewerId) {
   const [rows, mine] = await Promise.all([
-    q.all('SELECT kind, COUNT(*)::int AS n FROM post_sparks WHERE post_id = ? GROUP BY kind', row.id),
-    viewerId ? q.get('SELECT kind FROM post_sparks WHERE post_id = ? AND user_id = ?', row.id, viewerId) : null,
+    sparkKinds(row.id),
+    viewerId ? mySpark(row.id, viewerId) : null,
   ])
   const byKind = Object.fromEntries(rows.map((r) => [r.kind, r.n]))
   const total = Math.max(0, (row.base_score || 0) + rows.reduce((n, r) => n + r.n, 0))
-  return { total, byKind, mine: mine?.kind || null }
+  return { total, byKind, mine: mine || null }
 }
 
 // A poll's choices with their votes. You see the numbers once you've voted,
@@ -2245,22 +2304,23 @@ export async function pollOf(row, viewerId) {
 export const TAKE_SHOWN = (c) => `(${c}.author_id = ? OR NOT EXISTS (SELECT 1 FROM posts rp JOIN user_mutes rm ON rm.user_id = rp.author_id AND rm.kind = 'restrict'
   WHERE rp.id = ${c}.post_id AND rm.other_id = ${c}.author_id AND rp.author_id <> ?))`
 export async function serializePost(row, viewerId, { nested = false } = {}) {
-  const [authorRow, countRow, score, mine, sparks, loomRow, original, seenRow] = await Promise.all([
+  const [authorRow, takes, score, mine, sparks, looms, original, views] = await Promise.all([
     getUserById(row.author_id),
-    q.get(`SELECT COUNT(*) AS n FROM comments WHERE post_id = ? AND hidden = 0 AND ${TAKE_SHOWN('comments')}`, row.id, viewerId || '', viewerId || ''),
+    takeCount(row.id, viewerId || ''),
     scoreOf('post', row.id),
     myVote(viewerId, 'post', row.id),
     sparksFor(row, viewerId),
-    q.get('SELECT COUNT(*)::int AS n FROM posts WHERE loom_of = ? AND hidden = 0', row.id),
+    loomCount(row.id),
     // A Loom carries the post it spreads (one level deep).
-    row.loom_of && !nested ? q.get('SELECT * FROM posts WHERE id = ?', row.loom_of) : null,
-    q.get('SELECT COUNT(*)::int AS n FROM post_seen WHERE post_id = ?', row.id).catch(() => ({ n: 0 })),
+    row.loom_of && !nested ? postById(row.loom_of) : null,
+    seenCount(row.id).catch(zero),
   ])
   const author = publicUser(authorRow) || { id: row.author_id, name: 'Unknown', color: '#888' }
-  const community = row.community_id ? await q.get('SELECT id, name, accent, cover FROM communities WHERE id = ?', row.community_id) : null
+  const community = row.community_id ? await communityBit(row.community_id) : null
+  const originalUp = !!original && !original.hidden && original.audience !== 'followers' && await canSeePost(original, viewerId)
   return {
     activeUntil: row.active_until ? Number(row.active_until) : null, archived: Number(row.hidden) === 3,
-    id: row.id, communityId: row.community_id, title: row.title, body: row.body,
+    id: row.id, communityId: row.community_id, title: row.loom_of && !originalUp ? loomTitle(row.title) : row.title, body: row.body,
     audience: row.audience || 'community', city: row.city || '',
     editedAt: row.edited_at ? Number(row.edited_at) : null,
     location: row.location || '', category: row.category || null, takesOff: !!row.takes_off || !(await allows(authorRow, viewerId, 'takes')), loomOff: row.author_id !== viewerId && readSettings(authorRow).who.looms === 'nobody',
@@ -2269,9 +2329,9 @@ export async function serializePost(row, viewerId, { nested = false } = {}) {
     media: json(row.media), pinned: !!row.pinned, hidden: !!row.hidden, author,
     score: row.base_score + score,
     myVote: mine,
-    commentCount: countRow.n, createdAt: row.created_at, ago: timeAgo(row.created_at),
-    sparks, loomCount: loomRow.n, views: Number(seenRow?.n || 0),
-    loomOf: original && !original.hidden && original.audience !== 'followers' && await canSeePost(original, viewerId) ? await serializePost(original, viewerId, { nested: true }) : row.loom_of ? { missing: true } : null,
+    commentCount: takes, createdAt: row.created_at, ago: timeAgo(row.created_at),
+    sparks, loomCount: looms, views: Number(views),
+    loomOf: originalUp ? await serializePost(original, viewerId, { nested: true }) : row.loom_of ? { missing: true } : null,
   }
 }
 
@@ -2322,22 +2382,33 @@ export async function threadForPost(postId, viewerId) {
   return roots
 }
 
+const noRows = () => ({ n: 0, avg: 0 })
+const communityRating = batch(async (ids) => byId(await q.all('SELECT community_id AS id, COUNT(*) AS n, AVG(stars) AS avg FROM ratings WHERE community_id = ANY(?) GROUP BY community_id', ids)), noRows)
+const communityLive = batch(async (ids) => byId(await q.all('SELECT community_id AS id, COUNT(*) AS n FROM live_streams WHERE community_id = ANY(?) AND ended_at IS NULL AND host_seen_at > ? GROUP BY community_id', ids, Date.now() - 180000)), noRows)
+const communityMembers = batch(async (ids) => byId(await q.all(`SELECT m.community_id AS id, COUNT(*) AS n FROM memberships m JOIN users u ON u.id = m.user_id
+  WHERE m.community_id = ANY(?) AND ${realUser('u')} AND u.deleted_at IS NULL GROUP BY m.community_id`, ids)), noRows)
+// What the viewer is to a community: a member, a rater, waiting to be let in.
+const myPlace = {
+  role: batch(async (ids, viewer) => byId(await q.all('SELECT community_id AS id, role FROM memberships WHERE user_id = ? AND community_id = ANY(?)', viewer, ids))),
+  rating: batch(async (ids, viewer) => byId(await q.all('SELECT community_id AS id, stars, review FROM ratings WHERE user_id = ? AND community_id = ANY(?)', viewer, ids))),
+  asked: batch(async (ids, viewer) => byId(await q.all('SELECT community_id AS id FROM join_requests WHERE user_id = ? AND community_id = ANY(?)', viewer, ids))),
+}
 export async function serializeCommunity(row, viewerId) {
   const [membership, agg, liveRow, realMembers, mine, requested] = await Promise.all([
     viewerId
-      ? q.get('SELECT role FROM memberships WHERE user_id = ? AND community_id = ?', viewerId, row.id)
+      ? myPlace.role(row.id, viewerId)
       : Promise.resolve(null),
-    q.get('SELECT COUNT(*) AS n, COALESCE(AVG(stars),0) AS avg FROM ratings WHERE community_id = ?', row.id),
-    q.get('SELECT COUNT(*) AS n FROM live_streams WHERE community_id = ? AND ended_at IS NULL AND host_seen_at > ?', row.id, Date.now() - 180000),
+    communityRating(row.id),
+    communityLive(row.id),
     // With sample content hidden, the member count is real members only:
     // the stored count includes the sample accounts and made-up numbers.
     samplesShown() ? Promise.resolve(null)
-      : q.get(`SELECT COUNT(*) AS n FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.community_id = ? AND ${realUser('u')} AND u.deleted_at IS NULL`, row.id),
+      : communityMembers(row.id),
     viewerId
-      ? q.get('SELECT stars, review FROM ratings WHERE user_id = ? AND community_id = ?', viewerId, row.id)
+      ? myPlace.rating(row.id, viewerId)
       : Promise.resolve(null),
     viewerId
-      ? q.get('SELECT 1 FROM join_requests WHERE user_id = ? AND community_id = ?', viewerId, row.id)
+      ? myPlace.asked(row.id, viewerId)
       : Promise.resolve(null),
   ])
   return {
@@ -2362,14 +2433,15 @@ export async function serializeCommunity(row, viewerId) {
 export const bumpedFirst = () => `CASE WHEN bumped_until > ${Date.now()} THEN bumped_at ELSE 0 END DESC, created_at DESC`
 export const bumpedUntil = (row) => (Number(row.bumped_until) > Date.now() ? Number(row.bumped_until) : null)
 
+const jobInterest = batch(async (ids) => byId(await q.all("SELECT job_id AS id, COUNT(*) AS n, COUNT(*) FILTER (WHERE offer <> '') AS offers FROM job_interests WHERE job_id = ANY(?) GROUP BY job_id", ids)), () => ({ n: 0, offers: 0 }))
+const myInterest = batch(async (ids, viewer) => byId(await q.all('SELECT job_id AS id, offer, offer_note FROM job_interests WHERE user_id = ? AND job_id = ANY(?)', viewer, ids)))
 export async function serializeJob(row, viewerId) {
   const isPoster = viewerId && viewerId === row.poster_id
-  const [posterRow, countRow, offerRow, mineRow, offers] = await Promise.all([
+  const [posterRow, interest, mineRow, offers] = await Promise.all([
     getUserById(row.poster_id),
-    q.get('SELECT COUNT(*) AS n FROM job_interests WHERE job_id = ?', row.id),
-    q.get("SELECT COUNT(*) AS n FROM job_interests WHERE job_id = ? AND offer <> ''", row.id),
+    jobInterest(row.id),
     viewerId
-      ? q.get('SELECT offer, offer_note FROM job_interests WHERE job_id = ? AND user_id = ?', row.id, viewerId)
+      ? myInterest(row.id, viewerId)
       : Promise.resolve(null),
     // The poster sees who offered and for how much.
     isPoster
@@ -2387,7 +2459,7 @@ export async function serializeJob(row, viewerId) {
     arrangement: row.arrangement || (row.remote ? 'remote' : 'local'), exchange: row.exchange || '',
     country: row.country || 'NG', currency: row.currency || 'NGN', workerId: row.worker_id || null, statusAt: row.status_at || row.created_at,
     workersNeeded: Math.max(1, Number(row.workers_needed) || 1), groupId: row.group_id || null,
-    status: row.status, poster, interested: countRow.n, offerCount: offerRow.n,
+    status: row.status, poster, interested: interest.n, offerCount: interest.offers,
     iInterested: !!mineRow, myOffer: mineRow?.offer || '', myOfferNote: mineRow?.offer_note || '',
     offers: offers ? offers.map((o) => ({ user: publicUser(o), offer: o.offer || '', note: o.offer_note || '', ago: timeAgo(o.offered_at) })) : undefined,
     createdAt: row.created_at, ago: timeAgo(row.created_at), bumpedUntil: bumpedUntil(row),

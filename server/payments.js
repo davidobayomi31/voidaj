@@ -24,7 +24,7 @@
 import { sweepUploads, moveInlineMedia } from './storage.js'
 import { keepActiveTick } from './dec18.js'
 import crypto from 'crypto'
-import q, { getUserById } from './db.js'
+import q, { getUserById, transaction } from './db.js'
 import { requireAuth } from './auth.js'
 import { baseUrl } from './social.js'
 import * as guard from './guard.js'
@@ -55,7 +55,7 @@ const RETRY_AFTER = [24 * HOUR, 48 * HOUR]
 export const MAX_ATTEMPTS = 3
 const CODE_MS = 30 * 60 * 1000
 const teamEmail = () => env('TEAM_NOTIFY_EMAIL') || env('ADS_NOTIFY_EMAIL') || 'hello@voidaj.com'
-const KIND_LABEL = { job: '', upfront: ' (up-front part)', cancel_fee: ' (cancellation fee)' }
+const KIND_LABEL = { job: '', upfront: ' (up-front part)', cancel_fee: ' (cancellation fee)', part: ' (part payment)' }
 const hashCode = (code) => crypto.createHash('sha256').update(String(code)).digest('hex')
 // Sane limits on one job's price, in kobo: ₦100 to ₦10,000,000.
 const MIN_AMOUNT = 10000
@@ -208,12 +208,15 @@ async function saveCard(userId, data) {
 // The charge for the job itself. A round the poster sent back for changes
 // ('reopened') no longer counts.
 export const paymentFor = (jobId) => q.get("SELECT * FROM job_payments WHERE job_id = ? AND kind = 'job' AND status <> 'reopened' ORDER BY created_at DESC LIMIT 1", jobId)
-// The other charges on a job: a part paid up front, a cancellation fee.
+// The other charges on a job: a part paid up front, a cancellation fee, and
+// money paid on an earlier payment page before the price went up ('part').
 export const extrasFor = (jobId) => q.all("SELECT * FROM job_payments WHERE job_id = ? AND kind <> 'job' ORDER BY created_at", jobId)
 
-export function paymentView(p, agreement) {
+export const paidParts = (extras) => extras.filter((x) => x.kind === 'part' && x.status === 'paid').reduce((s, x) => s + Number(x.amount), 0)
+
+export function paymentView(p, agreement, already = 0) {
   if (!p && !agreement?.amount) return null
-  const amount = p ? Number(p.amount) : Number(agreement.amount) - Number(agreement.upfront || 0)
+  const amount = p ? Number(p.amount) : Math.max(0, Number(agreement.amount) - Number(agreement.upfront || 0) - already)
   const fee = p ? Number(p.fee) : feeFor(amount)
   const currency = p?.currency || agreement?.currency || 'NGN'
   return {
@@ -248,12 +251,58 @@ async function evidenceFor(p, how) {
   })
 }
 
-async function markPaid(p, reference, how = 'card') {
-  // Money that actually arrived is recorded even on a cancelled payment, so
-  // the team can see it and refund it.
-  const r = await q.run("UPDATE job_payments SET status = 'paid', paid_at = ?, failure = '', next_try_at = NULL, how = ?, reference = COALESCE(?, reference) WHERE id = ? AND status <> 'paid'",
-    now(), how, reference || null, p.id)
-  if (!r.changes) return false
+// Money the team has to give back.
+async function refundDue(p, kind, detail) {
+  await raiseFlag({ userId: p.payer_id, otherId: p.payee_id, jobId: p.job_id, kind, detail })
+  guard.sendMail(teamEmail(), `Refund needed on job ${p.job_id}`, `${detail}\n\nOpen Admin → Job disputes → Payment checks.`).catch(() => {})
+}
+
+async function markPaid(attempt, reference, how = 'card') {
+  const { p, extra, over = 0 } = await transaction(async (t) => {
+    await lockJob(t, attempt.job_id)
+    await keepRef(t, { ...attempt, reference }, how)
+    const seen = await t.run("UPDATE job_payment_refs SET status = 'paid', closed_at = ? WHERE reference = ? AND status <> 'paid'", now(), reference)
+    if (!seen.changes) return {} // told about the same payment twice
+    const ref = await t.get('SELECT * FROM job_payment_refs WHERE reference = ?', reference)
+    const all = await t.all(`SELECT * FROM job_payments x WHERE job_id = ? AND ${GROUP} = ? ORDER BY created_at DESC`, attempt.job_id, groupOf(attempt))
+    const own = all.find((x) => x.id === ref.payment_id)
+    const whole = own.status === 'paid' ? own : all.find((x) => x.status === 'paid' && x.kind !== 'part')
+    if (whole) return whole.reference === reference ? {} : { extra: true }
+    const waiting = all.find((x) => [...CHARGEABLE, 'charging'].includes(x.status))
+    const came = Number(ref.amount)
+    let it = own
+    let kind = own.kind || 'job'
+    let over = 0
+    if (waiting?.id === own.id) over = came - Number(own.amount) // the team may have lowered it since
+    else if (waiting && came >= Number(waiting.amount)) {
+      // Paid on a page opened before the work was sent back: it counts for
+      // the charge that's waiting now.
+      it = waiting
+      over = came - Number(waiting.amount)
+      await t.run('UPDATE job_payments SET reference = NULL WHERE id = ? AND reference = ?', own.id, reference)
+      await t.run('UPDATE job_payment_refs SET payment_id = ? WHERE reference = ?', it.id, reference)
+    } else if (waiting) {
+      // The price went up after that page was opened: the rest stays owing.
+      const rest = Number(waiting.amount) - came
+      kind = 'part'
+      await t.run('UPDATE job_payments SET amount = ?, fee = ? WHERE id = ?', rest, feeFor(rest), waiting.id)
+    } else {
+      const job = await t.get('SELECT status FROM jobs WHERE id = ?', own.job_id)
+      // Work still going on: it comes off the price when the job is done.
+      // Otherwise nothing was owed any more.
+      if (own.status === 'reopened' && ['in_progress', 'disputed'].includes(job?.status)) kind = 'part'
+      else over = came
+    }
+    // Money that actually arrived is recorded even on a cancelled payment, so
+    // the team can see it and refund it. The amount is what was really paid.
+    await t.run("UPDATE job_payments SET status = 'paid', kind = ?, paid_at = ?, failure = '', next_try_at = NULL, how = ?, reference = ?, amount = ?, fee = ? WHERE id = ?",
+      kind, now(), how, reference, ref.amount, ref.fee, it.id)
+    return { p: { ...it, kind, amount: ref.amount, fee: ref.fee }, over }
+  })
+  // Two payments that were both under way. The team gives one back.
+  if (extra) await refundDue(attempt, 'paid_twice', `A second payment of ${money(Number(attempt.amount) + Number(attempt.fee), attempt.currency)} arrived (reference ${reference}). Refund it in the Paystack dashboard.`)
+  if (over > 0) await refundDue(attempt, 'overpaid', `${money(Number(attempt.amount), attempt.currency)} was paid (reference ${reference}), which is ${money(over, attempt.currency)} more than was owed by then. Refund ${money(over, attempt.currency)} in the Paystack dashboard.`)
+  if (!p) return false
   await q.run('UPDATE job_payments SET evidence = ? WHERE id = ?', await evidenceFor(p, how), p.id).catch(() => {})
   await logEvent(null, p.job_id, 'paid', `${p.kind || 'job'} ${how}`)
   const job = await q.get('SELECT title FROM jobs WHERE id = ?', p.job_id)
@@ -261,14 +310,15 @@ async function markPaid(p, reference, how = 'card') {
   const total = money(Number(p.amount) + Number(p.fee), p.currency)
   const amount = money(Number(p.amount), p.currency)
   const what = `“${job?.title || 'your job'}”${KIND_LABEL[p.kind] || ''}`
+  const counts = p.kind === 'part' ? ['It counts towards the agreed price. Anything still owed is paid separately.'] : []
   await sendTo(p.payer_id, noticeEmail({
     subject: `Receipt: ${total} for ${what}`, name: payer?.name, heading: 'Payment sent',
-    paragraphs: [`You paid ${total} for ${what}. ${payee?.name || 'The worker'} receives the full ${amount}; the rest is the card processing fee.`],
+    paragraphs: [`You paid ${total} for ${what}. ${payee?.name || 'The worker'} receives the full ${amount}; the rest is the card processing fee.`, ...counts],
     callout: { label: 'Reference', text: reference || p.reference || p.id },
   }))
   await sendTo(p.payee_id, noticeEmail({
     subject: `You’ve been paid ${amount}`, name: payee?.name, heading: 'You’ve been paid',
-    paragraphs: [`${payer?.name || 'The poster'} paid ${amount} for ${what}. Paystack sends it to your bank account on its next payout, usually the next working day.`],
+    paragraphs: [`${payer?.name || 'The poster'} paid ${amount} for ${what}. Paystack sends it to your bank account on its next payout, usually the next working day.`, ...counts],
   }))
   return true
 }
@@ -300,21 +350,122 @@ async function markDue(p, failure) {
   }))
 }
 
-// Charge the poster's saved card, split straight to the worker. Only one
-// attempt can run at a time for a payment: the status flips to 'charging'
-// first, and anyone who loses that race stops. Returns the payment row.
-export async function chargeSavedCard(paymentId, how = 'card') {
-  // Automatic charges wait out a stop instead of being counted as failed.
-  if (how === 'auto' && await paymentsStopped()) return q.get('SELECT * FROM job_payments WHERE id = ?', paymentId)
-  const claimed = await q.run("UPDATE job_payments SET status = 'charging' WHERE id = ? AND status IN ('awaiting', 'due', 'pending')", paymentId)
-  const row = () => q.get('SELECT * FROM job_payments WHERE id = ?', paymentId)
-  if (!claimed.changes) return row()
-  const p = await row()
-  const [card, payout] = await Promise.all([cardOf(p.payer_id), payoutOf(p.payee_id)])
-  if (!card) { await markDue(p, 'There is no saved card.'); return row() }
-  if (!payout) { await markDue(p, 'The worker hasn’t added a bank account yet.'); return row() }
+// ── One charge per job ───────────────────────────────────────────────
+// Every time a payment is sent to Paystack it gets its own reference, and
+// all of them are kept in job_payment_refs. So:
+//   - money that arrives on any of them is matched to its job;
+//   - before a new charge starts, Paystack is asked what became of the
+//     earlier ones, and nothing new starts until that's known;
+//   - a payment page that's been opened holds the saved card back for a day,
+//     because it can still be paid.
+// One job's money is decided one request at a time, under a lock.
+const CHECKOUT_HOLD = 24 * HOUR
+// Long enough for a request that's still on its way to have arrived.
+const SETTLE_MS = 2 * 60 * 1000
+const CHARGEABLE = ['awaiting', 'due', 'pending']
+// What Paystack calls a payment that took no money.
+const NOTHING_TAKEN = ['failed', 'abandoned', 'reversed']
+export const waitWords = ({ wait, until }) => ({
+  checkout: 'You’ve already opened a payment page for this. Tap Pay another way to finish there, so you aren’t charged twice.',
+  checking: 'We’re still checking your last payment with the bank. Try again in a few minutes.',
+  old_price: `The payment page you opened earlier is for an old, higher price, so don’t pay on it. You can pay the new price with your card or another way from ${fmtWhen(until)}.`,
+}[wait])
+const lockJob = (t, jobId) => t.get('SELECT pg_advisory_xact_lock(hashtext(?))', `job-pay:${jobId}`)
+const closeRef = (reference) => q.run("UPDATE job_payment_refs SET status = 'failed', closed_at = ? WHERE reference = ? AND status = 'open'", now(), reference)
+// Every round of the job itself is one thing to pay for.
+const GROUP = "CASE WHEN x.kind = 'part' THEN 'job' ELSE COALESCE(x.kind, 'job') END"
+const groupOf = (p) => (p.kind === 'part' ? 'job' : p.kind || 'job')
+const openRefs = (db, p) => db.all(`SELECT r.* FROM job_payment_refs r JOIN job_payments x ON x.id = r.payment_id
+  WHERE x.job_id = ? AND ${GROUP} = ? AND r.status = 'open' ORDER BY r.created_at`, p.job_id, groupOf(p))
+// Whether the poster has a page open that still holds their card back.
+export const pageOpenFor = async (jobId) => (await openRefs(q, { job_id: jobId })).some((r) => r.how === 'checkout' && r.url && now() - Number(r.created_at) <= CHECKOUT_HOLD)
+// Payments started before references were kept have theirs on the payment.
+const keepRef = (db, p, how = 'checkout') => db.run(`INSERT INTO job_payment_refs (reference, payment_id, how, amount, fee, created_at) VALUES (?, ?, ?, ?, ?, 0)
+  ON CONFLICT (reference) DO NOTHING`, p.reference, p.id, how, p.amount, p.fee)
+const paymentByRef = async (reference) => (await q.get('SELECT p.* FROM job_payment_refs r JOIN job_payments p ON p.id = r.payment_id WHERE r.reference = ?', reference))
+  || q.get('SELECT * FROM job_payments WHERE reference = ?', reference)
+// Paystack answered, and the answer was no. Anything else (no answer, or an
+// error on their side) leaves it unknown whether money moved.
+const refused = (e) => e.message === STOPPED || (!!e.status && e.status < 500)
+
+// Asks Paystack about this job's earlier attempts, and settles any that were
+// paid. Gives back 'checking' while one of them is still undecided.
+async function checkEarlier(p) {
+  if (p.reference) await keepRef(q, p)
+  let wait = null
+  for (const r of await openRefs(q, p)) {
+    const settled = now() - Number(r.created_at) > SETTLE_MS
+    // A payment page that was never handed to anyone can't be paid.
+    if (r.how === 'checkout' && !r.url && Number(r.created_at) && settled) { await closeRef(r.reference); continue }
+    let d
+    try { d = await paystack(`/transaction/verify/${encodeURIComponent(r.reference)}`) } catch (e) {
+      if (e.status === 404 || (refused(e) && /not found/i.test(e.message))) {
+        if (settled) await closeRef(r.reference)
+        else if (r.how !== 'checkout') wait = 'checking'
+      } else wait = 'checking'
+      continue
+    }
+    if (d?.status === 'success') { if (!(await settle(r.reference, d)).ok) wait = 'checking' }
+    else if (!NOTHING_TAKEN.includes(d?.status)) wait = 'checking'
+    // A page that's been left can still be opened and paid, so it stays open.
+    else if (r.how !== 'checkout') await closeRef(r.reference)
+  }
+  return wait
+}
+
+// Starts one attempt, if nothing else is under way for this job: gives back
+// its new reference, the payment page that's already open, or what to wait for.
+const claim = (paymentId, how, wait) => transaction(async (t) => {
+  const first = await t.get('SELECT job_id FROM job_payments WHERE id = ?', paymentId)
+  await lockJob(t, first.job_id)
+  const p = await t.get('SELECT * FROM job_payments WHERE id = ?', paymentId)
+  if (!CHARGEABLE.includes(p.status)) return { p }
+  const page = how === 'checkout'
+  let until = 0
+  for (const r of await openRefs(t, p)) {
+    if (r.how === 'checkout' && now() - Number(r.created_at) > CHECKOUT_HOLD) continue
+    if (r.how !== 'checkout' || !r.url) { wait ||= 'checking'; continue }
+    until = Math.max(until, Number(r.created_at) + CHECKOUT_HOLD)
+    // A page for more than is owed now isn't one to send them to. One for
+    // less is: what's left can be paid as soon as that has arrived.
+    if (Number(r.amount) > Number(p.amount)) wait = 'old_price'
+    else if (page) return { p, url: r.url }
+    else wait ||= 'checkout'
+  }
+  if (wait) return { p, wait, until }
   const reference = uid('vjp')
-  await q.run('UPDATE job_payments SET reference = ? WHERE id = ?', reference, p.id)
+  await t.run('INSERT INTO job_payment_refs (reference, payment_id, how, amount, fee, created_at) VALUES (?, ?, ?, ?, ?, ?)', reference, p.id, how, p.amount, p.fee, now())
+  await t.run('UPDATE job_payments SET reference = ?, status = ? WHERE id = ?', reference, page ? p.status : 'charging', p.id)
+  return { p: { ...p, reference, status: page ? p.status : 'charging' }, reference }
+})
+
+// Charge the poster's saved card, split straight to the worker. Only one
+// attempt can run at a time (claim, above); anyone else stops. Gives back the
+// payment row, and `wait` if an earlier payment has to be settled first.
+// `started` runs once this attempt is the one going ahead.
+export async function tryCharge(paymentId, how = 'card', { started } = {}) {
+  const row = () => q.get('SELECT * FROM job_payments WHERE id = ?', paymentId)
+  const before = await row()
+  if (!before || !CHARGEABLE.includes(before.status)) return { row: before }
+  // Automatic charges wait out a stop instead of being counted as failed.
+  if (how === 'auto' && await paymentsStopped()) return { row: before }
+  const { p, reference, wait, until } = await claim(paymentId, how, await checkEarlier(before))
+  if (wait) {
+    // Nobody is there to try these again, so the hourly run does.
+    if (how === 'team' || p.status === 'pending') {
+      await q.run(`UPDATE job_payments SET status = 'due', failure = ?, next_try_at = ?, attempts = LEAST(COALESCE(attempts, 0), ${MAX_ATTEMPTS - 1}) WHERE id = ? AND status IN ('awaiting', 'due', 'pending')`,
+        wait === 'checking' ? 'We’re still checking an earlier payment with the bank.' : 'A payment page opened earlier can still be paid.', until || now() + HOUR, p.id)
+    }
+    return { row: await row(), wait, until: until || now() + HOUR }
+  }
+  if (!reference) return { row: await row() }
+  await started?.()
+  const [card, payout] = await Promise.all([cardOf(p.payer_id), payoutOf(p.payee_id)])
+  if (!card || !payout) {
+    await closeRef(reference)
+    await markDue(p, card ? 'The worker hasn’t added a bank account yet.' : 'There is no saved card.')
+    return { row: await row() }
+  }
   try {
     const d = await paystack('/transaction/charge_authorization', {
       method: 'POST',
@@ -325,36 +476,74 @@ export async function chargeSavedCard(paymentId, how = 'card') {
       },
     })
     if (d?.status === 'success') await markPaid(p, reference, how)
-    else await markDue(p, d?.gateway_response || 'The card needs another check. Use Pay another way.')
+    else {
+      if (NOTHING_TAKEN.includes(d?.status)) await closeRef(reference)
+      await markDue(p, d?.gateway_response || 'The card needs another check. Use Pay another way.')
+    }
   } catch (e) {
+    // No clear answer: ask what happened before calling it a failure. If it
+    // did go through, it's marked paid here and markDue changes nothing.
+    if (refused(e)) await closeRef(reference)
+    else await checkEarlier(p).catch(() => {})
     await markDue(p, e.message)
   }
-  return row()
+  return { row: await row() }
 }
+export const chargeSavedCard = async (paymentId, how) => (await tryCharge(paymentId, how)).row
+
+// One charge of each kind per job, however many requests ask for it.
+// `amountNow` works out what's owed once this request holds the lock.
+const addPayment = (job, kind, currency, status, amountNow) => transaction(async (t) => {
+  await lockJob(t, job.id)
+  if (await t.get("SELECT 1 FROM job_payments WHERE job_id = ? AND COALESCE(kind, 'job') = ? AND status <> 'reopened' LIMIT 1", job.id, kind)) return null
+  const amount = await amountNow(t)
+  if (amount <= 0) return null
+  const id = uid('jp')
+  await t.run(`INSERT INTO job_payments (id, job_id, payer_id, payee_id, amount, fee, currency, status, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id, job.id, job.poster_id, job.worker_id, amount, feeFor(amount), currency, status, kind, now())
+  return id
+})
 
 // A charge other than the job itself (the up-front part, a cancellation
 // fee), made straight away.
 export async function chargeExtra(job, kind, amount) {
-  const id = uid('jp')
-  await q.run(`INSERT INTO job_payments (id, job_id, payer_id, payee_id, amount, fee, currency, status, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    id, job.id, job.poster_id, job.worker_id, amount, feeFor(amount), String(job.currency || 'NGN').toUpperCase(), 'pending', kind, now())
-  return chargeSavedCard(id)
+  const id = await addPayment(job, kind, String(job.currency || 'NGN').toUpperCase(), 'pending', async (t) => {
+    // Nothing goes up front on a job that has already been finished or cancelled.
+    if (kind === 'upfront' && (await t.get('SELECT status FROM jobs WHERE id = ?', job.id))?.status !== 'in_progress') return 0
+    return amount
+  })
+  return id ? chargeSavedCard(id) : null
 }
 
 // Called when a payable job is marked completed (server/jobs-flow.js).
 // The poster marking it done is their go-ahead to charge; the worker
 // marking it done waits for the poster (or 48 hours). What's charged is the
-// price less any part already paid up front.
+// price less any part paid up front.
 export async function startJobPayment(job, agreement, byRole, { amount: override } = {}) {
-  if (!agreement?.amount || await paymentFor(job.id)) return paymentFor(job.id)
-  const upfront = (await extrasFor(job.id)).find((x) => x.kind === 'upfront')
-  // An up-front part that never went through is folded into the final charge.
-  if (upfront && upfront.status !== 'paid') await q.run("UPDATE job_payments SET status = 'cancelled' WHERE id = ? AND status IN ('due', 'pending', 'awaiting')", upfront.id)
-  const amount = override ?? (Number(agreement.amount) - (upfront?.status === 'paid' ? Number(upfront.amount) : 0))
-  if (amount <= 0) return null
-  const id = uid('jp')
-  await q.run(`INSERT INTO job_payments (id, job_id, payer_id, payee_id, amount, fee, currency, status, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    id, job.id, job.poster_id, job.worker_id, amount, feeFor(amount), agreement.currency || 'NGN', byRole === 'worker' ? 'awaiting' : 'pending', 'job', now())
+  if (!agreement?.amount) return paymentFor(job.id)
+  let over = 0
+  const id = await addPayment(job, 'job', agreement.currency || 'NGN', byRole === 'worker' ? 'awaiting' : 'pending', async (t) => {
+    // The team's figure already leaves out what has been paid.
+    const parts = override == null ? paidParts(await t.all("SELECT * FROM job_payments WHERE job_id = ? AND kind = 'part'", job.id)) : 0
+    const left = (await lessUpfront(t)) - parts
+    if (parts && left <= 0) { over = -left; await coverWithParts(job.id, t) }
+    return left
+  })
+  async function lessUpfront(t) {
+    const total = override ?? Number(agreement.amount)
+    const upfront = await t.get("SELECT * FROM job_payments WHERE job_id = ? AND kind = 'upfront' AND status <> 'cancelled' ORDER BY created_at LIMIT 1", job.id)
+    if (!upfront) return total
+    if (upfront.status === 'paid') return override == null ? total - Number(upfront.amount) : total
+    // An up-front part that never went through is folded into the final
+    // charge, unless it could still be paid: then it stays on its own.
+    if (upfront.reference) await keepRef(t, upfront)
+    const folded = !(await openRefs(t, upfront)).length
+      && (await t.run("UPDATE job_payments SET status = 'cancelled', next_try_at = NULL WHERE id = ? AND status IN ('due', 'pending', 'awaiting')", upfront.id)).changes
+    return folded ? total : total - Number(upfront.amount)
+  }
+  const currency = agreement.currency || 'NGN'
+  if (over > 0) await refundDue({ payer_id: job.poster_id, payee_id: job.worker_id, job_id: job.id }, 'overpaid', `The job was finished for ${money(over, currency)} less than was already paid on it. Refund ${money(over, currency)} in the Paystack dashboard.`)
+  if (!id) return paymentFor(job.id)
   if (byRole !== 'worker') return chargeSavedCard(id, byRole === 'team' ? 'team' : 'card')
   const [worker, poster] = await Promise.all([getUserById(job.worker_id), getUserById(job.poster_id)])
   await sendTo(job.poster_id, noticeEmail({
@@ -367,10 +556,20 @@ export async function startJobPayment(job, agreement, byRole, { amount: override
   return paymentFor(job.id)
 }
 
-// Nothing more is owed on a job (cancelled, or a dispute decided that way).
+// What was paid early covered the whole job, so it's the job's payment.
+export const coverWithParts = (jobId, db = q) => db.run("UPDATE job_payments SET kind = 'job' WHERE id = (SELECT id FROM job_payments WHERE job_id = ? AND kind = 'part' AND status = 'paid' ORDER BY paid_at DESC LIMIT 1)", jobId)
+
+// Nothing more is owed on a job (a dispute decided that way, or below).
 // Money already paid stays paid.
-export const cancelJobPayment = (jobId) =>
+export const stopJobPayment = (jobId) =>
   q.run("UPDATE job_payments SET status = 'cancelled', next_try_at = NULL WHERE job_id = ? AND status IN ('awaiting', 'due', 'pending')", jobId)
+// The job was cancelled. If some of its price had already been paid, the
+// team is asked to give it back.
+export async function cancelJobPayment(jobId) {
+  await stopJobPayment(jobId)
+  const paid = await q.all("SELECT * FROM job_payments WHERE job_id = ? AND kind = 'part' AND status = 'paid'", jobId)
+  if (paid.length) await refundDue(paid[0], 'overpaid', `This job was cancelled after ${money(paidParts(paid), paid[0].currency)} had been paid towards it. Refund it in the Paystack dashboard, less any cancellation fee.`)
+}
 
 // The unpaid charge on a job the poster is paying: the one asked for, or
 // the first that's waiting.
@@ -385,8 +584,11 @@ async function checkoutFor(req, p) {
   if (!payout) throw Object.assign(new Error('The worker hasn’t added a bank account yet.'), { status: 400 })
   const payer = await getUserById(p.payer_id)
   if (!payer?.email) throw Object.assign(new Error('Add an email address to your account first.'), { status: 400 })
-  const reference = uid('vjp')
-  await q.run('UPDATE job_payments SET reference = ? WHERE id = ?', reference, p.id)
+  const got = await claim(p.id, 'checkout', await checkEarlier(p))
+  if (got.url) return got.url // the page that's already open
+  if (!got.reference) throw Object.assign(new Error(got.wait ? waitWords(got) : got.p.status === 'paid' ? 'This job is already paid.' : 'A payment is already going through.'), { status: 400 })
+  p = got.p
+  const { reference } = got
   const d = await paystack('/transaction/initialize', {
     method: 'POST',
     body: {
@@ -395,7 +597,8 @@ async function checkoutFor(req, p) {
       callback_url: `${baseUrl(req)}/jobs?job=${encodeURIComponent(p.job_id)}&paystack=pay`,
       metadata: { purpose: 'job', jobId: p.job_id, paymentId: p.id },
     },
-  })
+  }).catch(async (e) => { await closeRef(reference); throw e }) // nobody was given the page
+  await q.run('UPDATE job_payment_refs SET url = ? WHERE reference = ?', d.authorization_url, reference)
   return d.authorization_url
 }
 
@@ -425,10 +628,12 @@ async function settle(reference, data) {
     if (ok) await q.run("UPDATE event_contributions SET status = 'paid', paid_at = ? WHERE id = ? AND status <> 'paid'", now(), gift.id)
     return { kind: 'event', userId: gift.payer_id, ok, eventId: gift.event_id }
   }
-  const p = await q.get('SELECT * FROM job_payments WHERE reference = ?', reference)
+  const p = await paymentByRef(reference)
   if (p) {
-    const ok = data?.status === 'success' && Number(data.amount) === Number(p.amount) + Number(p.fee) && String(data.currency || p.currency).toUpperCase() === p.currency
-    if (ok) await markPaid(p, reference, 'checkout')
+    // Checked against what this attempt asked for: the price can change after.
+    const ref = await q.get('SELECT * FROM job_payment_refs WHERE reference = ?', reference) || p
+    const ok = data?.status === 'success' && Number(data.amount) === Number(ref.amount) + Number(ref.fee) && String(data.currency || p.currency).toUpperCase() === p.currency
+    if (ok) await markPaid({ ...p, amount: ref.amount, fee: ref.fee }, reference, ref.how || 'checkout')
     return { kind: 'job', userId: p.payer_id, ok, jobId: p.job_id }
   }
   for (const s of SETTLERS) {
@@ -508,11 +713,8 @@ export function paymentRoutes(app) {
   app.post('/api/payments/payout/confirm', requireAuth, on, async (req, res) => {
     const c = await q.get(`SELECT * FROM payout_changes WHERE user_id = ? AND confirmed_at IS NULL AND cancelled_at IS NULL ORDER BY created_at DESC LIMIT 1`, req.userId)
     if (!c || Number(c.code_expires) < now()) return err(res, 400, 'That code has expired. Enter your bank details again for a new one.')
-    if ((c.tries || 0) >= 5) return err(res, 400, 'Too many wrong codes. Enter your bank details again for a new one.')
-    if (hashCode(String(req.body?.code || '').replace(/\D/g, '')) !== c.code_hash) {
-      await q.run('UPDATE payout_changes SET tries = COALESCE(tries, 0) + 1 WHERE id = ?', c.id)
-      return err(res, 400, 'That code isn’t right. Check the email and try again.')
-    }
+    if (!(await guard.takeTry('payout_changes', 'id', c.id, 'code_hash', c.code_hash))) return err(res, 400, 'Too many wrong codes. Enter your bank details again for a new one.')
+    if (hashCode(String(req.body?.code || '').replace(/\D/g, '')) !== c.code_hash) return err(res, 400, 'That code isn’t right. Check the email and try again.')
     // Always a fresh subaccount: the old one keeps receiving until the
     // change takes effect, then it's switched off.
     let sub
@@ -605,7 +807,7 @@ export function paymentRoutes(app) {
   app.post('/api/payments/verify', requireAuth, on, async (req, res) => {
     const reference = String(req.body?.reference || '').slice(0, 80)
     const setup = await q.get('SELECT user_id FROM payment_setups WHERE reference = ?', reference)
-    const pay = setup ? null : ((await q.get('SELECT payer_id FROM job_payments WHERE reference = ?', reference)) || (await q.get('SELECT payer_id FROM event_contributions WHERE reference = ?', reference)))
+    const pay = setup ? null : ((await paymentByRef(reference)) || (await q.get('SELECT payer_id FROM event_contributions WHERE reference = ?', reference)))
     let owner = setup?.user_id || pay?.payer_id
     for (const s of SETTLERS) owner ||= await s.owner(reference)
     if (owner !== req.userId) return err(res, 404, 'Payment not found.')
@@ -625,8 +827,10 @@ export function paymentRoutes(app) {
     if (p.payer_id !== req.userId) return err(res, 403, 'Only the person who hired can pay.')
     if (!['awaiting', 'due'].includes(p.status)) return err(res, 400, p.status === 'paid' ? 'This job is already paid.' : 'A payment is already going through.')
     if (await q.get("SELECT 1 FROM job_disputes WHERE job_id = ? AND status = 'open'", p.job_id)) return err(res, 400, 'There’s an open problem report on this job. The VOIDAJ team will sort it out first.')
-    if (p.status === 'awaiting') await logEvent(req, jobId, 'confirmed_done')
-    res.json({ payment: paymentView(await chargeSavedCard(p.id, p.status === 'awaiting' ? 'confirmed' : 'card')) })
+    const confirming = p.status === 'awaiting'
+    const { row, wait, until } = await tryCharge(p.id, confirming ? 'confirmed' : 'card', { started: () => confirming && logEvent(req, jobId, 'confirmed_done') })
+    if (wait) return err(res, 400, waitWords({ wait, until }))
+    res.json({ payment: paymentView(row) })
   })
 
   // "Pay another way", when the saved card didn't work.
@@ -776,7 +980,7 @@ export function paymentRoutes(app) {
 
 async function chargeback(event, data) {
   const ref = data?.transaction?.reference || data?.transaction_reference || data?.reference
-  const p = ref && await q.get('SELECT * FROM job_payments WHERE reference = ?', String(ref))
+  const p = ref && await paymentByRef(String(ref))
   if (!p) {
     // A ticket, plan or advert: nothing to do by itself, so the team is told.
     const bought = ref && event === 'charge.dispute.create' && await q.get('SELECT label, reference, user_id FROM purchases WHERE reference = ?', String(ref))

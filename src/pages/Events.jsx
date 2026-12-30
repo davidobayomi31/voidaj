@@ -14,6 +14,7 @@ import { CategoryChips, CategoryTag } from '../components/Categories.jsx'
 import { ReachChips, useReach } from '../components/Reach.jsx'
 import { eventTimeLabel, inReach } from '../countries.js'
 import { SiteNote } from '../components/Notes.jsx'
+import { Slider } from '../components/Slider.jsx'
 import { AskHere } from '../components/Asks.jsx'
 
 // Going, Interested, or waiting for a place, as one label for a button.
@@ -88,7 +89,7 @@ function EventRow({ icon, tone, title, events, count, friends }) {
   return (
     <section className="section ev-row">
       <div className="row-head"><h2><span className={`xp-head-tile ${tone}`}><Icon name={icon} size={15} /></span> {title}</h2></div>
-      <div className="rail xp-rail">{events.map((e) => <EventMini key={e.id} event={e} count={count(e)} friends={friends?.[e.id]} />)}</div>
+      <Slider className="ev-cards" label={title}>{events.map((e) => <EventMini key={e.id} event={e} count={count(e)} friends={friends?.[e.id]} />)}</Slider>
     </section>
   )
 }

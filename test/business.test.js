@@ -37,6 +37,22 @@ describe('business on VOIDAJ', () => {
     expect(page.stats).toBeUndefined()
   })
 
+  it('shows services the owner posted, so a busy business never says 0 listings', async () => {
+    const owner = await signUp('Owner')
+    const biz = await makeBusiness(owner.agent)
+    const post = (body) => owner.agent.post('/api/jobs').send({ category: 'cleaning', budget: '250,000 +', ...body })
+    expect((await post({ title: 'Deep cleaning and fumigation', kind: 'service' })).status).toBe(200)
+    expect((await post({ title: 'Need a driver for Friday', kind: 'job' })).status).toBe(200)
+    const page = async () => (await request(app).get(`/api/businesses/${biz.id}`)).body.business
+    const seen = await page()
+    expect(seen.listingsCount).toBe(1)
+    expect(seen.services.map((s) => s.title)).toEqual(['Deep cleaning and fumigation'])
+    expect(seen.listings).toEqual([]) // not something to edit or promote here
+    // With two businesses we can't tell whose service it is.
+    await makeBusiness(owner.agent, { name: 'Second Shop' })
+    expect((await page()).listingsCount).toBe(0)
+  })
+
   it('counts followers and keeps one review per person', async () => {
     const owner = await signUp('Owner')
     const fan = await signUp('Fan')

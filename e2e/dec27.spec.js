@@ -38,7 +38,7 @@ test('settings icons sit in the middle of their tiles', async ({ page }, info) =
 test('looking at Kano: says there is nothing yet, and a refresh stays in Kano', async ({ page }, info) => {
   await quickAccount(page, { city: 'Abuja' })
   await page.goto('/explore')
-  await page.locator('.xp-rail').getByText('Kano', { exact: true }).click()
+  await page.locator('.photo-cards').getByText('Kano', { exact: true }).click()
   await expect(page).toHaveURL(/\/home/)
   await expect(page.locator('.hero-x-eyebrow')).toContainText('Kano')
   await page.reload()

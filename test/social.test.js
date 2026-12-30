@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import crypto from 'crypto'
 import jwt from 'jsonwebtoken'
 import { app, request, signUp } from './helpers.js'
+import q from '../server/db.js'
 
 const CLIENT_ID = 'test-client.apps.googleusercontent.com'
 
@@ -65,6 +66,7 @@ describe('Sign in with Google', () => {
 
     it('links to an existing email account instead of making a second one', async () => {
       const { user, email } = await signUp('Email Person')
+      await q.run('UPDATE users SET email_confirmed_at = ? WHERE id = ?', Date.now(), user.id)
       googleReturns({ sub: crypto.randomUUID(), email, name: 'Someone Else' })
       const agent = request.agent(app)
       await signInWithGoogle(agent)

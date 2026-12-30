@@ -2,9 +2,11 @@
 // Real authenticated user from the API (replaces the old localStorage
 // profile). `user` is null when logged out; `profile` is a safe guest
 // placeholder so public pages can render without an account.
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useState } from 'react'
 import * as api from './api.js'
 import { toast } from './components/Toast.jsx'
+import { setMemberCount } from './communities.js'
+import { setStashOwner } from './favorites.js'
 
 const AppContext = createContext(null)
 
@@ -71,6 +73,9 @@ export function AppProvider({ children }) {
   // Now the app checks again when the server says the session is gone, and
   // when the page comes back after a while out of sight.
   const userId = user?.id
+  // Each account has its own Stash (src/favorites.js). Set before the screen
+  // is drawn, so the last person's is never shown, even for a moment.
+  useLayoutEffect(() => { setStashOwner(loading ? undefined : userId || null) }, [loading, userId])
   useEffect(() => {
     if (!userId) return
     let checking = false
@@ -166,8 +171,8 @@ export function AppProvider({ children }) {
   const refreshMe = async () => { const u = await api.me(); setUser(u); return u }
   const saveProfile = async (patch) => { const u = await api.patchMe(patch); setUser(u); return u }
 
-  const joinCommunity = async (id) => { const { user: u } = await api.joinCommunity(id); setUser(u) }
-  const leaveCommunity = async (id) => { const { user: u } = await api.leaveCommunity(id); setUser(u) }
+  const joinCommunity = async (id) => { const { user: u, community } = await api.joinCommunity(id); setUser(u); setMemberCount(id, community?.memberCount) }
+  const leaveCommunity = async (id) => { const { user: u, community } = await api.leaveCommunity(id); setUser(u); setMemberCount(id, community?.memberCount) }
   // `name` is for the little confirmation message (components/Toast.jsx).
   const connect = async (id, name) => {
     const was = (user?.connections || []).includes(id)

@@ -231,7 +231,7 @@ export function revealed(reviews, job) {
 }
 
 // ── Routes ───────────────────────────────────────────────────────────
-export function jobSafetyRoutes(app, { loadJob, roleIn, flowFor, payments }) {
+export function jobSafetyRoutes(app, { loadJob, roleIn, flowFor, payments, adminOnly }) {
   const { paymentFor, parseAmount, feeFor, money, isPayable } = payments
   const respond = async (req, res, jobId) => res.json(await flowFor(await q.get('SELECT * FROM jobs WHERE id = ?', jobId), req.userId))
 
@@ -239,10 +239,14 @@ export function jobSafetyRoutes(app, { loadJob, roleIn, flowFor, payments }) {
   app.get('/api/job-photos/:id', requireAuth, async (req, res) => {
     const p = await q.get('SELECT p.*, j.poster_id, j.worker_id FROM job_photos p JOIN jobs j ON j.id = p.job_id WHERE p.id = ?', String(req.params.id).slice(0, 80))
     if (!p || ![p.poster_id, p.worker_id].includes(req.userId) && !req.userRow?.is_admin) return err(res, 404, 'Photo not found.')
+    if (![p.poster_id, p.worker_id].includes(req.userId)) return adminOnly(req, res, () => sendPhoto(res, p))
+    sendPhoto(res, p)
+  })
+  const sendPhoto = (res, p) => {
     const m = /^data:(image\/[a-z]+);base64,(.+)$/.exec(p.src)
     if (!m) return err(res, 404, 'Photo not found.')
     res.set('Content-Type', m[1]).set('Cache-Control', 'private, max-age=3600').send(Buffer.from(m[2], 'base64'))
-  })
+  }
 
   // A new price, proposed by either side once someone is hired. Takes
   // effect only when the other accepts.
@@ -319,8 +323,10 @@ export function jobSafetyRoutes(app, { loadJob, roleIn, flowFor, payments }) {
     if (job.poster_id !== req.userId) return err(res, 403, 'Only the person who hired can report a no-show.')
     if (job.status !== 'in_progress') return err(res, 400, 'You can report a no-show once the worker has accepted the job.')
     if (await q.get("SELECT 1 FROM job_photos WHERE job_id = ? AND purpose = 'proof'", job.id)) return err(res, 400, 'The worker has sent photos of the work. Report a problem instead.')
+    // Only while it's still in progress: the worker may be marking it done now.
+    const { changes } = await q.run("UPDATE jobs SET status = ?, status_at = ? WHERE id = ? AND status = 'in_progress'", 'cancelled', now(), job.id)
+    if (!changes) return err(res, 400, 'This job has just moved on. Refresh to see where it is.')
     await q.run('INSERT INTO job_no_shows (job_id, user_id, reported_by, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (job_id) DO NOTHING', job.id, job.worker_id, req.userId, now())
-    await q.run('UPDATE jobs SET status = ?, status_at = ? WHERE id = ?', 'cancelled', now(), job.id)
     await payments.cancelJobPayment(job.id)
     await logEvent(req, job.id, 'no_show')
     respond(req, res, job.id)
@@ -343,7 +349,8 @@ export function jobSafetyRoutes(app, { loadJob, roleIn, flowFor, payments }) {
   })
 
   // ── The team ───────────────────────────────────────────────────────
-  const admin = (req, res, next) => (req.userRow?.is_admin ? next() : err(res, 403, 'Admins only.'))
+  // After the emailed code, like the rest of the admin pages.
+  const admin = adminOnly
 
   app.get('/api/admin/flags', requireAuth, admin, async (_req, res) => {
     const rows = await q.all('SELECT * FROM risk_flags WHERE cleared_at IS NULL ORDER BY created_at DESC LIMIT 100')
