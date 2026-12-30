@@ -94,6 +94,8 @@ function AdminPage() {
   const [error, setError] = useState('')
   const [q, setQ] = useState('')
   const [samples, setSamples] = useState(false)
+  // Drawing every member at once froze the page on phones (Dec 29).
+  const [most, setMost] = useState(50)
   const [sort, setSort] = useState({ by: 'joinedAt', desc: true })
   const [params, setParams] = useSearchParams()
   const asked = OLD_TABS[params.get('tab')] || [params.get('tab'), params.get('tool')]
@@ -272,7 +274,7 @@ function AdminPage() {
               </tr>
             </thead>
             <tbody>
-              {shown.map((u) => (
+              {shown.slice(0, most).map((u) => (
                 <tr key={u.id}>
                   <td>
                     <Link to={`/profile/${u.id}`} className="admin-name">{u.name}</Link>
@@ -307,7 +309,7 @@ function AdminPage() {
             </tbody>
           </table>
           <ul className="adm-member-cards">
-            {shown.map((u) => (
+            {shown.slice(0, most).map((u) => (
               <li key={u.id}>
                 <span className="adm-avatar" style={{ '--c': u.color || 'var(--brand)' }}>{u.photo ? <img src={u.photo} alt="" /> : (u.name || '?')[0]}</span>
                 <span className="adm-member-main">
@@ -326,6 +328,7 @@ function AdminPage() {
               </li>
             ))}
           </ul>
+          {shown.length > most && <button type="button" className="btn ghost small" onClick={() => setMost(most + 100)}>Show more ({most} of {shown.length})</button>}
         </div>
       )}
       </>}
