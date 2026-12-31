@@ -3,9 +3,10 @@
 // checks what VOIDAJ asked it to do (who gets paid, how much, and the fee).
 import crypto from 'crypto'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { app, request, signUp } from './helpers.js'
+import { allAtOnce, app, request, signUp } from './helpers.js'
 import q from '../server/db.js'
 import { parseAmount, feeFor, paystackFee, CONFIRM_MS } from '../server/payments.js'
+import { bankNameMatches } from '../server/job-safety.js'
 
 const SECRET = 'sk_test_voidaj_fake'
 const fake = { initialized: [], charges: [], refunds: [], subaccounts: [], deactivated: [], verified: {}, chargeFails: false }
@@ -13,7 +14,7 @@ const realFetch = globalThis.fetch
 
 const reply = (data, ok = true) => ({ ok, status: ok ? 200 : 400, json: async () => (ok ? { status: true, data } : { status: false, message: data }) })
 
-function paystack(url, opts = {}) {
+async function paystack(url, opts = {}) {
   const u = new URL(url)
   const body = opts.body ? JSON.parse(opts.body) : null
   const path = u.pathname
@@ -26,12 +27,15 @@ function paystack(url, opts = {}) {
   if (path.startsWith('/subaccount/') && opts.method === 'PUT') { if (body.active === false) fake.deactivated.push(path.split('/')[2]); return reply({ subaccount_code: path.split('/')[2] }) }
   if (path === '/transaction/initialize') { fake.initialized.push(body); return reply({ authorization_url: `https://checkout.paystack.com/${body.reference}`, reference: body.reference }) }
   if (path.startsWith('/transaction/verify/')) {
+    if (fake.bankDown) throw new TypeError('fetch failed')
     const ref = decodeURIComponent(path.split('/').pop())
     return fake.verified[ref] ? reply(fake.verified[ref]) : reply('Transaction reference not found', false)
   }
   if (path === '/refund') { fake.refunds.push(body); return reply({}) }
   if (path === '/transaction/charge_authorization') {
     fake.charges.push(body)
+    if (fake.slow) await new Promise((r) => setTimeout(r, fake.slow))
+    if (fake.noAnswer) throw new TypeError('fetch failed')
     return reply(fake.chargeFails ? { status: 'failed', gateway_response: 'Declined' } : { status: 'success', reference: body.reference })
   }
   return reply(`unexpected ${path}`, false)
@@ -47,7 +51,7 @@ afterAll(() => {
   delete process.env.CRON_SECRET
   vi.restoreAllMocks()
 })
-beforeEach(() => { fake.chargeFails = false })
+beforeEach(() => { Object.assign(fake, { chargeFails: false, noAnswer: false, bankDown: false, slow: 0 }) })
 
 const CARD_AUTH = { authorization_code: 'AUTH_test', reusable: true, card_type: 'visa ', last4: '4081', exp_month: '12', exp_year: '2030', bank: 'TEST BANK' }
 
@@ -64,8 +68,8 @@ async function saveCard(agent, email) {
 // Adding a bank account takes a code from the member's email. The test
 // swaps in a code it knows.
 const KNOWN_CODE = '123456'
-async function addPayout(who, accountNumber = '0123456789') {
-  const first = await who.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber })
+async function addPayout(who, accountNumber = '0123456789', legalName = 'Worker One') {
+  const first = await who.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber, legalName })
   if (first.status !== 200) return first
   await q.run('UPDATE payout_changes SET code_hash = ? WHERE user_id = ? AND confirmed_at IS NULL AND cancelled_at IS NULL',
     crypto.createHash('sha256').update(KNOWN_CODE).digest('hex'), who.user.id)
@@ -112,18 +116,27 @@ describe('payments setup', () => {
     expect((await request(app).get('/api/payments/quote?price=35k')).status).toBe(400)
   })
 
+  it('gives each bank account code five tries, even when they arrive together', async () => {
+    const w = await signUp('Bank Tries')
+    await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '0123456789', legalName: 'Worker One' })
+    await q.run('UPDATE payout_changes SET tries = 4 WHERE user_id = ?', w.user.id)
+    const rs = await allAtOnce(3, 'SELECT 1 FROM payout_changes WHERE user_id = ? FOR UPDATE', w.user.id,
+      () => w.agent.post('/api/payments/payout/confirm').send({ code: 'x' }))
+    expect(rs.filter((r) => /isn’t right/.test(r.body.error)).length).toBe(1)
+  })
+
   it('saves a worker’s bank account as a 0% subaccount', async () => {
     const w = await signUp('Bank Owner')
     expect((await w.agent.get('/api/payments/banks')).body.banks).toEqual([{ code: '058', name: 'GTBank' }])
-    expect((await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '123' })).status).toBe(400)
-    expect((await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '9999999999' })).status).toBe(400)
+    expect((await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '123', legalName: 'Worker One' })).status).toBe(400)
+    expect((await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '9999999999', legalName: 'Worker One' })).status).toBe(400)
     // Step one checks the account and emails a code; nothing is saved yet.
-    const started = await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '0123456789' })
+    const started = await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '0123456789', legalName: 'Worker One' })
     expect(started.body.payout).toBeNull()
     expect(started.body.pendingPayout).toMatchObject({ accountName: 'WORKER ONE', last4: '6789', confirmed: false })
     expect((await w.agent.post('/api/payments/payout/confirm').send({ code: '000000' })).status).toBe(400)
     const ok = await addPayout(w)
-    expect(ok.body.payout).toEqual({ bankName: 'GTBank', accountName: 'WORKER ONE', last4: '6789' })
+    expect(ok.body.payout).toEqual({ bankName: 'GTBank', accountName: 'WORKER ONE', last4: '6789', legalName: 'Worker One' })
     expect(ok.body.pendingPayout).toBeNull()
     expect(fake.subaccounts.at(-1)).toMatchObject({ settlement_bank: '058', bank_code: '058', account_number: '0123456789', percentage_charge: 0 })
     // A change waits 24 hours: payments keep going to the old account.
@@ -646,5 +659,406 @@ describe('event funds', () => {
     const { ev } = await eventWithPayout()
     const stranger = await signUp('Not The Host')
     expect((await stranger.agent.put(`/api/events/${ev.id}/funds`).send({ open: true })).status).toBe(403)
+  })
+})
+
+// Nuel, Dec 24: profiles use display names and nicknames, so the check that a
+// payout account is the member's own compares the bank's name with a legal
+// name they give for it.
+describe('legal name for payouts', () => {
+  const flagsOf = (userId, kind = 'name_mismatch') => q.all('SELECT detail FROM risk_flags WHERE user_id = ? AND kind = ?', userId, kind)
+
+  it('matches names whatever the case, spacing, order or a middle name', () => {
+    const m = (bank, legalName, displayName) => bankNameMatches(bank, { legalName, displayName })
+    expect(m('SAMPLETON ADAEZE GRACE', 'Adaeze Sampleton')).toBe(true)
+    expect(m('SAMPLETON  ADAEZE', '  adaeze   grace sampleton ')).toBe(true)
+    expect(m('Okafor Ada Chioma', 'Ada Okafor', 'Nuel')).toBe(true)
+    // Accents and dots inside a name, which banks leave out.
+    expect(m('OLAYINKA ADEBAYO', 'Ọláyinká Adébáyọ̀')).toBe(true)
+    // One shared surname isn't enough against a legal name...
+    expect(m('SAMPLETON TUNDE', 'Adaeze Sampleton')).toBe(false)
+    // ...and a legal name always wins over the display name.
+    expect(m('SAMPLETON TUNDE', 'Adaeze Sampleton', 'Tunde')).toBe(false)
+    // Without one, the display name (often a nickname) only needs one name in common.
+    expect(m('SAMPLETON ADAEZE GRACE', '', 'Nuel')).toBe(false)
+    expect(m('SAMPLETON ADAEZE GRACE', '', 'Ada Sampleton')).toBe(true)
+    expect(m('', 'Anyone At All')).toBe(true)
+  })
+
+  it('asks for a legal name when a bank account is added, and keeps it private', async () => {
+    const w = await signUp('Nuel')
+    const noName = await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '0123456789' })
+    expect(noName.status).toBe(400)
+    expect(noName.body.error).toMatch(/legal name/)
+    expect((await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '0123456789', legalName: 'Nuel' })).status).toBe(400)
+    fake.names = { '0123456782': 'SAMPLETON ADAEZE GRACE' }
+    try {
+      const started = await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '0123456782', legalName: '  Adaeze   Sampleton ' })
+      expect(started.body.pendingPayout).toMatchObject({ legalName: 'Adaeze Sampleton', nameMatches: true })
+      const ok = await addPayout(w, '0123456782', 'Adaeze Grace Sampleton')
+      expect(ok.body.payout).toMatchObject({ accountName: 'SAMPLETON ADAEZE GRACE', legalName: 'Adaeze Grace Sampleton' })
+      // The bank's name matches the legal name, so there's nothing for the
+      // team to look at, even though the profile name is a nickname.
+      expect(await flagsOf(w.user.id)).toEqual([])
+      // Not on the profile, and the profile name is unchanged.
+      const profile = (await request(app).get(`/api/users/${w.user.id}`)).body
+      expect(JSON.stringify(profile)).not.toMatch(/Adaeze/)
+      expect((await w.agent.get('/api/auth/me')).body.user.name).toBe('Nuel')
+    } finally { fake.names = {} }
+  })
+
+  it('flags a bank account whose name doesn’t match the legal name given', async () => {
+    const w = await signUp('Kemi Adeyemi')
+    fake.names = { '0123456783': 'OKONKWO CHIDI' }
+    try {
+      const started = await w.agent.post('/api/payments/payout').send({ bankCode: '058', accountNumber: '0123456783', legalName: 'Kemi Adeyemi' })
+      expect(started.body.pendingPayout.nameMatches).toBe(false)
+      await addPayout(w, '0123456783', 'Kemi Adeyemi')
+    } finally { fake.names = {} }
+    const [flag] = await flagsOf(w.user.id)
+    expect(flag.detail).toMatch(/OKONKWO CHIDI/)
+    expect(flag.detail).toMatch(/legal name they gave \(“Kemi Adeyemi”\)/)
+    // The note doesn't keep their name once the account is deleted.
+    const gone = await w.agent.delete('/api/auth/me').send({ password: w.password, confirm: 'DELETE' })
+    expect(gone.status, JSON.stringify(gone.body)).toBe(200)
+    expect((await flagsOf(w.user.id))[0].detail).toBe('')
+  })
+
+  it('lets members with an older bank account add a legal name, and checks it again', async () => {
+    const w = await signUp('Nuel')
+    fake.names = { '0123456784': 'SAMPLETON ADAEZE GRACE' }
+    try { await addPayout(w, '0123456784', 'Adaeze Sampleton') } finally { fake.names = {} }
+    // As if it had been added before legal names were asked for.
+    await q.run('UPDATE payout_accounts SET legal_name = NULL WHERE user_id = ?', w.user.id)
+    await q.run('DELETE FROM risk_flags WHERE user_id = ?', w.user.id)
+    expect((await w.agent.get('/api/payments/me')).body.payout.legalName).toBe('')
+    expect((await w.agent.post('/api/payments/payout/legal-name').send({ legalName: 'Ada' })).status).toBe(400)
+    const saved = await w.agent.post('/api/payments/payout/legal-name').send({ legalName: 'adaeze sampleton' })
+    expect(saved.status).toBe(200)
+    expect(saved.body.payout).toMatchObject({ legalName: 'adaeze sampleton', last4: '6784' })
+    expect(await flagsOf(w.user.id)).toEqual([])
+    // A correction is checked too.
+    await w.agent.post('/api/payments/payout/legal-name').send({ legalName: 'Somebody Else' })
+    expect((await flagsOf(w.user.id))[0].detail).toMatch(/Somebody Else/)
+    // No bank account, nothing to name.
+    const none = await signUp('No Bank Yet')
+    expect((await none.agent.post('/api/payments/payout/legal-name').send({ legalName: 'No Bank' })).status).toBe(400)
+  })
+
+  it('keeps a legal name through a change of bank account made without one', async () => {
+    const w = await signUp('Keeps Name')
+    await addPayout(w, '0123456789', 'Worker One')
+    await addPayout(w, '0123456780', 'Worker One')
+    await q.run('UPDATE payout_changes SET legal_name = NULL, effective_at = ? WHERE user_id = ? AND applied_at IS NULL AND confirmed_at IS NOT NULL', Date.now() - 1, w.user.id)
+    const me = (await w.agent.get('/api/payments/me')).body
+    expect(me.payout).toMatchObject({ last4: '6780', legalName: 'Worker One' })
+  })
+
+  it('reminds a worker on a paid job to add a legal name, without stopping anything', async () => {
+    const { worker, job } = await startedJob()
+    expect((await worker.agent.get(`/api/jobs/${job.id}`)).body.addLegalName).toBe(false)
+    await q.run('UPDATE payout_accounts SET legal_name = NULL WHERE user_id = ?', worker.user.id)
+    expect((await worker.agent.get(`/api/jobs/${job.id}`)).body.addLegalName).toBe(true)
+    await worker.agent.post('/api/payments/payout/legal-name').send({ legalName: 'Worker One' })
+    expect((await worker.agent.get(`/api/jobs/${job.id}`)).body.addLegalName).toBe(false)
+  })
+
+  it('refuses a hire where the worker’s bank account is in the poster’s legal name', async () => {
+    fake.names = { '0123456785': 'SAMPLETON ADAEZE', '0123456786': 'SAMPLETON ADAEZE GRACE' }
+    try {
+      const poster = await signUp('Nuel')
+      const worker = await signUp('Other Account')
+      await saveCard(poster.agent, poster.email)
+      await addPayout(poster, '0123456785', 'Adaeze Sampleton')
+      await addPayout(worker, '0123456786', 'Tunde Bello')
+      const job = (await poster.agent.post('/api/jobs').send({ title: 'Self hire', category: 'other', budget: '30,000', currency: 'NGN' })).body.job
+      await worker.agent.post(`/api/jobs/${job.id}/interest`)
+      const r = await poster.agent.post(`/api/jobs/${job.id}/applicants/${worker.user.id}`).send({ action: 'hire', price: '30,000' })
+      expect(r.body.code).toBe('same_person')
+    } finally { fake.names = {} }
+  })
+})
+
+describe('one charge per job', () => {
+  const chargesFor = (job) => fake.charges.filter((c) => c.metadata.jobId === job.id)
+  const pagesFor = (job) => fake.initialized.filter((c) => c.metadata.jobId === job.id)
+  const paidRows = (job) => q.all("SELECT * FROM job_payments WHERE job_id = ? AND status = 'paid'", job.id)
+  const notice = (init) => {
+    const raw = JSON.stringify({ event: 'charge.success', data: { reference: init.reference, status: 'success', amount: init.amount, currency: 'NGN' } })
+    return request(app).post('/api/paystack/webhook').set('Content-Type', 'application/json')
+      .set('x-paystack-signature', crypto.createHmac('sha512', SECRET).update(raw).digest('hex')).send(raw)
+  }
+  const done = (who, job) => who.agent.post(`/api/jobs/${job.id}/stage`).send({ to: 'completed' })
+  const checkout = (who, job) => who.agent.post(`/api/jobs/${job.id}/payment/checkout`)
+  const charge = (who, job) => who.agent.post(`/api/jobs/${job.id}/payment/charge`)
+  // A finished job whose card was declined.
+  async function owedJob() {
+    const out = await startedJob()
+    fake.chargeFails = true
+    expect((await done(out.poster, out.job)).body.payment.status).toBe('due')
+    fake.chargeFails = false
+    return out
+  }
+
+  it('makes one payment when both sides mark it done together', async () => {
+    for (let i = 0; i < 3; i++) {
+      const { poster, worker, job } = await startedJob()
+      fake.slow = 30
+      const both = await Promise.all([done(poster, job), done(worker, job), done(poster, job), done(worker, job)])
+      // One that arrives after the job is done is told so; none of them fail.
+      for (const r of both) expect([200, 400]).toContain(r.status)
+      const rows = await q.all('SELECT * FROM job_payments WHERE job_id = ?', job.id)
+      expect(rows.length).toBe(1)
+      if (rows[0].status === 'awaiting') await charge(poster, job)
+      expect(chargesFor(job).length).toBe(1)
+      expect((await paidRows(job)).length).toBe(1)
+    }
+  })
+
+  it('asks for the up-front part once, however many times the worker accepts', async () => {
+    const { worker, job, hire } = await readyToHire()
+    await hire({ upfront: '5,000' })
+    fake.slow = 30
+    await Promise.all([1, 2, 3].map(() => worker.agent.post(`/api/jobs/${job.id}/agreement`).send({ accept: true })))
+    expect(chargesFor(job).length).toBe(1)
+  })
+
+  it('leaves an up-front part that is still going through out of the final charge', async () => {
+    const { poster, worker, job, hire } = await readyToHire({ price: '20,000' })
+    await hire({ upfront: '5,000' })
+    fake.slow = 300
+    const accepting = worker.agent.post(`/api/jobs/${job.id}/agreement`).send({ accept: true }).then((r) => r)
+    await vi.waitFor(() => expect(chargesFor(job).length).toBe(1), { timeout: 5000, interval: 5 })
+    await done(poster, job)
+    await accepting
+    expect((await paidRows(job)).reduce((s, r) => s + Number(r.amount), 0)).toBe(2000000)
+  })
+
+  it('opens one payment page, and holds the saved card back while it can be paid', async () => {
+    const { poster, job } = await owedJob()
+    const first = (await checkout(poster, job)).body.url
+    expect((await checkout(poster, job)).body.url).toBe(first)
+    expect(pagesFor(job).length).toBe(1)
+    const before = chargesFor(job).length
+    expect((await charge(poster, job)).status).toBe(400)
+    await q.run('UPDATE job_payments SET next_try_at = ? WHERE job_id = ?', Date.now() - 1, job.id)
+    await cron()
+    expect(chargesFor(job).length).toBe(before)
+    // Paid there, and told about it more than once.
+    const page = pagesFor(job)[0]
+    await Promise.all([notice(page), notice(page), notice(page)])
+    expect((await flowOf(poster, job)).payment.status).toBe('paid')
+    expect((await charge(poster, job)).status).toBe(400)
+    expect((await checkout(poster, job)).status).toBe(400)
+    expect(chargesFor(job).length).toBe(before)
+    expect(await q.get("SELECT 1 FROM risk_flags WHERE job_id = ? AND kind = 'paid_twice'", job.id)).toBeFalsy()
+  })
+
+  it('only starts one of the card and a payment page when both are asked for together', async () => {
+    const { poster, job } = await owedJob()
+    const before = chargesFor(job).length
+    fake.slow = 30
+    await Promise.all([charge(poster, job), checkout(poster, job), charge(poster, job), checkout(poster, job)])
+    expect(chargesFor(job).length - before + pagesFor(job).length).toBe(1)
+  })
+
+  it('counts a payment made on the page even if nobody told us before the card is due', async () => {
+    const { poster, job } = await owedJob()
+    await checkout(poster, job)
+    const page = pagesFor(job)[0]
+    const before = chargesFor(job).length
+    fake.verified[page.reference] = { status: 'success', amount: page.amount, currency: 'NGN' }
+    // Even after the page's day is up, Paystack is asked before the card is used.
+    await q.run('UPDATE job_payment_refs SET created_at = created_at - ? WHERE reference = ?', 48 * 3600e3, page.reference)
+    await q.run('UPDATE job_payments SET next_try_at = ? WHERE job_id = ?', Date.now() - 1, job.id)
+    await cron()
+    expect(chargesFor(job).length).toBe(before)
+    expect((await flowOf(poster, job)).payment.status).toBe('paid')
+  })
+
+  it('goes back to the card once a page has been left for a day', async () => {
+    const { poster, job } = await owedJob()
+    await checkout(poster, job)
+    const page = pagesFor(job)[0]
+    fake.verified[page.reference] = { status: 'abandoned', amount: page.amount, currency: 'NGN' }
+    await q.run('UPDATE job_payment_refs SET created_at = created_at - ? WHERE reference = ?', 25 * 3600e3, page.reference)
+    expect((await charge(poster, job)).body.payment.status).toBe('paid')
+    // Money that still arrives on it is flagged for the team, never lost.
+    await notice(page)
+    await notice(page)
+    expect((await paidRows(job)).length).toBe(1)
+    expect((await q.all("SELECT * FROM risk_flags WHERE job_id = ? AND kind = 'paid_twice'", job.id)).length).toBe(1)
+  })
+
+  it('keeps a card payment whose answer never came back, and starts no other', async () => {
+    const { poster, job } = await startedJob()
+    fake.noAnswer = true
+    fake.bankDown = true
+    expect((await done(poster, job)).body.payment.status).toBe('due')
+    const [sent] = chargesFor(job)
+    fake.noAnswer = false
+    expect((await charge(poster, job)).status).toBe(400)
+    expect((await checkout(poster, job)).status).toBe(400)
+    fake.bankDown = false
+    fake.verified[sent.reference] = { status: 'success', amount: sent.amount, currency: 'NGN' }
+    expect((await charge(poster, job)).body.payment.status).toBe('paid')
+    expect(chargesFor(job).length).toBe(1)
+    expect(pagesFor(job).length).toBe(0)
+    expect((await paidRows(job))[0].reference).toBe(sent.reference)
+  })
+
+  it('matches a payment to its job when a later attempt has been made', async () => {
+    const { poster, job } = await owedJob()
+    await checkout(poster, job)
+    const page = pagesFor(job)[0]
+    await q.run('UPDATE job_payments SET reference = ? WHERE job_id = ?', `later_${job.id}`, job.id)
+    expect((await notice(page)).status).toBe(200)
+    expect((await flowOf(poster, job)).payment.status).toBe('paid')
+  })
+
+  it('counts a page paid after the work was sent back towards the finished job', async () => {
+    const { poster, worker, job } = await startedJob()
+    await done(worker, job)
+    await checkout(poster, job)
+    await poster.agent.post(`/api/jobs/${job.id}/changes`).send({ note: 'The tap still drips a little.' })
+    await done(worker, job)
+    await notice(pagesFor(job)[0])
+    expect((await flowOf(poster, job)).payment.status).toBe('paid')
+    expect((await paidRows(job)).length).toBe(1)
+    expect(chargesFor(job).length).toBe(0)
+  })
+
+  // The worker finishes, the poster opens a page, sends the work back, and
+  // the price changes before it's finished again.
+  async function repriced(price, { early = false } = {}) {
+    const x = await startedJob({ price: '20,000' })
+    await done(x.worker, x.job)
+    await checkout(x.poster, x.job)
+    const [page] = pagesFor(x.job)
+    await x.poster.agent.post(`/api/jobs/${x.job.id}/changes`).send({ note: 'Please also do the second tap.' })
+    if (early) await notice(page)
+    const { priceChange } = (await x.worker.agent.post(`/api/jobs/${x.job.id}/price`).send({ price })).body
+    expect((await x.poster.agent.post(`/api/jobs/${x.job.id}/price/${priceChange.id}`).send({ accept: true })).status).toBe(200)
+    return { ...x, page }
+  }
+  const flagsOn = (job) => q.all("SELECT * FROM risk_flags WHERE job_id = ? AND kind IN ('overpaid', 'paid_twice')", job.id)
+  const paidIn = async (job) => (await paidRows(job)).reduce((s, r) => s + Number(r.amount), 0)
+
+  it('keeps the rest owing when an earlier page is paid after the price went up', async () => {
+    const { poster, worker, job, page } = await repriced('30,000')
+    await done(worker, job)
+    // The page they have still works; the card waits for it.
+    expect((await charge(poster, job)).body.error).toMatch(/Tap Pay another way/)
+    expect((await flowOf(poster, job)).payPageOpen).toBe(true)
+    expect((await checkout(poster, job)).body.url).toMatch(page.reference)
+    await notice(page)
+    await notice(page)
+    const f = await flowOf(poster, job)
+    expect(f.payment).toMatchObject({ status: 'awaiting', amount: 1000000 })
+    expect(f.extras).toMatchObject([{ kind: 'part', status: 'paid', amount: 2000000 }])
+    expect((await charge(poster, job)).body.payment).toMatchObject({ status: 'paid', amount: 1000000 })
+    expect(await paidIn(job)).toBe(3000000)
+    expect(await flagsOn(job)).toEqual([])
+  })
+
+  it('takes money paid while the work goes on off the final charge', async () => {
+    const { poster, worker, job } = await repriced('30,000', { early: true })
+    expect((await flowOf(worker, job)).payment).toMatchObject({ status: 'not_started', amount: 1000000 })
+    await done(poster, job)
+    expect((await flowOf(worker, job)).payment).toMatchObject({ status: 'paid', amount: 1000000 })
+    expect(await paidIn(job)).toBe(3000000)
+    expect(await flagsOn(job)).toEqual([])
+  })
+
+  it('asks the team for a refund when more was paid than the job ended up costing', async () => {
+    const early = await repriced('15,000', { early: true })
+    await done(early.poster, early.job)
+    expect((await flowOf(early.poster, early.job)).payment.status).toBe('paid')
+    expect(chargesFor(early.job).length).toBe(0)
+    expect((await flagsOn(early.job)).map((f) => f.detail)).toEqual([expect.stringContaining('Refund ₦5,000')])
+
+    const late = await repriced('15,000')
+    await done(late.worker, late.job)
+    // They're told not to use the old page, and when they can pay.
+    for (const r of [await charge(late.poster, late.job), await checkout(late.poster, late.job)]) {
+      expect(r.status).toBe(400)
+      expect(r.body.error).toMatch(/old, higher price.*from \w+/)
+    }
+    await notice(late.page)
+    expect((await flagsOn(late.job)).map((f) => f.detail)).toEqual([expect.stringContaining('Refund ₦5,000')])
+  })
+
+  it('lets the new price be paid once the old page’s day is up', async () => {
+    const { poster, worker, job, page } = await repriced('15,000')
+    await done(worker, job)
+    await q.run('UPDATE job_payment_refs SET created_at = created_at - ? WHERE reference = ?', 25 * 3600e3, page.reference)
+    expect((await charge(poster, job)).body.payment).toMatchObject({ status: 'paid', amount: 1500000 })
+  })
+
+  it('asks for the money back when a job is cancelled after some was paid', async () => {
+    const { poster, job } = await repriced('30,000', { early: true })
+    await poster.agent.post(`/api/jobs/${job.id}/stage`).send({ to: 'cancelled', acceptFee: true })
+    expect((await flagsOn(job)).map((f) => f.detail)).toEqual([expect.stringContaining('₦20,000')])
+  })
+
+  it('holds to the team’s decision when an earlier page is paid after it', async () => {
+    const { poster, worker, job } = await startedJob({ price: '20,000' })
+    await done(worker, job)
+    await checkout(poster, job)
+    await poster.agent.post(`/api/jobs/${job.id}/dispute`).send({ reason: 'Half of it was not done.' })
+    const d = await q.get('SELECT * FROM job_disputes WHERE job_id = ?', job.id)
+    const r = await (await makeAdmin()).agent.post(`/api/admin/disputes/${d.id}/resolve`).send({ outcome: 'pay_part', amount: '8,000' })
+    expect(r.body.warning).toMatch(/card is tried by itself from/)
+    expect((await flowOf(poster, job)).payment).toMatchObject({ status: 'due', amount: 800000 })
+    expect((await checkout(poster, job)).body.error).toMatch(/don’t pay on it/)
+    await notice(pagesFor(job)[0])
+    await notice(pagesFor(job)[0])
+    expect((await flagsOn(job)).map((f) => f.detail)).toEqual([expect.stringContaining('Refund ₦12,000')])
+    expect(chargesFor(job).length).toBe(0)
+  })
+
+  it('counts what was already paid when the team decides', async () => {
+    const { poster, job } = await repriced('30,000', { early: true })
+    await poster.agent.post(`/api/jobs/${job.id}/dispute`).send({ reason: 'We can’t agree on the rest.' })
+    const d = await q.get('SELECT * FROM job_disputes WHERE job_id = ?', job.id)
+    await (await makeAdmin()).agent.post(`/api/admin/disputes/${d.id}/resolve`).send({ outcome: 'pay_part', amount: '25,000' })
+    expect(chargesFor(job).map((c) => c.amount)).toEqual([500000 + feeFor(500000)])
+    expect(await paidIn(job)).toBe(2500000)
+  })
+
+  it('keeps the worker’s photos when both sides mark it done together', async () => {
+    for (const together of [true, false]) {
+      const { poster, worker, job } = await startedJob()
+      const withPhoto = () => worker.agent.post(`/api/jobs/${job.id}/stage`).send({ to: 'completed', photos: [PNG] })
+      if (together) await Promise.all([done(poster, job), withPhoto()])
+      else { await done(poster, job); expect((await withPhoto()).status).toBe(200) }
+      expect((await flowOf(poster, job)).photos.map((p) => p.purpose)).toEqual(['proof'])
+      expect(chargesFor(job).length).toBeLessThanOrEqual(1)
+    }
+  })
+})
+
+describe('job disputes, for the team', () => {
+  it('open only after the emailed code, like the other admin pages', async () => {
+    const { poster, job } = await startedJob()
+    await poster.agent.post(`/api/jobs/${job.id}/dispute`).send({ reason: 'The tap still leaks.', photos: [PNG] })
+    const photo = (await flowOf(poster, job)).photos[0].url
+    const d = await q.get('SELECT * FROM job_disputes WHERE job_id = ?', job.id)
+    const admin = await makeAdmin()
+    process.env.ADMIN_TWO_STEP = 'on'
+    try {
+      const resolve = () => admin.agent.post(`/api/admin/disputes/${d.id}/resolve`).send({ outcome: 'cancel' })
+      for (const r of [await admin.agent.get('/api/admin/disputes'), await admin.agent.get(`/api/admin/disputes/${d.id}`), await admin.agent.get('/api/admin/flags'), await admin.agent.get(photo), await resolve()]) {
+        expect(r.status).toBe(403)
+        expect(r.body.code).toBe('two_step')
+      }
+      expect((await q.get('SELECT status FROM job_disputes WHERE id = ?', d.id)).status).toBe('open')
+      const { code } = (await admin.agent.post('/api/admin/two-step/send')).body
+      expect((await admin.agent.post('/api/admin/two-step/verify').send({ code })).status).toBe(200)
+      expect((await admin.agent.get('/api/admin/disputes')).status).toBe(200)
+      expect((await admin.agent.get(photo)).status).toBe(200)
+      expect((await poster.agent.get(photo)).status).toBe(200)
+      expect((await resolve()).status).toBe(200)
+    } finally { delete process.env.ADMIN_TWO_STEP }
   })
 })

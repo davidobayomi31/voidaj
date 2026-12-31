@@ -17,7 +17,7 @@ const PAGES = [
   ['Home', '/home'], ['Explore', '/explore'], ['For you', '/suggestions'], ['Events', '/events'],
   ['Quick Jobs', '/jobs'], ['Find people', '/jobs?view=people'], ['My jobs', '/jobs?view=mine'], ['Services', '/services'],
   ['Communities', '/communities'], ['Businesses', '/businesses'], ['Chat', '/chats'], ['Group chats', '/chats?tab=groups'],
-  ['Notifications', '/notifications'], ['Your profile', '/profile/me'], ['Badges', '/badges'], ['Invite', '/invite'], ['Saved', '/saved'],
+  ['Notifications', '/notifications'], ['Your profile', '/profile/me'], ['Badges', '/badges'], ['VOIDAJ Journey', '/journey'], ['Inviting people', '/journey?tab=invite'], ['Saved', '/saved'],
   ['Add Hub', '/add'], ['Settings', '/settings'], ['Account settings', '/settings/account'], ['Privacy settings', '/settings/privacy'], ['Your year', '/year'],
 ]
 // The newest of each kind of thing, opened too. Nothing there yet is fine.

@@ -29,6 +29,7 @@ function stripeApi(url, opts = {}) {
   const path = u.pathname.replace('/v1', '')
   const m = opts.method || 'GET'
   const body = opts.body ? nest(new URLSearchParams(opts.body)) : {}
+  if (fake.dark) throw new Error('socket hang up')
   fake.calls.push({ m, path, body, key: opts.headers['Idempotency-Key'] })
   if (path === '/customers') return reply({ id: `cus_${++fake.n}` })
   if (path === '/checkout/sessions') { const s = { id: `cs_${++fake.n}`, url: 'https://checkout.stripe.com/x', status: 'open', ...body }; fake.sessions[s.id] = s; return reply(s) }
@@ -40,6 +41,7 @@ function stripeApi(url, opts = {}) {
   if (path === '/payment_intents' && m === 'POST') {
     if (fake.charge === 'declined') return reply({ error: { type: 'card_error', code: 'card_declined', message: 'Your card was declined.' } }, 402)
     if (fake.charge === 'sca') return reply({ error: { type: 'card_error', code: 'authentication_required', message: 'x' } }, 402)
+    if (fake.charge === 'dark') { fake.dark = true; intentFrom(body); throw new Error('socket hang up') }
     if (fake.charge === 'never') throw new Error('socket hang up')
     const i = intentFrom(body)
     if (fake.charge === 'lost') throw new Error('socket hang up')
@@ -56,7 +58,7 @@ beforeAll(() => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, opts) => (String(url).startsWith('https://api.stripe.com') ? stripeApi(String(url), opts) : realFetch(url, opts)))
 })
 afterAll(() => { for (const k of ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRETS', 'CRON_SECRET']) delete process.env[k]; vi.restoreAllMocks() })
-beforeEach(() => { fake.charge = 'ok' })
+beforeEach(() => { fake.charge = 'ok'; fake.dark = false })
 
 const last = (path, m = 'POST') => fake.calls.filter((c) => c.path === path && c.m === m).at(-1)
 const count = (path) => fake.calls.filter((c) => c.path === path && c.m === 'POST').length
@@ -176,19 +178,53 @@ describe('stripe jobs', () => {
     expect(s.status).toBe('expired')
   })
   it('never charges twice when Stripe goes quiet', async () => {
-    const age = (id) => q.run('UPDATE job_payments SET charging_at = 0 WHERE job_id = ?', id)
+    const again = (j) => j.poster.agent.post(`/api/jobs/${j.job.id}/payment/charge`).send({})
+    const age = (id) => q.run('UPDATE job_payment_refs SET created_at = created_at - 600000 WHERE payment_id IN (SELECT id FROM job_payments WHERE job_id = ?)', id)
+    // It went through, only the answer was lost: found straight away.
     const lost = await started('100')
     fake.charge = 'lost'
-    expect((await lost.done()).status).toBe('charging')
-    fake.charge = 'never'
-    const never = await started('100')
-    expect((await never.done()).status).toBe('charging')
+    expect((await lost.done()).status).toBe('paid')
+    // Nothing can be found out yet, so nothing new starts.
+    const dark = await started('100')
+    fake.charge = 'dark'
+    expect((await dark.done()).status).toBe('due')
+    fake.dark = false; fake.charge = 'ok'
     const before = count('/payment_intents')
-    await age(lost.job.id); await age(never.job.id)
-    await cron()
-    expect((await lost.flow()).status).toBe('paid') // it had gone through
-    expect((await never.flow()).status).toBe('due') // it hadn't
+    expect((await again(dark)).body.payment.status).toBe('paid')
+    expect((await dark.flow()).status).toBe('paid')
     expect(count('/payment_intents')).toBe(before)
+    // It never arrived: the card waits until that's certain, then works.
+    const never = await started('100')
+    fake.charge = 'never'
+    expect((await never.done()).status).toBe('due')
+    fake.charge = 'ok'
+    expect((await again(never)).body.error).toContain('still checking')
+    await age(never.job.id)
+    expect((await again(never)).body.payment.status).toBe('paid')
+  })
+  it('a server that stops mid-charge is sorted out by the hourly run', async () => {
+    const j = await started('100')
+    const p = await j.done()
+    // As if it stopped before writing down that it was paid.
+    await q.run("UPDATE job_payments SET status = 'charging' WHERE id = ?", p.id)
+    await q.run("UPDATE job_payment_refs SET status = 'open', intent_id = NULL, created_at = created_at - 600000 WHERE payment_id = ?", p.id)
+    const before = count('/payment_intents')
+    await cron()
+    expect((await j.flow()).status).toBe('paid')
+    expect(count('/payment_intents')).toBe(before)
+  })
+  it('hands back the page that’s open, and closes one for an old price', async () => {
+    const j = await started('100')
+    fake.charge = 'declined'
+    const p = await j.done()
+    const open = async () => { expect((await j.poster.agent.post(`/api/jobs/${j.job.id}/payment/checkout`).send({})).status).toBe(200); return Object.values(fake.sessions).filter((x) => x.mode === 'payment').at(-1) }
+    const first = await open()
+    expect((await open()).id).toBe(first.id)
+    await q.run('UPDATE job_payments SET amount = 8000, fee = ? WHERE id = ?', feeFor(8000, 'CAD'), p.id)
+    const second = await open()
+    expect(second.id).not.toBe(first.id)
+    expect(first.status).toBe('expired')
+    expect(Number(second.line_items[0].price_data.unit_amount)).toBe(8000 + feeFor(8000, 'CAD'))
   })
   it('the founders’ emergency stop holds Stripe payments too', async () => {
     const j = await started('100')
@@ -216,18 +252,21 @@ describe('stripe jobs', () => {
       expect((await w.agent.post('/api/payments/stripe/account').send({ country: 'CA' })).body.code).toBe('maintenance')
     } finally { await q.run("DELETE FROM site_settings WHERE id = 'site'"); await siteState(true) }
   })
-  it('ignores a payment of the wrong amount', async () => {
+  it('ignores a charge that isn’t for this attempt', async () => {
     const j = await started('100')
     fake.charge = 'declined'
-    const p = await j.done()
-    const i = intentFrom({ amount: 100, currency: 'cad', metadata: { paymentId: p.id } })
-    await hook({ type: 'payment_intent.succeeded', data: { object: i } })
+    await j.done()
+    const { reference } = await q.get('SELECT reference FROM job_payments WHERE job_id = ?', j.job.id)
+    const other = intentFrom({ amount: 10330, currency: 'cad', metadata: { reference: 'someone-else' } })
+    await hook({ type: 'payment_intent.succeeded', data: { object: { ...other, metadata: { reference } } } })
+    const small = intentFrom({ amount: 100, currency: 'cad', metadata: { reference } })
+    await hook({ type: 'payment_intent.succeeded', data: { object: small } })
     expect((await j.flow()).status).toBe('due')
   })
   it('a chargeback blocks new hires and is flagged', async () => {
     const j = await started('100')
     const p = await j.done()
-    const { intent_id: id } = await q.get('SELECT intent_id FROM job_payments WHERE id = ?', p.id)
+    const { intent_id: id } = await q.get('SELECT intent_id FROM job_payment_refs WHERE payment_id = ?', p.id)
     await hook({ type: 'charge.dispute.created', data: { object: { payment_intent: id, status: 'needs_response' } } })
     expect((await q.get('SELECT chargeback_status FROM job_payments WHERE id = ?', p.id)).chargeback_status).toBe('open')
   })

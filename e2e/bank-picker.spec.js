@@ -10,6 +10,7 @@ test('typing finds a bank, and one that can’t be paid says so', async ({ page 
   await page.goto('/settings/payments')
   const bank = page.getByRole('combobox', { name: 'Bank' })
   await page.getByPlaceholder('0123456789').fill('0123456789')
+  await page.getByLabel('Legal name (as on your bank account)').fill('Bola Test')
 
   await bank.fill('TD Canada')
   await expect(page.getByText(/Banks in Canada, the US and other countries can’t be paid yet/)).toBeVisible()
@@ -21,7 +22,7 @@ test('typing finds a bank, and one that can’t be paid says so', async ({ page 
   await expect(bank).toHaveValue('Guaranty Trust Bank')
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByText(/We emailed you a 6-digit code/)).toBeVisible()
-  expect(sent).toEqual({ bankCode: '058', accountNumber: '0123456789' })
+  expect(sent).toEqual({ bankCode: '058', accountNumber: '0123456789', legalName: 'Bola Test' })
 })
 
 test('the keyboard can pick a bank, and changing the text clears it', async ({ page }) => {
@@ -31,6 +32,7 @@ test('the keyboard can pick a bank, and changing the text clears it', async ({ p
   await page.goto('/settings/payments')
   const bank = page.getByRole('combobox', { name: 'Bank' })
   await page.getByPlaceholder('0123456789').fill('0123456789')
+  await page.getByLabel('Legal name (as on your bank account)').fill('Zee Person')
   await bank.click()
   await bank.press('ArrowDown')
   await bank.press('Enter')

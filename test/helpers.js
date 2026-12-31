@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 import request from 'supertest'
 import app from '../server/index.js'
+import { transaction } from '../server/db.js'
 
 export { app, request }
 
@@ -27,4 +28,21 @@ export async function createPost(agent, communityId, title = 'A test discussion'
   const res = await agent.post('/api/posts').send({ communityId, title, body: 'Body text' })
   if (res.status !== 200) throw new Error(`create post failed: ${res.status} ${JSON.stringify(res.body)}`)
   return res.body.post
+}
+
+// Sends `n` requests that all reach the same database row before any of them
+// can change it: `lock` holds the row until every one is waiting for it.
+export async function allAtOnce(n, lock, id, send) {
+  let sent
+  await transaction(async (t) => {
+    await t.get(lock, id)
+    sent = Promise.all(Array.from({ length: n }, () => send()))
+    for (let i = 0; i < 200; i++) {
+      const { waiting } = await t.get("SELECT COUNT(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+      if (waiting >= n) return
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    throw new Error('the requests never lined up')
+  })
+  return sent
 }

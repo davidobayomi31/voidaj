@@ -14,6 +14,8 @@ const shape = (c) => ({ ...c, memberIds: [], moderators: [], created: true })
 let created = []
 // Cover photos moderators have set on the seeded communities, by id.
 let seedCovers = {}
+// Member counts that changed since the page opened (joining, leaving), by id.
+let seedCounts = {}
 let loading = null
 let loaded = false
 const listeners = new Set()
@@ -41,7 +43,15 @@ export function setCommunityCover(id, cover) {
   notify()
 }
 
-const withCover = (c) => (seedCovers[c.id] ? { ...c, cover: seedCovers[c.id] } : c)
+// The server's new count after someone joins or leaves.
+export function setMemberCount(id, memberCount) {
+  if (!Number.isFinite(memberCount)) return
+  if (SEED_IDS.has(id)) seedCounts = { ...seedCounts, [id]: memberCount }
+  else created = created.map((c) => (c.id === id ? { ...c, memberCount } : c))
+  notify()
+}
+
+const withCover = (c) => (seedCovers[c.id] || c.id in seedCounts ? { ...c, cover: seedCovers[c.id] || c.cover, memberCount: seedCounts[c.id] ?? c.memberCount } : c)
 export const allCommunities = () => [...COMMUNITIES.map(withCover), ...created]
 export function findCommunity(id) {
   const seeded = COMMUNITIES.find((c) => c.id === id)

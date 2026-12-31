@@ -15,6 +15,7 @@
 //   feature  on or off. One with `addon` can also be bought on its own.
 //   soon     not built yet: founders can plan it, members never see it.
 import q, { getUserById } from './db.js'
+import { batch, listsById } from './batch.js'
 import { activePlan, planInfo, withAddons } from './plan-time.js'
 
 export const ENTITLEMENTS = [
@@ -94,9 +95,17 @@ const OPEN_ROOM = { businesses: 5, profiles: 2 }
 
 // Kept for a few seconds: this is asked on most requests.
 let cache = null
-export const forgetPlans = () => { cache = null }
+let asking = null // people who ask while it's being read share the answer
+export const forgetPlans = () => { cache = null; asking = null }
 export async function catalogue() {
   if (cache && cache.at > Date.now() - 10_000) return cache
+  if (!asking) {
+    const mine = readCatalogue().finally(() => { if (asking === mine) asking = null })
+    asking = mine
+  }
+  return asking
+}
+async function readCatalogue() {
   const rows = await q.all('SELECT * FROM plan_settings')
   const saved = Object.fromEntries(rows.map((r) => [r.id, r]))
   const read = (r) => { try { return JSON.parse(r.gives || '{}') } catch { return {} } }
@@ -120,6 +129,8 @@ export async function planOf(row) {
   return plans.find((p) => p.id === (plan || 'basic')) || plans[0]
 }
 
+const slotsOf = batch(async (ids) => listsById(ids, await q.all('SELECT user_id, entitlement, SUM(amount)::int AS n FROM extra_slots WHERE user_id = ANY(?) AND until > ? GROUP BY user_id, entitlement', ids, Date.now()), 'user_id'))
+
 // What this person has: their plan's tools, the room everyone has, and
 // whatever they've bought.
 export async function entitlementsFor(row) {
@@ -127,7 +138,7 @@ export async function entitlementsFor(row) {
   const gives = { ...withAddons(row, (await planOf(row)).gives), ...Object.fromEntries(Object.entries(room).map(([id, x]) => [id, x.base])) }
   const extra = {}
   if (row?.id) {
-    for (const r of await q.all('SELECT entitlement, SUM(amount)::int AS n FROM extra_slots WHERE user_id = ? AND until > ? GROUP BY entitlement', row.id, Date.now())) {
+    for (const r of await slotsOf(row.id)) {
       const x = room[r.entitlement]
       if (!x) continue
       extra[r.entitlement] = r.n

@@ -94,6 +94,8 @@ function AdminPage() {
   const [error, setError] = useState('')
   const [q, setQ] = useState('')
   const [samples, setSamples] = useState(false)
+  // Drawing every member at once froze the page on phones (Dec 29).
+  const [most, setMost] = useState(50)
   const [sort, setSort] = useState({ by: 'joinedAt', desc: true })
   const [params, setParams] = useSearchParams()
   const asked = OLD_TABS[params.get('tab')] || [params.get('tab'), params.get('tool')]
@@ -272,7 +274,7 @@ function AdminPage() {
               </tr>
             </thead>
             <tbody>
-              {shown.map((u) => (
+              {shown.slice(0, most).map((u) => (
                 <tr key={u.id}>
                   <td>
                     <Link to={`/profile/${u.id}`} className="admin-name">{u.name}</Link>
@@ -307,7 +309,7 @@ function AdminPage() {
             </tbody>
           </table>
           <ul className="adm-member-cards">
-            {shown.map((u) => (
+            {shown.slice(0, most).map((u) => (
               <li key={u.id}>
                 <span className="adm-avatar" style={{ '--c': u.color || 'var(--brand)' }}>{u.photo ? <img src={u.photo} alt="" /> : (u.name || '?')[0]}</span>
                 <span className="adm-member-main">
@@ -326,6 +328,7 @@ function AdminPage() {
               </li>
             ))}
           </ul>
+          {shown.length > most && <button type="button" className="btn ghost small" onClick={() => setMost(most + 100)}>Show more ({most} of {shown.length})</button>}
         </div>
       )}
       </>}
@@ -403,7 +406,7 @@ function AdminOverview({ users, real, overview, go }) {
 // both accounts, the photos and the job's record; deciding it pays the
 // worker in full or in part, or cancels with nothing owed.
 const KIND = { not_done: 'Work not done', poor_quality: 'Poor quality', no_show: 'No-show', not_paid: 'Not paid', damage: 'Damage or theft', off_platform: 'Asked to pay outside VOIDAJ', other: 'Other' }
-const FLAG = { code_twice: 'Discount code paid with twice', same_person: 'Same person on both sides', shared_connection: 'Same internet connection', shared_bank: 'Bank account on two accounts', shared_card: 'Card on two accounts', name_mismatch: 'Bank name doesn’t match', chargeback: 'Chargeback' }
+const FLAG = { code_twice: 'Discount code paid with twice', same_person: 'Same person on both sides', shared_connection: 'Same internet connection', shared_bank: 'Bank account on two accounts', shared_card: 'Card on two accounts', name_mismatch: 'Bank name doesn’t match', chargeback: 'Chargeback', paid_twice: 'Job paid twice', overpaid: 'Refund needed' }
 const day = (t) => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 function DisputeDetail({ id, onDone }) {

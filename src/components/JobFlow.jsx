@@ -7,7 +7,7 @@
 // (server/payments.js, server/job-safety.js) show up here too: the
 // up-front part, price changes, proof photos, "please fix this", no-shows,
 // cancellation fees and problem reports with the other side's answer.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
@@ -178,6 +178,7 @@ function PaymentPanel({ flow, job, apply, onDispute, onChanges, setError }) {
   const name = poster ? flow.worker?.name?.split(' ')[0] : flow.job.poster?.name?.split(' ')[0]
   const run = async (fn) => { setBusy(true); try { await fn() } finally { setBusy(false) } }
   const charge = () => run(() => apply(api.chargeJob(job.id, p.id).then(() => api.jobFlow(job.id))))
+  const checkout = () => run(async () => { try { window.location.href = await api.checkoutJob(job.id, p.id) } catch (e) { setError(e.message) } })
   const retry = p.retryAt ? ` We’ll try the card again on ${fmtDay(p.retryAt)}.` : ''
   let line
   let actions = null
@@ -193,6 +194,7 @@ function PaymentPanel({ flow, job, apply, onDispute, onChanges, setError }) {
         actions = <>
           <button className="link-btn" onClick={onDispute}><Icon name="flag" size={13} /> Report a problem</button>
           {flow.agreement?.changesLeft > 0 && <button className="btn ghost small" onClick={onChanges}>Ask for changes</button>}
+          {flow.payPageOpen && <button className="btn ghost small" disabled={busy} onClick={checkout}>Pay another way</button>}
           <button className="btn primary small" disabled={busy} onClick={charge}><Icon name="check" size={14} /> Confirm and pay {p.label.total}</button>
         </>
       }
@@ -227,9 +229,9 @@ function PaymentPanel({ flow, job, apply, onDispute, onChanges, setError }) {
   )
 }
 
-// The up-front part or a cancellation fee, under the main payment.
+// The up-front part, a part payment or a cancellation fee, under the main payment.
 function ExtraLine({ x, poster, ...rest }) {
-  const what = x.kind === 'upfront' ? 'Up-front part' : 'Cancellation fee'
+  const what = { upfront: 'Up-front part', part: 'Part payment' }[x.kind] || 'Cancellation fee'
   const text = {
     paid: poster ? `${what}: ${x.label.total} paid.` : `${what}: you’ve been paid ${x.label.amount}.`,
     due: poster ? `${what} of ${x.label.total} didn’t go through${x.failure ? `: ${x.failure}` : ''}.` : `${what} of ${x.label.amount} hasn’t been paid yet.${x.kind === 'upfront' ? ' Wait for it before buying materials.' : ''}`,
@@ -332,6 +334,9 @@ export function JobFlow({ job, onChange }) {
   const [note, setNote] = useState('')
 
   const [needsPayout, setNeedsPayout] = useState(false)
+  // The message is at the foot of a long pop-up, so bring it into view.
+  const errorRef = useRef(null)
+  useEffect(() => { if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }) }, [error])
   const [params, setParams] = useSearchParams()
   useEffect(() => { api.jobFlow(job.id).then(setFlow).catch(() => {}) }, [job.id, job.status])
   // Back from Paystack (saving a card, or Pay another way): check the
@@ -489,8 +494,14 @@ export function JobFlow({ job, onChange }) {
           {flow.theirReview && <p className="meta-dim">{other?.name} gave you <Stars value={flow.theirReview.rating} />{flow.theirReview.body ? `: “${flow.theirReview.body}”` : ''}</p>}
         </div>
       )}
-      {error && <p className="auth-error" role="alert">{error}</p>}
+      {error && <p ref={errorRef} className="auth-error" role="alert">{error}</p>}
       {needsPayout && <Link to={`/settings/payments?country=${{ CAD: 'CA', USD: 'US' }[flow.job.currency] || 'NG'}`} className="btn brand-outline small"><Icon name="wallet" size={14} /> Add your bank account</Link>}
+      {flow.addLegalName && !needsPayout && (
+        <p className="meta-dim job-legal-name-note">
+          <Icon name="wallet" size={14} /> Add your legal name to your bank details, so we can check the account is yours. Your profile name stays as it is.{' '}
+          <Link to="/settings/payments">Add it</Link>
+        </p>
+      )}
     </section>
   )
 }

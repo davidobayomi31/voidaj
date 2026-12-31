@@ -6,8 +6,9 @@
 // tapped Connect on them: otherwise a stranger could let themselves in.
 import q, { publicUser, getUserById, readSettings } from './db.js'
 import { requireAuth } from './auth.js'
+import { batch } from './batch.js'
 
-const picked = (ownerId, viewerId) => q.get('SELECT 1 FROM connections WHERE user_id = ? AND other_id = ?', ownerId, viewerId)
+const picked = batch(async (owners, viewer) => new Map((await q.all('SELECT user_id FROM connections WHERE user_id = ANY(?) AND other_id = ?', owners, viewer)).map((r) => [r.user_id, true])), () => false)
 
 // Whether `viewerId` may do one of WHO to this person (a users row).
 export async function allows(row, viewerId, what) {

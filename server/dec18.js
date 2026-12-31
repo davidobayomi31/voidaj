@@ -118,12 +118,8 @@ export function dec18Routes(app, { err, requireAdmin, cleanMediaLinks }) {
   app.post('/api/admin/two-step/verify', requireAuth, requireAdmin, async (req, res) => {
     const row = await q.get('SELECT * FROM admin_codes WHERE user_id = ?', req.userId)
     if (!row || Number(row.expires_at) < now()) return err(res, 400, 'That code has run out. Send a new one.')
-    if (Number(row.tries) >= 5) return err(res, 429, 'Too many wrong codes. Send a new one.')
-    const code = String(req.body?.code || '').replace(/\D/g, '')
-    if (sign(code) !== row.code_hash) {
-      await q.run('UPDATE admin_codes SET tries = tries + 1 WHERE user_id = ?', req.userId)
-      return err(res, 400, 'That code isn’t right.')
-    }
+    if (!(await guard.takeTry('admin_codes', 'user_id', req.userId, 'code_hash', row.code_hash))) return err(res, 429, 'Too many wrong codes. Send a new one.')
+    if (sign(String(req.body?.code || '').replace(/\D/g, '')) !== row.code_hash) return err(res, 400, 'That code isn’t right.')
     await q.run('DELETE FROM admin_codes WHERE user_id = ?', req.userId)
     const exp = now() + TWO_STEP_MS
     res.cookie(TWO_STEP_COOKIE, `${req.userId}.${exp}.${sign(`${req.userId}.${exp}`)}`, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: TWO_STEP_MS, path: '/' })

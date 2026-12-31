@@ -3,7 +3,7 @@
 // measures to prevent hack"). Attempt limits, email confirmation codes,
 // spam limits and blocking.
 import crypto from 'crypto'
-import q from './db.js'
+import q, { transaction, EMAIL_CHANGE_MS } from './db.js'
 import { codeEmail, resetEmail } from './email-templates.js'
 
 const now = () => Date.now()
@@ -118,6 +118,15 @@ export async function isDuplicate(table, authorCol, userId, body) {
 // in the server log so it can still be tried locally.
 const CODE_MS = 30 * 60 * 1000
 const MAX_TRIES = 5
+
+// Counts a try before the code is compared, in one step in the database, so
+// each code allows five tries however they arrive. False once they're used
+// up, or if a newer code has replaced this one.
+export async function takeTry(table, idCol, id, codeCol, codeHash, triesCol = 'tries') {
+  const { changes } = await q.run(`UPDATE ${table} SET ${triesCol} = COALESCE(${triesCol}, 0) + 1
+    WHERE ${idCol} = ? AND ${codeCol} = ? AND COALESCE(${triesCol}, 0) < ${MAX_TRIES}`, id, codeHash)
+  return !!changes
+}
 const hashCode = (code) => crypto.createHash('sha256').update(String(code)).digest('hex')
 
 // Resend refuses a send for a reason (bad key, unverified sender domain,
@@ -194,14 +203,46 @@ export async function sendEmailCode(user) {
 export async function checkEmailCode(user, code) {
   if (user.email_confirmed_at) return { ok: true }
   if (!user.email_code || !user.email_code_expires || user.email_code_expires < now()) return { error: 'That code has expired. Send a new one.' }
-  if ((user.email_code_tries || 0) >= MAX_TRIES) return { error: 'Too many wrong codes. Send a new one.' }
-  const good = hashCode(String(code || '').replace(/\D/g, '')) === user.email_code
-  if (!good) {
-    await q.run('UPDATE users SET email_code_tries = COALESCE(email_code_tries, 0) + 1 WHERE id = ?', user.id)
-    return { error: 'That code isn’t right. Check the email and try again.' }
+  if (!(await takeTry('users', 'id', user.id, 'email_code', user.email_code, 'email_code_tries'))) return { error: 'Too many wrong codes. Send a new one.' }
+  if (hashCode(String(code || '').replace(/\D/g, '')) !== user.email_code) return { error: 'That code isn’t right. Check the email and try again.' }
+  // Only the address the code went to is confirmed.
+  const { changes } = await q.run('UPDATE users SET email_confirmed_at = ?, email_code = NULL, email_code_expires = NULL, email_code_tries = 0 WHERE id = ? AND email_code = ? AND email = ?',
+    now(), user.id, user.email_code, user.email)
+  return changes ? { ok: true } : { error: 'That code has expired. Send a new one.' }
+}
+
+// ── A new email address ──────────────────────────────────────────────
+// It waits here until the code sent to it is typed in. Until then the
+// account keeps the address it has, for signing in, for "Forgot password?"
+// and for everything we send.
+export const pendingEmail = (userId) => q.get('SELECT * FROM email_changes WHERE user_id = ? AND created_at > ?', userId, now() - EMAIL_CHANGE_MS)
+export const dropEmailChange = (userId) => q.run('DELETE FROM email_changes WHERE user_id = ?', userId)
+export async function startEmailChange(user, email) {
+  const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')
+  await q.run(`INSERT INTO email_changes (user_id, email, code_hash, code_expires, tries, created_at) VALUES (?, ?, ?, ?, 0, ?)
+    ON CONFLICT (user_id) DO UPDATE SET email = EXCLUDED.email, code_hash = EXCLUDED.code_hash, code_expires = EXCLUDED.code_expires, tries = 0, created_at = EXCLUDED.created_at`,
+  user.id, email, hashCode(code), now() + CODE_MS, now())
+  const mail = codeEmail({ name: user.name, code, minutes: CODE_MS / 60000 })
+  const { sent } = await sendMail(email, mail.subject, mail.text, mail.html)
+  return { sent, ...(sent ? {} : { code }) }
+}
+export async function finishEmailChange(user, change, code) {
+  if (Number(change.code_expires) < now()) return { error: 'That code has expired. Send a new one.' }
+  if (!(await takeTry('email_changes', 'user_id', user.id, 'code_hash', change.code_hash))) return { error: 'Too many wrong codes. Send a new one.' }
+  if (hashCode(String(code || '').replace(/\D/g, '')) !== change.code_hash) return { error: 'That code isn’t right. Check the email and try again.' }
+  try {
+    return await transaction(async (t) => {
+      const { changes } = await t.run('DELETE FROM email_changes WHERE user_id = ? AND code_hash = ?', user.id, change.code_hash)
+      if (!changes) return { error: 'That code has expired. Send a new one.' }
+      // Codes sent to the old address stop working with it.
+      await t.run(`UPDATE users SET email = ?, email_confirmed_at = ?, email_code = NULL, email_code_expires = NULL, email_code_tries = 0,
+        reset_code = NULL, reset_code_expires = NULL, reset_code_tries = 0 WHERE id = ?`, change.email, now(), user.id)
+      return { ok: true }
+    })
+  } catch (e) {
+    if (e.code === '23505') return { error: 'Another account already uses that email.' }
+    throw e
   }
-  await q.run('UPDATE users SET email_confirmed_at = ?, email_code = NULL, email_code_expires = NULL, email_code_tries = 0 WHERE id = ?', now(), user.id)
-  return { ok: true }
 }
 
 // Forgotten passwords (Dec 3): a 6-digit code by email, kept apart from the
@@ -224,12 +265,11 @@ export async function sendResetCode(user) {
 
 export async function checkResetCode(user, code) {
   if (!user.reset_code || !user.reset_code_expires || Number(user.reset_code_expires) < now()) return { error: 'That code has expired. Ask for a new one.' }
-  if ((user.reset_code_tries || 0) >= MAX_TRIES) return { error: 'Too many wrong codes. Ask for a new one.' }
-  if (hashCode(String(code || '').replace(/\D/g, '')) !== user.reset_code) {
-    await q.run('UPDATE users SET reset_code_tries = COALESCE(reset_code_tries, 0) + 1 WHERE id = ?', user.id)
-    return { error: 'That code isn’t right. Check the email and try again.' }
-  }
-  return { ok: true }
+  if (!(await takeTry('users', 'id', user.id, 'reset_code', user.reset_code, 'reset_code_tries'))) return { error: 'Too many wrong codes. Ask for a new one.' }
+  if (hashCode(String(code || '').replace(/\D/g, '')) !== user.reset_code) return { error: 'That code isn’t right. Check the email and try again.' }
+  // Good for one new password.
+  const { changes } = await q.run('UPDATE users SET reset_code = NULL, reset_code_expires = NULL, reset_code_tries = 0 WHERE id = ? AND reset_code = ?', user.id, user.reset_code)
+  return changes ? { ok: true } : { error: 'That code has expired. Ask for a new one.' }
 }
 
 // Middleware for the things an unconfirmed account can't do yet.
@@ -284,11 +324,8 @@ export async function checkSignupCode(email, code) {
   const row = await q.get('SELECT * FROM pending_signups WHERE email = ?', email)
   if (!row) return { error: 'Start again: we have no sign-up waiting for that email.' }
   if (!row.code_expires || Number(row.code_expires) < now()) return { error: 'That code has expired. Send a new one.' }
-  if ((row.tries || 0) >= MAX_TRIES) return { error: 'Too many wrong codes. Send a new one.' }
-  if (hashCode(String(code || '').replace(/\D/g, '')) !== row.code_hash) {
-    await q.run('UPDATE pending_signups SET tries = COALESCE(tries, 0) + 1 WHERE email = ?', email)
-    return { error: 'That code isn’t right. Check the email and try again.' }
-  }
+  if (!(await takeTry('pending_signups', 'email', email, 'code_hash', row.code_hash))) return { error: 'Too many wrong codes. Send a new one.' }
+  if (hashCode(String(code || '').replace(/\D/g, '')) !== row.code_hash) return { error: 'That code isn’t right. Check the email and try again.' }
   return { ok: true, pending: row }
 }
 // A sign-up still waiting for its code, so sign-in can say "finish creating

@@ -367,7 +367,7 @@ function JobSheet({ job, onInterest, onOffer, onClose, onChange }) {
         <div className="post-head">
           <Avatar user={job.poster} size={30} />
           <div className="meta-dim">
-            Posted by <Link to={`/profile/${job.poster.id}`} className="post-author">{job.poster.name}</Link>
+            Posted by <Link to={`/profile/${job.poster.id}`} className="post-author">{job.poster.name}</Link>{job.business && <> for <Link to={`/business/${job.business.id}`} className="post-author">{job.business.name}</Link></>}
             {showVerifiedTick() && job.poster.idVerified && <span className="verified-tag"><Icon name="badge-check" size={12} /> {verifiedLabel()}</span>}
           </div>
         </div>

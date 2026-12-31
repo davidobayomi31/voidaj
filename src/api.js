@@ -195,6 +195,8 @@ export const suggestions = () => req('/suggestions')
 // Attachments are uploaded first; the post carries only their links (src/upload.js).
 const withMedia = async (body, purpose) => (body?.media?.length ? { ...body, media: await prepareMedia(body.media, purpose) } : body)
 export const editPost = async (id, body) => req(`/posts/${encodeURIComponent(id)}`, { method: 'PATCH', body: await withMedia(body, 'post') }).then((d) => d.post)
+// The newest ones for a page that shows a mix of everything.
+export const newestPosts = () => listPosts({ limit: 300 })
 export const createPost = async (body) => req('/posts', { method: 'POST', body: await withMedia(body, 'post') }).then((d) => d.post)
 // Saved drafts and scheduled posts (server/drafts.js).
 export const listDrafts = () => req('/drafts')
@@ -210,6 +212,8 @@ export const viewStatus = (id) => req(`/statuses/${id}/view`, { method: 'POST' }
 export const deleteStatus = (id) => req(`/statuses/${id}`, { method: 'DELETE' })
 export const reactToStatus = (id, emoji) => req(`/statuses/${id}/react`, { method: 'POST', body: { emoji } }).then((d) => d.reaction)
 export const statusViewers = (id) => req(`/statuses/${id}/viewers`).then((d) => d.viewers)
+// Which of these posts can still be opened, with their titles (src/favorites.js).
+export const stashPosts = (ids) => req(`/stash/posts?ids=${ids.map(encodeURIComponent).join(',')}`).then((d) => d.posts)
 export const getPost = (id) => req(`/posts/${id}`)
 export const addComment = (postId, body) => req(`/posts/${postId}/comments`, { method: 'POST', body })
 export const vote = (targetType, targetId, value) =>
@@ -334,6 +338,8 @@ export const listBusinesses = (params = {}) => {
   return req(`/businesses${qs ? `?${qs}` : ''}`).then((d) => d.businesses)
 }
 export const myBusinesses = () => req('/businesses/mine').then((d) => d.businesses)
+// The businesses you can post a service as: yours, and ones you help run.
+export const postAsBusinesses = () => req('/businesses/post-as').then((d) => d.businesses)
 export const promotedListings = (city) => req(`/businesses/promoted${city ? `?city=${encodeURIComponent(city)}` : ''}`).then((d) => d.listings)
 export const getBusiness = (id) => req(`/businesses/${id}`).then((d) => d.business)
 export const createBusiness = (body) => req('/businesses', { method: 'POST', body }).then((d) => d.business)
@@ -379,7 +385,8 @@ export const paymentsConfig = () => req('/payments/config')
 export const myPayments = () => req('/payments/me')
 export const paymentQuote = (price, currency) => req(`/payments/quote?price=${encodeURIComponent(price)}&currency=${encodeURIComponent(currency || 'NGN')}`)
 export const payoutBanks = () => req('/payments/banks').then((d) => d.banks)
-export const savePayout = (bankCode, accountNumber) => req('/payments/payout', { method: 'POST', body: { bankCode, accountNumber } })
+export const savePayout = (bankCode, accountNumber, legalName) => req('/payments/payout', { method: 'POST', body: { bankCode, accountNumber, legalName } })
+export const saveLegalName = (legalName) => req('/payments/payout/legal-name', { method: 'POST', body: { legalName } })
 export const confirmPayout = (code) => req('/payments/payout/confirm', { method: 'POST', body: { code } })
 export const cancelPayout = () => req('/payments/payout/cancel', { method: 'POST' })
 export const startCardSetup = (jobId, country) => req('/payments/card', { method: 'POST', body: { jobId, country } }).then((d) => d.url)

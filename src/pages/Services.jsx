@@ -46,6 +46,7 @@ export function ServiceCard({ service: s, onOpen, actions }) {
         <Link to={`/profile/${s.provider.id}`} className="svc-who">
           <Avatar user={s.provider} size={22} /> <span>{s.provider.name}</span> <Stars record={s.record} />
         </Link>
+        {s.business && <Link to={`/business/${s.business.id}`} className="svc-line svc-biz"><Icon name="store" size={13} /> {s.business.name}</Link>}
         {s.bumpedUntil && <span><BumpedTag on /></span>}
         {s.availability && <span className="svc-line"><Icon name="clock" size={13} /> {s.availability}</span>}
         <span className="svc-line"><Icon name={s.arrangement === 'remote' ? 'globe' : 'map-pin'} size={13} /> {WHERE[s.arrangement]}{s.arrangement !== 'remote' && (s.area || s.city) ? ` · ${[s.area, s.city].filter(Boolean).join(', ')}` : ''}</span>
@@ -89,6 +90,7 @@ function ServiceSheet({ id, onClose, onEdit, onBumped }) {
             <span><b>{s.provider.name}</b><em>{s.record.completed ? `${s.record.completed} ${s.record.completed === 1 ? 'job' : 'jobs'} done on VOIDAJ` : 'New on VOIDAJ'}</em></span>
             <Stars record={s.record} />
           </Link>
+          {s.business && <Link to={`/business/${s.business.id}`} className="svc-line svc-biz"><Icon name="store" size={14} /> For {s.business.name}</Link>}
           <div className="svc-facts">
             <div><Icon name="wallet" size={15} /><span>Price</span><b>{priceText(s)}</b></div>
             <div><Icon name="clock" size={15} /><span>Available</span><b>{s.availability || 'Ask'}</b></div>
@@ -136,6 +138,19 @@ export function ServiceForm({ start, onDone, onClose }) {
     arrangement: start?.arrangement || 'local', area: start?.area || '', availability: start?.id ? (start.availability || '') : 'Mon–Sat, 9:00 AM – 6:00 PM',
     photos: start?.photos || [],
   }))
+  // Who it's for (David, Dec 30). Left out until the choices are here, so
+  // saving early never changes it. With one business of your own and nothing
+  // picked before, that business is the starting choice.
+  const [choices, setChoices] = useState([])
+  const [businessId, setBusinessId] = useState(null)
+  useEffect(() => {
+    api.postAsBusinesses().then((list) => {
+      const own = list.filter((b) => b.isOwner)
+      const now = start?.business
+      setChoices(now && !list.some((b) => b.id === now.id) ? [...list, now] : list)
+      setBusinessId(now?.id || ((!editing || start.askWho) && own.length === 1 ? own[0].id : ''))
+    }).catch(() => {})
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e?.target ? e.target.value : e }))
@@ -151,7 +166,7 @@ export function ServiceForm({ start, onDone, onClose }) {
     e.preventDefault()
     if (busy) return
     setBusy(true); setError('')
-    const body = { ...f, currency: currencyOf(profile.country), photos: f.photos.map((p) => (p.data ? p.data : { id: p.id })) }
+    const body = { ...f, currency: currencyOf(profile.country), photos: f.photos.map((p) => (p.data ? p.data : { id: p.id })), ...(businessId != null && { businessId }) }
     try {
       const s = editing ? await api.updateService(start.id, body) : await api.createService(body)
       onDone(s)
@@ -160,6 +175,15 @@ export function ServiceForm({ start, onDone, onClose }) {
   }
   return (
       <form className="card svc-form" onSubmit={submit}>
+        {choices.length > 0 && (
+          <label className="field"><span>Posting as</span>
+            <select className="job-select" value={businessId ?? ''} onChange={(e) => setBusinessId(e.target.value)}>
+              <option value="">Myself ({profile.name})</option>
+              {choices.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+            <em className="meta-dim">{businessId ? 'It shows on the business’s page and counts as one of its listings. Messages still come to you.' : 'It shows under your own name only.'}</em>
+          </label>
+        )}
         <label className="field"><span>What do you do?</span>
           <input value={f.title} onChange={set('title')} placeholder="e.g. Home cleaning, wedding photography, maths tutoring" maxLength={100} required />
         </label>

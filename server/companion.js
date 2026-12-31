@@ -7,7 +7,7 @@
 // app always works out of the box.
 import Anthropic from '@anthropic-ai/sdk'
 import q, { selfUser, publicUser, serializeCommunity, serializePost, getUserById } from './db.js'
-import { visibleSql, viewerArgs } from './post-access.js'
+import { titlesFor, visibleSql, viewerArgs } from './post-access.js'
 import { samplesShown, realCommunity, notBySample } from './samples.js'
 import { extractTags, tagLabel } from '../src/ai.js'
 
@@ -40,8 +40,10 @@ async function buildCatalog(viewerId) {
   const people = (await (samplesShown() ? q.all('SELECT * FROM users WHERE is_seed = 1') : []))
     .filter((u) => u.id !== viewerId)
     .map((u) => ({ id: u.id, name: u.name, title: u.title, area: u.area, interests: JSON.parse(u.interests) }))
-  const posts = (await q.all(`SELECT * FROM posts WHERE hidden = 0 AND ${notBySample('author_id')} AND ${visibleSql()} ORDER BY created_at DESC LIMIT 20`, ...viewerArgs(viewerId)))
-    .map((p) => ({ id: p.id, communityId: p.community_id, title: p.title, snippet: p.body.slice(0, 120) }))
+  const postRows = await q.all(`SELECT * FROM posts WHERE hidden = 0 AND ${notBySample('author_id')} AND ${visibleSql()} ORDER BY created_at DESC LIMIT 20`, ...viewerArgs(viewerId))
+  const titled = await titlesFor(postRows.map((p) => p.loom_of), viewerId)
+  const posts = postRows
+    .map((p) => ({ id: p.id, communityId: p.community_id, title: titled(p.title, p.loom_of), snippet: p.body.slice(0, 120) }))
   return { communities, people, posts }
 }
 

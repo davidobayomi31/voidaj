@@ -456,7 +456,7 @@ function InboxPicker({ value, unread, requests, onPick }) {
 
 // Whether a fresh copy of a chat says anything new: messages, ticks,
 // reactions or edits.
-const mark = (m) => `${m.id}|${m.deleted ? 1 : ''}|${m.context?.expired ? 1 : ''}|${m.read}|${m.editedAt || ''}|${m.replyTo?.gone ? 1 : ''}|${(m.reactions || []).map((r) => `${r.emoji}${r.count}${r.mine}`).join()}`
+const mark = (m) => `${m.id}|${m.deleted ? 1 : ''}|${m.context?.expired ? 1 : ''}|${m.context?.title || ''}|${m.read}|${m.editedAt || ''}|${m.replyTo?.gone ? 1 : ''}|${(m.reactions || []).map((r) => `${r.emoji}${r.count}${r.mine}`).join()}`
 const sameMessages = (a, b) => a.length === b.length && a.every((m, i) => mark(m) === mark(b[i]))
 
 export default function Chats() {

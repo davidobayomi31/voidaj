@@ -168,7 +168,17 @@ export class Robot {
     const onPop = (p) => { chooser++; p.close().catch(() => {}) }
     page.on('request', onReq); page.on('filechooser', onFile); page.on('popup', onPop)
     page.on('download', onFile); page.on('dialog', onFile)
-    try { await at.click({ timeout: 8000 }) } catch (e) {
+    // A second, longer try before calling it a bug: GitHub's iPhone machines
+    // sometimes stall for longer than the first one waits. A button nobody can
+    // press fails both.
+    let failed = await at.click({ timeout: 8000 }).then(() => null, (x) => x)
+    if (failed && !/intercepts pointer events/.test(failed.message)) {
+      await page.evaluate(controls, { mark: c.key, frame: !!o.frame, popup: !!o.popup })
+      if (await at.count()) failed = await at.click({ timeout: 20_000 }).then(() => null, (x) => x)
+      else { this.note(`“${c.words}” was replaced before it could be pressed`); failed = null }
+    }
+    if (failed) {
+      const e = failed
       const by = e.message.match(/<([^>]{0,120})>.*intercepts pointer events/)
       this.bug(by ? `“${c.words}” can’t be pressed: <${by[1]}> is on top of it` : `“${c.words}” can’t be pressed: ${e.message.split('\n').filter((l) => /Timeout|- (element|waiting|locator)/.test(l)).slice(-4).join(' ').replace(/\s+/g, ' ').slice(0, 300)}`)
     }

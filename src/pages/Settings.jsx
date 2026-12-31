@@ -145,6 +145,11 @@ function PayoutCode({ pending, onSaved }) {
   return (
     <form className="settings-form" onSubmit={(e) => { e.preventDefault(); save.run(async () => onSaved(await api.confirmPayout(code)), 'Bank account confirmed') }}>
       <p className="meta-dim">We emailed you a 6-digit code to confirm <b>{pending.bankName} ••••{pending.last4}</b> ({pending.accountName}). It works for 30 minutes.</p>
+      {pending.nameMatches === false && (
+        <p className="settings-pay-warn" role="status">
+          Your bank has this account as <b>{pending.accountName}</b>, which doesn’t match the legal name you entered ({pending.legalName}). Check it’s the right account. If it is, you can still confirm it.
+        </p>
+      )}
       <Field label="Code from your email">
         <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="482915" required />
       </Field>
@@ -157,10 +162,41 @@ function PayoutCode({ pending, onSaved }) {
   )
 }
 
+// The name on the bank account, as the member writes it. Kept apart from the
+// profile name (which can be a nickname) and never shown on the profile: the
+// server checks the bank's name for the account against it.
+const LEGAL_LABEL = 'Legal name (as on your bank account)'
+const LEGAL_HINT = 'First name and surname, as your bank has them. It stays private: it isn’t shown on your profile, and your profile name doesn’t change.'
+const legalNameReady = (s) => s.trim().split(/\s+/).filter((w) => /\p{L}/u.test(w)).length >= 2
+
+// For a bank account added before legal names were asked for, or to correct
+// one. Nothing waits on it.
+function LegalNameForm({ current, onSaved, onCancel }) {
+  const [name, setName] = useState(current.legalName || '')
+  const save = useSaver()
+  return (
+    <form className="settings-form settings-legal-name" onSubmit={(e) => { e.preventDefault(); save.run(async () => { onSaved(await api.saveLegalName(name)); onCancel?.() }, 'Legal name saved') }}>
+      {!current.legalName && (
+        <p className="meta-dim">Add your legal name, so we can check that <b>{current.bankName} ••••{current.last4}</b> is your account. Payments keep going to it in the meantime.</p>
+      )}
+      <Field label={LEGAL_LABEL} hint={LEGAL_HINT}>
+        <input value={name} onChange={(e) => setName(e.target.value.slice(0, 100))} autoComplete="name" placeholder="Adaeze Grace Sampleton" required />
+      </Field>
+      <div className="settings-actions">
+        {onCancel && <button type="button" className="btn ghost small" onClick={onCancel}>Cancel</button>}
+        <button className="btn primary small" disabled={save.busy || !legalNameReady(name) || name.trim() === current.legalName}>{save.busy ? 'Saving…' : 'Save legal name'}</button>
+        {save.note}
+      </div>
+    </form>
+  )
+}
+
 function PayoutForm({ current, pending, hours, onSaved, others }) {
   const [banks, setBanks] = useState(null)
   const [bankCode, setBankCode] = useState('')
   const [account, setAccount] = useState('')
+  const [legalName, setLegalName] = useState(current?.legalName || '')
+  const [editingName, setEditingName] = useState(false)
   const [editing, setEditing] = useState(!current)
   const [banksError, setBanksError] = useState('')
   const save = useSaver()
@@ -175,9 +211,13 @@ function PayoutForm({ current, pending, hours, onSaved, others }) {
         {current && (
           <div className="settings-pay-saved">
             <Icon name="check" size={16} />
-            <span><b>{current.accountName}</b><em>{current.bankName} · ••••{current.last4}</em></span>
+            <span><b>{current.accountName}</b><em>{current.bankName} · ••••{current.last4}{current.legalName && ` · Legal name: ${current.legalName}`}</em></span>
+            {current.legalName && !editingName && <button className="btn ghost small" onClick={() => setEditingName(true)}>Edit name</button>}
             {!pending && <button className="btn ghost small" onClick={() => setEditing(true)}>Change</button>}
           </div>
+        )}
+        {current && (!current.legalName || editingName) && (
+          <LegalNameForm current={current} onSaved={onSaved} onCancel={current.legalName ? () => setEditingName(false) : null} />
         )}
         {pending?.confirmed && (
           <div className="settings-pay-saved pending">
@@ -192,10 +232,13 @@ function PayoutForm({ current, pending, hours, onSaved, others }) {
   }
   const submit = (e) => {
     e.preventDefault()
-    save.run(async () => { const r = await api.savePayout(bankCode, account); onSaved(r); setEditing(false) })
+    save.run(async () => { const r = await api.savePayout(bankCode, account, legalName); onSaved(r); setEditing(false) })
   }
   return (
     <form className="settings-form" onSubmit={submit}>
+      <Field label={LEGAL_LABEL} hint={LEGAL_HINT}>
+        <input value={legalName} onChange={(e) => setLegalName(e.target.value.slice(0, 100))} autoComplete="name" placeholder="Adaeze Grace Sampleton" required />
+      </Field>
       <BankPicker banks={banks} value={bankCode} onChange={setBankCode} others={others} />
       {banksError && <p className="auth-error" role="alert">{banksError}</p>}
       <Field label="Account number" hint={current ? `We check the name on the account with your bank and email you a code. The change takes effect ${hours} hours later.` : '10 digits. We check the name on the account with your bank and email you a code.'}>
@@ -203,7 +246,7 @@ function PayoutForm({ current, pending, hours, onSaved, others }) {
       </Field>
       <div className="settings-actions">
         {current && <button type="button" className="btn ghost small" onClick={() => setEditing(false)}>Cancel</button>}
-        <button className="btn primary small" disabled={save.busy || !bankCode || account.length !== 10}>{save.busy ? 'Checking…' : 'Continue'}</button>
+        <button className="btn primary small" disabled={save.busy || !bankCode || account.length !== 10 || !legalNameReady(legalName)}>{save.busy ? 'Checking…' : 'Continue'}</button>
         {save.note}
       </div>
     </form>
@@ -438,6 +481,9 @@ function Account() {
   const infoSave = useSaver()
   const [email, setEmail] = useState({ email: user.email || '', password: '' })
   const emailSave = useSaver()
+  // A new address takes effect when its code is typed into the bar at the
+  // top, so the box has to follow the account.
+  useEffect(() => { setEmail((f) => ({ ...f, email: user.email || '' })) }, [user.email])
   const [pw, setPw] = useState({ current: '', next: '', confirm: '' })
   const pwSave = useSaver()
 
@@ -447,7 +493,7 @@ function Account() {
   }
   const saveEmail = (e) => {
     e.preventDefault()
-    emailSave.run(async () => { setUser(await api.changeEmail(email.email, email.password)); setEmail((f) => ({ ...f, password: '' })) }, 'Email updated')
+    emailSave.run(async () => { setUser(await api.changeEmail(email.email, email.password)); setEmail((f) => ({ ...f, password: '' })) }, email.email.trim().toLowerCase() === user.email ? 'Email kept' : 'We emailed you a code. Type it in the box at the top of this page')
   }
   const savePw = (e) => {
     e.preventDefault()
@@ -501,7 +547,7 @@ function Account() {
             {user.hasPassword !== false && <Field label="Current password"><input type="password" value={email.password} onChange={(e) => setEmail({ ...email, password: e.target.value })} required autoComplete="current-password" /></Field>}
           </div>
           <div className="settings-actions">
-            <button className="btn primary small" disabled={emailSave.busy || email.email === user.email}>Update email</button>
+            <button className="btn primary small" disabled={emailSave.busy || (email.email === user.email && !user.emailPending)}>Update email</button>
             {emailSave.note}
           </div>
         </form>

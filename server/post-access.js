@@ -4,13 +4,26 @@
 // Every place that lists or opens posts goes through one of these, so such a
 // post never shows to anyone else: not by its link, in tags, notifications,
 // or an answer from the Companion. Posts in a community belong there, and
-// follow the community's rules instead.
-import q from './db.js'
+// follow the community's rules instead. Blocks count everywhere.
+import q, { STAFF_SQL } from './db.js'
+import { batch } from './batch.js'
 
-// The author's own profile setting. Takes the viewer's id three times.
-export const openSql = (p = 'posts') => `(${p}.community_id IS NOT NULL OR ${p}.author_id = ? OR NOT EXISTS (SELECT 1 FROM users pv WHERE pv.id = ${p}.author_id AND (
-  (pv.profile_scope = 'members' AND ? = '') OR (pv.profile_scope = 'connections' AND NOT EXISTS (SELECT 1 FROM connections pc WHERE pc.user_id = pv.id AND pc.other_id = ?)))))`
-export const openArgs = (userId) => [userId || '', userId || '', userId || '']
+// No block between the viewer and the person in this column, whichever of
+// them made it. Takes the viewer's id twice. Their blocks are looked up once
+// for the whole list, not again for every row. The column can't be empty.
+export const apartSql = (person) => `${person} NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ? UNION ALL SELECT blocker_id FROM user_blocks WHERE blocked_id = ?)`
+
+// People on either side of a block don't see each other's posts. The people
+// who look after a post still do: the staff of the community it's in, and
+// the VOIDAJ team. Takes the viewer's id four times.
+const unblockedSql = (p) => `(${apartSql(`${p}.author_id`)}
+  OR EXISTS (SELECT 1 FROM memberships bm WHERE bm.user_id = ? AND bm.community_id = ${p}.community_id AND bm.role IN ${STAFF_SQL})
+  OR EXISTS (SELECT 1 FROM users ba WHERE ba.id = ? AND ba.is_admin = 1))`
+
+// Blocks, and the author's own profile setting. Goes with openArgs().
+export const openSql = (p = 'posts') => `(${unblockedSql(p)} AND (${p}.community_id IS NOT NULL OR ${p}.author_id = ? OR NOT EXISTS (SELECT 1 FROM users pv WHERE pv.id = ${p}.author_id AND (
+  (pv.profile_scope = 'members' AND ? = '') OR (pv.profile_scope = 'connections' AND NOT EXISTS (SELECT 1 FROM connections pc WHERE pc.user_id = pv.id AND pc.other_id = ?))))))`
+export const openArgs = (userId) => Array(7).fill(userId || '')
 
 // For SQL: `p` is the posts table's alias. Goes with viewerArgs().
 export const visibleSql = (p = 'posts') => `((COALESCE(${p}.audience, 'public') <> 'followers' OR ${p}.author_id = ?
@@ -18,8 +31,20 @@ export const visibleSql = (p = 'posts') => `((COALESCE(${p}.audience, 'public') 
 export const viewerArgs = (userId) => [userId || '', userId || '', ...openArgs(userId)]
 export const NOT_FOLLOWERS_ONLY = "COALESCE(audience, 'public') <> 'followers'"
 
+const seePost = batch(async (ids, viewer) => new Map((await q.all(`SELECT id FROM posts WHERE id = ANY(?) AND ${visibleSql()}`, ids, ...viewerArgs(viewer))).map((r) => [r.id, true])), () => false)
 export async function canSeePost(row, userId) {
   if (!row) return false
   if (row.author_id === userId) return true
-  return !!(await q.get(`SELECT 1 FROM posts WHERE id = ? AND ${visibleSql()}`, row.id, ...viewerArgs(userId)))
+  return seePost(row.id, userId || '')
+}
+
+// A loom into a community is titled "Loomed: " and the first words of the post
+// it spreads. Someone who can't see that post doesn't get its words this way.
+export const loomTitle = (title) => (/^Loomed: /.test(title || '') ? 'Loomed post' : title || '')
+// The same for a list. Give it the `loom_of` of every row, then ask it for
+// each title.
+export async function titlesFor(loomOfs, userId) {
+  const ids = [...new Set(loomOfs.filter(Boolean))]
+  const open = new Set(!ids.length ? [] : (await q.all(`SELECT id FROM posts WHERE id IN (${ids.map(() => '?').join(', ')}) AND COALESCE(hidden, 0) = 0 AND ${NOT_FOLLOWERS_ONLY} AND ${visibleSql()}`, ...ids, ...viewerArgs(userId))).map((r) => r.id))
+  return (title, loomOf) => (loomOf && !open.has(loomOf) ? loomTitle(title) : title || '')
 }

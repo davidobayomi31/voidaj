@@ -74,6 +74,8 @@ test('a video status plays, is seen by a follower, and a profile has its own Mes
 
 test('Home numbers switch between the city and the country, and Explore has its picks', async ({ page }, info) => {
   await quickAccount(page, { city: 'Ibadan' })
+  // Something to pick from, whatever the other tests have made so far.
+  expect((await page.request.post('/api/communities', { data: { name: `Picks ${Date.now()}`, tags: ['testing'] } })).ok()).toBeTruthy()
   await page.goto('/home')
   const scope = page.getByRole('group', { name: 'What the numbers cover' })
   await expect(scope.getByRole('button', { name: 'Ibadan' })).toHaveAttribute('aria-pressed', 'true')

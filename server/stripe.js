@@ -43,9 +43,9 @@ function form(body, prefix = '', out = new URLSearchParams()) {
   return out
 }
 // `key` makes a repeat of the same request safe: Stripe answers it with the
-// first result instead of doing it twice. On an error, `answered` says
-// whether Stripe itself gave a definite no; when it's false, we can't tell
-// whether the request went through.
+// first result instead of doing it twice. An error with a `status` under 500
+// is a definite no from Stripe; anything else leaves it unknown whether the
+// request went through.
 export async function stripe(path, { method = 'GET', body, key } = {}) {
   const fail = (message, extra) => Object.assign(new Error(message), extra)
   // The founders' emergency stop: nothing that takes money, or a card, starts.
@@ -61,15 +61,14 @@ export async function stripe(path, { method = 'GET', body, key } = {}) {
       body: body ? form(body).toString() : undefined,
       signal: AbortSignal.timeout(20000),
     })
-  } catch { throw fail('The payment provider didn’t answer. Try again in a minute.', { answered: false }) }
+  } catch { throw fail('The payment provider didn’t answer. Try again in a minute.') }
   const data = await r.json().catch(() => null)
   if (!r.ok || !data) {
     const e = data?.error || {}
-    const answered = !!data && r.status < 500 && r.status !== 409 && r.status !== 429
     // Card errors are written for the cardholder. Others are for developers.
     if (e.type !== 'card_error') console.error('[stripe]', method, path.split('?')[0], r.status, e.type || '', e.code || '', e.message || '')
     throw fail(e.type === 'card_error' ? e.message : 'The payment provider couldn’t do that. Try again, or contact us if it keeps happening.',
-      { answered, code: e.code || '', status: r.status, intent: e.payment_intent || null })
+      { code: e.code || '', status: r.status })
   }
   return data
 }
@@ -184,22 +183,28 @@ export async function syncAccount(accountId) {
 }
 
 // ── Charging ─────────────────────────────────────────────────────────
-const split = (p, accountId) => ({ application_fee_amount: Number(p.fee), transfer_data: { destination: accountId }, metadata: { purpose: 'job', kind: p.kind || 'job', jobId: p.job_id, paymentId: p.id } })
+const split = (p, accountId, reference) => ({ application_fee_amount: Number(p.fee), transfer_data: { destination: accountId }, metadata: { purpose: 'job', kind: p.kind || 'job', jobId: p.job_id, paymentId: p.id, reference } })
 const total = (p) => Number(p.amount) + Number(p.fee)
-
-// The saved card, while the poster isn't here. Returns the PaymentIntent, or
-// throws (see `answered` above).
-export const chargeCard = (p, card, accountId, reference) => stripe('/payment_intents', {
-  method: 'POST', key: reference,
-  body: {
-    amount: total(p), currency: p.currency.toLowerCase(), customer: card.customer_id, payment_method: card.payment_method,
-    payment_method_types: ['card'], off_session: true, confirm: true, ...split(p, accountId), metadata: { ...split(p, accountId).metadata, reference },
-  },
+// A charge in the words server/payments.js uses for both companies.
+const inShort = (i) => ({
+  status: i?.status === 'succeeded' ? 'success' : ['processing', 'requires_capture'].includes(i?.status) ? 'pending' : 'failed',
+  amount: Number(i?.amount_received || 0), currency: up(i?.currency), intentId: i?.id,
 })
-// Did a charge we lost track of go through? Null when Stripe never got it.
-export async function findCharge(p, customerId) {
-  const list = await stripe(`/payment_intents?customer=${encodeURIComponent(customerId)}&limit=50`)
-  return list.data.find((i) => i.metadata?.reference === p.reference) || null
+
+// The saved card, while the poster isn't here.
+export async function chargeCard(p, card, accountId, reference) {
+  try {
+    return inShort(await stripe('/payment_intents', {
+      method: 'POST', key: reference,
+      body: {
+        amount: total(p), currency: p.currency.toLowerCase(), customer: card.customer_id, payment_method: card.payment_method,
+        payment_method_types: ['card'], off_session: true, confirm: true, ...split(p, accountId, reference),
+      },
+    }))
+  } catch (e) {
+    if (e.code === 'authentication_required') e.message = 'Your bank wants you to approve this payment. Use Pay another way.'
+    throw e
+  }
 }
 // "Pay another way": Stripe's page for this one payment.
 export async function payPage(user, p, accountId, { reference, back, cancel, label }) {
@@ -208,19 +213,29 @@ export async function payPage(user, p, accountId, { reference, back, cancel, lab
     body: {
       mode: 'payment', customer: await customerFor(user), payment_method_types: ['card'], client_reference_id: reference,
       line_items: [{ quantity: 1, price_data: { currency: p.currency.toLowerCase(), unit_amount: total(p), product_data: { name: label } } }],
-      payment_intent_data: split(p, accountId), success_url: withRef(back, reference), cancel_url: cancel,
+      payment_intent_data: split(p, accountId, reference), success_url: withRef(back, reference), cancel_url: cancel,
     },
   })
 }
-// Whether a PaymentIntent paid this payment, in full and in its currency.
-export const covers = (intent, p) => intent?.status === 'succeeded' && intent.metadata?.paymentId === p.id
-  && Number(intent.amount_received) === total(p) && up(intent.currency) === up(p.currency)
-export const getIntent = (id) => stripe(`/payment_intents/${encodeURIComponent(id)}`)
-export const getSession = (id) => stripe(`/checkout/sessions/${encodeURIComponent(id)}?expand[]=payment_intent`)
-// Close an unfinished payment page so it can't be paid as well as the card.
-// If it was paid after all, its PaymentIntent comes back.
-export async function closePage(sessionId) {
-  const s = await getSession(sessionId)
-  if (s.status === 'open') { await stripe(`/checkout/sessions/${encodeURIComponent(sessionId)}/expire`, { method: 'POST' }); return null }
-  return s.payment_intent && typeof s.payment_intent === 'object' ? s.payment_intent : null
+// What became of one attempt (a row of job_payment_refs). A page that can
+// still be paid is 'open', and one that never can be is 'closed'. Throws a
+// 404 when Stripe never heard of the attempt.
+export async function whatHappened(ref, payerId, intentId) {
+  const never = () => Object.assign(new Error('Payment not found.'), { status: 404 })
+  if (intentId || ref.intent_id) {
+    const i = await stripe(`/payment_intents/${encodeURIComponent(intentId || ref.intent_id)}`)
+    if (i.metadata?.reference !== ref.reference) throw never()
+    return inShort(i)
+  }
+  if (ref.session_id) {
+    const s = await stripe(`/checkout/sessions/${encodeURIComponent(ref.session_id)}?expand[]=payment_intent`)
+    return s.status === 'open' ? { status: 'open' } : s.status === 'expired' ? { status: 'closed' } : inShort(s.payment_intent)
+  }
+  const c = await q.get('SELECT customer_id FROM stripe_cards WHERE user_id = ?', payerId)
+  const list = c && await stripe(`/payment_intents?customer=${encodeURIComponent(c.customer_id)}&limit=50`)
+  const i = list?.data.find((x) => x.metadata?.reference === ref.reference)
+  if (!i) throw never()
+  return inShort(i)
 }
+// Close an unfinished payment page so it can't be paid as well as the card.
+export const closePage = (sessionId) => stripe(`/checkout/sessions/${encodeURIComponent(sessionId)}/expire`, { method: 'POST' })
