@@ -28,6 +28,9 @@ const KINDS = {
 }
 const dayOf = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
 const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('reduce-motion')
+// The map can't animate until its drawing has loaded, so if OpenFreeMap is slow
+// or down it jumps there instead of not moving at all.
+const glide = (m, ms) => (calm() || !m?.isStyleLoaded() ? 0 : ms)
 const keyOf = (i) => `${i.kind}-${i.id}`
 const isDark = () => document.documentElement.dataset.mode === 'dark'
 
@@ -163,14 +166,14 @@ export default function MapPage() {
           const b = new maplibregl.LngLatBounds()
           group.items.forEach((i) => b.extend([i.lon, i.lat]))
           setPicked(null)
-          m.fitBounds(b, { padding: 90, maxZoom: 15, duration: calm() ? 0 : 700 })
+          m.fitBounds(b, { padding: 90, maxZoom: 15, duration: glide(m, 700) })
         } else setPicked({ items: group.items, one: group.items.length === 1 ? group.items[0] : null })
       }),
     }).setLngLat([g.lon, g.lat]).addTo(m))
     return () => pins.forEach((p) => p.remove())
   }, [items, view, mode])
 
-  const go = (to) => { setPicked(null); setNote(''); const m = map.current?.m; if (to.box) m?.fitBounds([[to.box[2], to.box[0]], [to.box[3], to.box[1]]], { maxZoom: 13, duration: calm() ? 0 : 1200 }); else m?.flyTo({ center: [to.lon, to.lat], zoom: to.zoom || 11, duration: calm() ? 0 : 1200 }) }
+  const go = (to) => { setPicked(null); setNote(''); const m = map.current?.m; if (to.box) m?.fitBounds([[to.box[2], to.box[0]], [to.box[3], to.box[1]]], { maxZoom: 13, duration: glide(m, 1200) }); else m?.flyTo({ center: [to.lon, to.lat], zoom: to.zoom || 11, duration: glide(m, 1200) }) }
   // One box for places and things: a place moves the map, anything else
   // searches what's in view.
   const search = async (e) => {
