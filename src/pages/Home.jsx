@@ -510,6 +510,12 @@ export default function Home() {
     <div className="page home2 home3">
       <SiteNote place="home" />
       <AskHere place="home" />
+      {/* At the top of Home, so it's easy to find (David, Jan 2). */}
+      <Link to="/report" state={{ from: '/home' }} className="report-strip">
+        <Icon name="flag" size={15} />
+        <span>Something not working?</span>
+        <b>Report a problem</b>
+      </Link>
       <Hero user={user} city={city} home={away ? profile.city : null} onHome={() => setPlace(null)} me={user ? <YourSpace inHero /> : null} counts={{
         scope, setScope, country: countryName(countryCode),
         events: allEvents.filter((e) => (scope === 'country' ? e.format !== 'online' && inScope(e) : eventInCity(e, city, countryCode))).length,

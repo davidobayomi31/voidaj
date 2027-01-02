@@ -7,7 +7,7 @@ import { SOCIAL } from './social.js'
 
 // Pages a link may go to: the first part of the address. A link to anything
 // else would quietly land on Home, so it's refused.
-export const FOOTER_PAGES = ['home', 'about', 'accessibility', 'terms', 'privacy', 'guide', 'explore', 'map', 'communities', 'events', 'jobs', 'services', 'businesses', 'tickets', 'adverts', 'suggestions', 'badges', 'invite', 'settings', 'saved', 'notifications', 'auth', 'event', 'community', 'business', 'post', 'tag', 'u', 'add']
+export const FOOTER_PAGES = ['home', 'about', 'accessibility', 'terms', 'privacy', 'guide', 'explore', 'map', 'communities', 'events', 'jobs', 'services', 'businesses', 'tickets', 'adverts', 'suggestions', 'badges', 'invite', 'settings', 'saved', 'notifications', 'auth', 'event', 'community', 'business', 'post', 'tag', 'u', 'add', 'report']
 export const WHO = ['all', 'members', 'visitors']
 
 const link = (label, to, who = 'all') => ({ label, to, who, on: true })
@@ -28,7 +28,7 @@ export const FOOTER = {
     // wait, hidden, until there is something behind them.
     { id: 'company', title: 'Company', on: true, links: [link('About VOIDAJ', '/about'), later('Our Vision'), link('Contact Us', '/about#contact'), link('Official Updates', '/about#follow'), later('Careers'), later('Partnerships'), later('Press & Media')] },
     { id: 'discover', title: 'Discover', on: true, links: [link('Explore', '/explore'), link('Map', '/map'), link('Communities', '/communities'), link('Events', '/events'), link('Jobs & Services', '/jobs'), link('Businesses & Skills', '/businesses')] },
-    { id: 'support', title: 'Help & Support', on: true, links: [link('Help Centre', '/about#help'), link('Getting Started', '/guide'), link('Account Recovery', '/auth?mode=forgot', 'visitors'), link('Contact Support', `mailto:${CONTACT_EMAIL}`), link('Report a Problem', '/settings/help', 'members'), later('System Status')] },
+    { id: 'support', title: 'Help & Support', on: true, links: [link('Help Centre', '/about#help'), link('Getting Started', '/guide'), link('Account Recovery', '/auth?mode=forgot', 'visitors'), link('Contact Support', `mailto:${CONTACT_EMAIL}`), link('Report a Problem', '/report'), later('System Status')] },
     { id: 'safety', title: 'Trust & Safety', on: true, links: [link('Community Guidelines', '/terms#charter'), link('Verification & VOIDAJ ID', '/terms#verification'), later('Safety & Fraud Prevention'), link('Reports & Appeals', '/terms#enforcement'), link('Accessibility', '/accessibility')] },
     { id: 'legal', title: 'Legal', on: true, links: [link('Terms of Service', '/terms'), link('Privacy Policy', '/privacy'), link('Cookie Policy', '/privacy#cookies'), later('Cookie Preferences'), link('Data & Privacy Rights', '/privacy#rights'), later('Refund & Cancellation Policy')] },
     { id: 'access', title: 'Access & Payments', on: true, links: [link('Join or Sign In', '/auth', 'visitors'), link('Pro & Prime', '/settings/plan', 'members'), link('Individual Purchases', '/settings/plan', 'members'), link('Promotions & Advertising', '/adverts', 'members'), link('Event Ticketing', '/tickets', 'members'), link('Payment Safety', '/terms#payments')] },

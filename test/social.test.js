@@ -53,6 +53,8 @@ describe('Sign in with Google', () => {
       const back = await signInWithGoogle(agent)
       expect(back.status).toBe(302)
       expect(back.headers.location).toMatch(/\/welcome$/)
+      // The Google button gets the "Last used" tag next time.
+      expect(back.headers['set-cookie'].join('\n')).toContain('voidaj_last_signin=google')
 
       const me = (await agent.get('/api/auth/me')).body.user
       expect(me).toMatchObject({ name: 'Ada Lovelace', email, hasPassword: false, linked: { google: true, apple: false } })

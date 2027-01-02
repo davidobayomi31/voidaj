@@ -60,6 +60,7 @@ const Accessibility = lazy(() => import('./pages/Accessibility.jsx'))
 const Activity = lazy(() => import('./pages/Activity.jsx'))
 const Year = lazy(() => import('./pages/Year.jsx'))
 const Guide = lazy(() => import('./pages/Guide.jsx'))
+const Report = lazy(() => import('./pages/Report.jsx'))
 const NewEventPage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.NewEventPage })))
 const NewAdvertPage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.NewAdvertPage })))
 const NewJobPage = lazy(() => import('./pages/Create.jsx').then((m) => ({ default: m.NewJobPage })))
@@ -342,6 +343,9 @@ function ProfileMenu({ inSide = false, inBar = false }) {
   // button couldn't be tapped (found by e2e/account.spec.js, Dec 23).
   const signOut = <button key="out" type="button" role="menuitem" className="danger" onClick={async () => { setOpen(false); if (await askConfirm({ title: 'Sign out of VOIDAJ?', body: 'You’ll need your password or a sign-in code to come back.', confirm: 'Sign out', danger: true })) logout() }}><Icon name="log-out" size={16} /> Sign out</button>
   const settings = <Link key="settings" role="menuitem" to="/settings"><Icon name="settings" size={16} /> Settings</Link>
+  // "Something not working?" from wherever they are (David, Jan 2). The page
+  // they're on goes with the report.
+  const report = <Link key="report" role="menuitem" to="/report" state={{ from: location.pathname }}><Icon name="flag" size={16} /> Report a problem</Link>
   // Computer menu (Nuel, Dec 20: "Take those out"): no My Communities / Jobs /
   // Businesses / Services / Notifications, which the side nav already has.
   const extra = [
@@ -350,6 +354,7 @@ function ProfileMenu({ inSide = false, inBar = false }) {
     <Link key="year" role="menuitem" to="/year" onClick={() => setOpen(false)}><Icon name="globe" size={16} /> Your year on VOIDAJ</Link>,
     <Link key="guide" role="menuitem" to="/guide" onClick={() => setOpen(false)}><Icon name="search" size={16} /> Where do I find…?</Link>,
     <button key="tour" type="button" role="menuitem" onClick={() => { setOpen(false); startTour() }}><Icon name="compass" size={16} /> Take the tour</button>,
+    report,
     settings,
     signOut,
   ].filter(Boolean)
@@ -386,7 +391,7 @@ function ProfileMenu({ inSide = false, inBar = false }) {
                 ? <Link key={m.key} to={m.to} className="me-tile"><span className="me-tile-icon"><Icon name={m.icon} size={19} /></span>{m.short}</Link>
                 : <button key={m.key} type="button" className="me-tile" onClick={m.onClick}><span className="me-tile-icon"><Icon name={m.icon} size={19} /></span>{m.short}</button>)}
             </nav>
-            <div className="me-sheet-list" role="menu">{settings}{signOut}</div>
+            <div className="me-sheet-list" role="menu">{report}{settings}{signOut}</div>
           </div>
         </div>,
         document.body,
@@ -703,6 +708,7 @@ export default function App() {
               <Route path="/activity" element={<Activity />} />
               <Route path="/year" element={<Year />} />
               <Route path="/guide" element={<Guide />} />
+              <Route path="/report" element={<Report />} />
               {/* Unknown or retired paths (e.g. the old /discover) land on Home. */}
               <Route path="*" element={<Navigate to="/home" replace />} />
             </Routes>

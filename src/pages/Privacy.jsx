@@ -12,7 +12,7 @@ import { LegalPage, Section } from '../components/LegalPage.jsx'
 
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy policy" updated="23 December 2026">
+    <LegalPage title="Privacy policy" updated="2 January 2027">
       <p>
         This explains what VOIDAJ collects, who can see it, who else it reaches, and
         what you can do about it. It describes how the service actually behaves today,
@@ -156,10 +156,12 @@ export default function Privacy() {
       </Section>
 
       <Section id="cookies" title="Cookies">
-        <p>VOIDAJ sets two cookies, both necessary to sign you in. There are no advertising or tracking cookies, which is why there is no cookie banner.</p>
+        <p>VOIDAJ’s cookies are all for signing in. There are no advertising or tracking cookies, which is why there is no cookie banner.</p>
         <ul>
           <li><strong>is_token</strong> — keeps you signed in for 30 days. Not readable by scripts.</li>
           <li><strong>vj_oauth_state</strong> — a ten-minute security check during Google or Apple sign-in, deleted as soon as you come back.</li>
+          <li><strong>voidaj_last_signin</strong> — which button you signed in with last (email, Google or Apple), so it can be marked “Last used”. Kept for a year.</li>
+          <li><strong>voidaj_admin2</strong> — VOIDAJ’s own admins only: remembers a device that has confirmed the emailed admin code.</li>
         </ul>
         <p>Your browser also stores small preferences locally: the theme you picked (light, dark or system), whether you closed the adverts panel, and — briefly, while you sign up — that you ticked the age box and the invite code you entered, which are cleared once your account exists.</p>
       </Section>

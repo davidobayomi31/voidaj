@@ -74,28 +74,37 @@ export const LIMITS = [
 const DEFAULT_POLICIES = [
   ['privacy', 'Privacy and personal data', 'What we collect (account details, what you post, sign-in records), why, and who sees it. See the Privacy Policy page for the full text.'],
   ['retention', 'Data retention', `Public timeline posts move to the owner's archive after ${POST_LIFESPAN_DAYS} days. Unfinished uploads are removed after 24 hours. Verification documents are deleted once a decision is made. Deleted accounts are removed from public view straight away.`],
-  ['security', 'Security measures', 'Passwords are hashed with bcrypt. Sessions are signed, httpOnly cookies. Sign-in and password-reset attempts are rate-limited. Admins confirm a 6-digit emailed code before the dashboard opens. Payment details never touch VOIDAJ servers (Paystack holds them).'],
-  ['cookies', 'Cookies', 'One sign-in cookie (needed to stay signed in) and one for the admin dashboard. No advertising or tracking cookies. Visit counts use Vercel Analytics, which sets no cookies.'],
+  ['security', 'Security measures', 'Passwords are hashed with bcrypt. Sessions are signed, httpOnly cookies. Sign-in and password-reset attempts are rate-limited. Admins confirm a 6-digit emailed code the first time they open the dashboard on a device. Payment details never touch VOIDAJ servers (Paystack holds them).'],
+  ['cookies', 'Cookies', 'One sign-in cookie (needed to stay signed in), one that remembers which sign-in button you used last, and one for the admin dashboard. No advertising or tracking cookies. Visit counts use Vercel Analytics, which sets no cookies.'],
   ['payments', 'Payments', 'Quick Job payments go through Paystack and are split straight to the worker. VOIDAJ takes no cut and never holds the money.'],
 ]
 
 // ── Two-step sign-in for admins (Nuel's security checklist, Dec 6) ──
 // Before the admin dashboard answers, an admin confirms a 6-digit code sent
-// to their email. A signed cookie then keeps them in for 12 hours.
+// to their email. Asked once on each device (David, Jan 2): a signed cookie
+// remembers that device for that account, and is renewed whenever it's used.
+// Changing the password or signing out other devices raises token_version,
+// which makes every device ask again.
 // On whenever email can be sent (a code nobody receives would lock admins
 // out); ADMIN_TWO_STEP=off turns it off, =on forces it.
 const SECRET = () => process.env.JWT_SECRET || 'voidaj-dev-secret-change-me'
 const TWO_STEP_COOKIE = 'voidaj_admin2'
-const TWO_STEP_MS = 12 * 3600 * 1000
+// 400 days is the longest a browser keeps any cookie.
+const TWO_STEP_MS = 400 * 24 * 3600 * 1000
 export const twoStepOn = () => process.env.ADMIN_TWO_STEP === 'on' || (process.env.ADMIN_TWO_STEP !== 'off' && guard.emailReady())
 const sign = (v) => crypto.createHmac('sha256', SECRET()).update(v).digest('hex')
+const deviceSig = (userId, version, exp) => sign(`device.${userId}.${version || 0}.${exp}`)
 export function twoStepPassed(req) {
   if (!twoStepOn()) return true
   const raw = String(req.cookies?.[TWO_STEP_COOKIE] || '')
   const [userId, exp, sig] = raw.split('.')
   if (!userId || userId !== req.userId || !(Number(exp) > now())) return false
-  const want = sign(`${userId}.${exp}`)
+  const want = deviceSig(userId, req.userRow?.token_version, exp)
   return sig?.length === want.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))
+}
+function rememberDevice(req, res) {
+  const exp = now() + TWO_STEP_MS
+  res.cookie(TWO_STEP_COOKIE, `${req.userId}.${exp}.${deviceSig(req.userId, req.userRow.token_version, exp)}`, { httpOnly: true, sameSite: 'lax', secure: !!process.env.VERCEL || process.env.NODE_ENV === 'production', maxAge: TWO_STEP_MS, path: '/' })
 }
 
 // What someone can write to us about. An appeal can be sent signed out,
@@ -103,7 +112,12 @@ export function twoStepPassed(req) {
 const SUPPORT_KINDS = ['problem', 'question', 'idea', 'payment', 'data', 'appeal']
 export function dec18Routes(app, { err, requireAdmin, cleanMediaLinks }) {
   // ── Two-step ──
-  app.get('/api/admin/two-step', requireAuth, requireAdmin, (req, res) => res.json({ on: twoStepOn(), passed: twoStepPassed(req) }))
+  app.get('/api/admin/two-step', requireAuth, requireAdmin, (req, res) => {
+    const passed = twoStepPassed(req)
+    // Opening the dashboard keeps a known device known.
+    if (passed && twoStepOn()) rememberDevice(req, res)
+    res.json({ on: twoStepOn(), passed })
+  })
   app.post('/api/admin/two-step/send', requireAuth, requireAdmin, async (req, res) => {
     if (await guard.over(`2step:${req.userId}`, { max: 5, windowMs: 15 * 60 * 1000 })) return err(res, 429, 'Too many codes. Wait a few minutes.')
     await guard.record(`2step:${req.userId}`)
@@ -121,9 +135,8 @@ export function dec18Routes(app, { err, requireAdmin, cleanMediaLinks }) {
     if (!(await guard.takeTry('admin_codes', 'user_id', req.userId, 'code_hash', row.code_hash))) return err(res, 429, 'Too many wrong codes. Send a new one.')
     if (sign(String(req.body?.code || '').replace(/\D/g, '')) !== row.code_hash) return err(res, 400, 'That code isn’t right.')
     await q.run('DELETE FROM admin_codes WHERE user_id = ?', req.userId)
-    const exp = now() + TWO_STEP_MS
-    res.cookie(TWO_STEP_COOKIE, `${req.userId}.${exp}.${sign(`${req.userId}.${exp}`)}`, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: TWO_STEP_MS, path: '/' })
-    await audit(req, 'admin.two_step', 'confirmed sign-in code')
+    rememberDevice(req, res)
+    await audit(req, 'admin.two_step', 'confirmed sign-in code, device remembered')
     res.json({ ok: true })
   })
 
