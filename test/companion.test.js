@@ -1,79 +1,94 @@
 import { describe, it, expect, vi, beforeAll } from 'vitest'
+import fs from 'fs'
+import { TOPICS, matchTopics } from '../src/guide-topics.js'
 
 // Pretend a Claude API key is configured, and replace the SDK with a fake
-// whose reply we control. This lets the test check what the server does with
-// the model's answer, without calling a real model.
+// whose reply we control, so the test can see what's sent and check what the
+// server does with the answer without calling a real model.
 const fake = vi.hoisted(() => {
   process.env.ANTHROPIC_API_KEY = 'test-key'
-  return { reply: null, fail: false }
+  return { reply: null, fail: false, sent: [] }
 })
 
 vi.mock('@anthropic-ai/sdk', () => ({
   default: class {
     messages = {
-      create: async () => {
+      create: async (request) => {
+        fake.sent.push(request)
         if (fake.fail) throw new Error('upstream outage')
-        return { content: [{ type: 'text', text: JSON.stringify(fake.reply) }] }
+        return { content: [{ type: 'text', text: typeof fake.reply === 'string' ? fake.reply : JSON.stringify(fake.reply) }] }
       },
     }
   },
 }))
 
 const { app, request, signUp } = await import('./helpers.js')
-const { q } = await import('../server/db.js')
 
-describe('AI companion', () => {
-  let realCommunity
-  let me // the companion answers signed-in members only: asking it sends
-         // other members' post snippets to the model, so it isn't open to all.
+const number = (title) => TOPICS.findIndex((t) => t.title === title) + 1
 
-  beforeAll(async () => {
-    await request(app).get('/api/communities') // first request creates the schema and seed data
-    realCommunity = await q.get('SELECT id FROM communities ORDER BY id LIMIT 1')
-    me = (await signUp()).agent
+describe('the Companion', () => {
+  let me
+  const ask = (message, who = me) => who.agent.post('/api/companion').send({ message })
+
+  beforeAll(async () => { me = await signUp('Quintessa Wanderer') })
+
+  it('is for members', async () => {
+    expect((await request(app).post('/api/companion').send({ message: 'tickets' })).status).toBe(401)
+    expect((await ask('   ')).status).toBe(400)
   })
 
-  it('turns away anyone who is not signed in', async () => {
-    const res = await request(app).post('/api/companion').send({ message: 'farming' })
-    expect(res.status).toBe(401)
-  })
-
-  it('asks for a message when the input is empty', async () => {
-    const res = await me.post('/api/companion').send({ message: '   ' })
-    expect(res.status).toBe(400)
-  })
-
-  it('drops anything the model invents and keeps only items that exist in the database', async () => {
+  it('shows the places Claude picked from the list, and nothing it made up', async () => {
     fake.fail = false
-    fake.reply = {
-      message: 'Here you go.',
-      communities: [
-        { id: 'made-up-community', because: 'hallucinated' },
-        { id: realCommunity.id, because: 'real' },
-      ],
-      people: [{ id: 'u-made-up', because: 'hallucinated' }],
-      posts: [],
-    }
-    const res = await me.post('/api/companion').send({ message: 'farming' })
+    fake.reply = { message: 'They’re under Tickets.', places: [number('See my tickets'), 999, 0, 'x', number('See my tickets')] }
+    const res = await ask('where are my tickets')
     expect(res.status).toBe(200)
     expect(res.body.source).toBe('llm')
-
-    const ids = res.body.sections.flatMap((s) => s.results.map((r) => r.item.id))
-    expect(ids).toEqual([realCommunity.id])
+    expect(res.body.reply).toBe('They’re under Tickets.')
+    expect(res.body.places).toEqual([{ title: 'See my tickets', how: TOPICS[number('See my tickets') - 1].how, to: '/tickets', tour: false }])
   })
 
-  it('falls back to the rule-based engine when the model call fails', async () => {
+  it('sends the question and the list of places, and nothing about the member', async () => {
+    fake.sent.length = 0
+    fake.reply = { message: 'Here.', places: [] }
+    await ask('how do I change my password?')
+    const [sent] = fake.sent
+    expect(sent.messages).toEqual([{ role: 'user', content: 'how do I change my password?' }])
+    expect(JSON.stringify(sent)).not.toContain('Quintessa')
+    expect(JSON.stringify(sent)).not.toContain(me.user.id)
+  })
+
+  it('cuts a very long question short', async () => {
+    fake.sent.length = 0
+    await ask('a'.repeat(5000))
+    expect(fake.sent[0].messages[0].content).toHaveLength(1000)
+  })
+
+  it('matches the words instead when Claude fails or answers badly', async () => {
+    for (const [fail, reply] of [[true, null], [false, 'no braces here']]) {
+      fake.fail = fail; fake.reply = reply
+      const res = await ask('how do I change my password?')
+      expect(res.body.source).toBe('rules')
+      expect(res.body.places[0].to).toBe('/settings/account')
+    }
     fake.fail = true
-    const res = await me.post('/api/companion').send({ message: 'tech startups' })
-    expect(res.status).toBe(200)
-    expect(res.body.source).toBe('rules')
+    const lost = await ask('zzqx')
+    expect(lost.body.places.map((p) => p.to)).toEqual(['/report'])
+  })
+})
+
+describe('the list of places', () => {
+  it('only points at pages the site has', () => {
+    const routes = new Set([...fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8').matchAll(/path="\/([^"/:]*)/g)].map((m) => m[1]))
+    for (const t of TOPICS.filter((x) => !x.tour)) expect(routes, t.title).toContain(t.to.slice(1).split(/[/?]/)[0])
   })
 
-  it('falls back when the model returns something that is not JSON', async () => {
-    fake.fail = false
-    fake.reply = undefined // JSON.stringify(undefined) gives no text at all
-    const res = await me.post('/api/companion').send({ message: 'music' })
-    expect(res.body.source).toBe('rules')
+  it('finds the right place for the questions it suggests', () => {
+    const first = (q) => matchTopics(q)[0]?.title
+    expect(first('How do I change my password?')).toBe('Change my password or email')
+    expect(first('Where are my tickets?')).toBe('See my tickets')
+    expect(first('How do I post a job?')).toBe('Find a job or hire someone')
+    expect(first('How do I get verified?')).toBe('Get verified (VOIDAJ ID)')
+    expect(first('Something isn’t working')).toBe('Report a problem with the site')
   })
 })
 
@@ -85,8 +100,8 @@ describe('the daily limit', () => {
     process.env.RATE_LIMITS = 'on'
     try {
       fake.fail = false
-      fake.reply = { message: 'Here you go', communities: [], people: [], posts: [] }
-      const ask = (who) => who.agent.post('/api/companion').send({ message: 'Who is nearby?' })
+      fake.reply = { message: 'Here you go', places: [] }
+      const ask = (who) => who.agent.post('/api/companion').send({ message: 'Where are my tickets?' })
       const answers = await Promise.all(Array.from({ length: 30 }, () => ask(asker)))
       expect(answers.filter((r) => r.status === 200).length).toBeLessThanOrEqual(20)
       let last = await ask(asker)
@@ -97,4 +112,3 @@ describe('the daily limit', () => {
     } finally { if (was === undefined) delete process.env.RATE_LIMITS; else process.env.RATE_LIMITS = was }
   })
 })
-

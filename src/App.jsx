@@ -554,7 +554,7 @@ function SideNav() {
         )}
       </div>
       <div className="sidenav-foot">
-        {FEATURES.companion && (
+        {FEATURES.companion && user && (
           <button className="sidenav-companion" onClick={() => setAssistantOpen(true)} title="Companion">
             <Eagle size={24} /> <span>Companion</span>
           </button>

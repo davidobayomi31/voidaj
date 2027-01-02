@@ -3624,13 +3624,8 @@ dec18Routes(app, { err, requireAdmin, cleanMediaLinks })
 globeRoutes(app)
 registerUsernameAdmin(app)
 
-// ── Companion ────────────────────────────────────────────────────────
-// Signed-in only. When ANTHROPIC_API_KEY is set this sends the asker's
-// first name, interests, goals and communities — plus the titles and first
-// 120 characters of the 20 newest posts, by anyone — to Anthropic
-// (server/companion.js). That is other members' writing, so it is not
-// something a passer-by should be able to trigger. Without the key nothing
-// leaves the server and the local keyword engine answers instead.
+// Members only: each question can cost money, and is counted against them.
+// Only the question is sent on (server/companion.js).
 app.post('/api/companion', requireAuth, async (req, res) => {
   // A question, not a book: a very long one costs as much as many.
   const message = (req.body?.message || '').toString().slice(0, 1000)
@@ -3644,7 +3639,7 @@ app.post('/api/companion', requireAuth, async (req, res) => {
     // Checked again once counted, so many sent at once can't all get through.
     if (await guard.over(key, { ...limit, max: limit.max + 1 })) return err(res, 429, full)
   }
-  const reply = await companionReply(message, req.userRow)
+  const reply = await companionReply(message)
   res.json(reply)
 })
 

@@ -884,7 +884,7 @@ function Help() {
       </Block>
 
       {FEATURES.companion && (
-        <Block title="Contact support" sub="For quick questions about how Voidaj works, the Companion can usually answer straight away.">
+        <Block title="Can’t find something?" sub="The Companion can point you to it.">
           <button className="btn brand-outline small" onClick={() => setAssistantOpen(true)}><Eagle size={18} /> Ask the Companion</button>
         </Block>
       )}
