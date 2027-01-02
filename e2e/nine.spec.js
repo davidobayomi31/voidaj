@@ -116,11 +116,13 @@ test('handing over: an owner offers a business page and the other person takes i
   await ctx.close()
 })
 test('handing over: the team sees the ones with money in them', async ({ page }) => {
-  await founder(page)
+  const a = await founder(page)
   const id = `ho-${unique()}`
   await sql(`INSERT INTO handovers (id, kind, item_id, title, from_id, to_id, status, reasons, created_at, expires_at)
-    SELECT $1, 'event', $1, $2, (SELECT id FROM users ORDER BY id LIMIT 1), (SELECT id FROM users ORDER BY id DESC LIMIT 1), 'review', '["3 tickets are already bought or being paid for"]', $3, $3`, [id, `Party ${id}`, Date.now()])
+    SELECT $1, 'event', $1, $2, (SELECT id FROM users WHERE email <> $4 ORDER BY id LIMIT 1), (SELECT id FROM users WHERE email <> $4 ORDER BY id DESC LIMIT 1), 'review', '["3 tickets are already bought or being paid for"]', $3, $3`, [id, `Party ${id}`, Date.now(), a.email])
   await page.goto('/admin?tab=safety&tool=handovers')
+  // Neither side of it is the founder deciding.
+  expect((await sql('SELECT 1 FROM handovers h JOIN users u ON u.id IN (h.from_id, h.to_id) WHERE h.id = $1 AND u.email = $2', [id, a.email])).rowCount).toBe(0)
   const row = page.locator('.handover-decide', { hasText: `Party ${id}` })
   await expect(row).toContainText('3 tickets are already bought')
   await shot(page, 'nine-handover-admin', true)
