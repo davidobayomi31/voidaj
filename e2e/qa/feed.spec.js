@@ -179,14 +179,16 @@ test('a line marks where posts you’ve already seen start', async ({ page, brow
   await expect(card(page, `seen one ${u}`)).toHaveCount(1)
   await card(page, `seen one ${u}`).evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
   await page.waitForTimeout(2200)
-  await make(o.page, `new one ${u}`, { audience: 'city' })
-  for (const name of [/For You/, /Nearby/]) {
+  for (const name of ['For You', 'Nearby']) {
     await home(page); await tab(page, name).click(); await ready(page)
+    // Made after the page opened and brought in by tapping Home. One already on
+    // screen counts as seen after a second, so a slow run would see it too soon.
+    await make(o.page, `new on ${name} ${u}`, { audience: 'city' })
+    await page.getByRole('link', { name: /^Home$/ }).filter({ visible: true }).first().click()
+    await expect(card(page, `new on ${name} ${u}`)).toHaveCount(1)
     await expect(line).toHaveCount(1)
-    const at = async (l) => (await l.boundingBox()).y
-    const [fresh, mark, seen] = [await at(card(page, `new one ${u}`)), await at(line), await at(card(page, `seen one ${u}`))]
-    expect(fresh, 'the new post is above the line').toBeLessThan(mark)
-    expect(mark, 'the seen one is below it').toBeLessThan(seen)
+    const order = await page.locator('.feed-list').evaluate((list, want) => [...list.children].map((el) => want.find((w) => el.textContent.includes(w))).filter(Boolean), [`new on ${name} ${u}`, 'Posts you’ve already seen', `seen one ${u}`])
+    expect(order, 'new, then the line, then seen').toEqual([`new on ${name} ${u}`, 'Posts you’ve already seen', `seen one ${u}`])
   }
   await o.ctx.close()
 })
