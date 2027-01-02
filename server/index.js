@@ -3632,8 +3632,18 @@ registerUsernameAdmin(app)
 // something a passer-by should be able to trigger. Without the key nothing
 // leaves the server and the local keyword engine answers instead.
 app.post('/api/companion', requireAuth, async (req, res) => {
-  const message = (req.body?.message || '').toString()
+  // A question, not a book: a very long one costs as much as many.
+  const message = (req.body?.message || '').toString().slice(0, 1000)
   if (!message.trim()) return err(res, 400, 'Ask me something.')
+  const key = `companion:${req.userId}`
+  const limit = guard.LIMITS.companion
+  const full = `That’s ${limit.max} questions in a day. Ask the Companion again tomorrow.`
+  if (await guard.over(key, limit)) return err(res, 429, full)
+  if (guard.limitsOn()) {
+    await guard.record(key)
+    // Checked again once counted, so many sent at once can't all get through.
+    if (await guard.over(key, { ...limit, max: limit.max + 1 })) return err(res, 429, full)
+  }
   const reply = await companionReply(message, req.userRow)
   res.json(reply)
 })
