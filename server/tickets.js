@@ -85,7 +85,19 @@ async function issue(t, { eventId, typeId, quantity, userId, purchaseId }) {
     ON CONFLICT (event_id, user_id) DO UPDATE SET status = 'going'`, eventId, userId, now())
 }
 sells('ticket', {
-  fulfil: (t, p, meta) => issue(t, { eventId: p.item_id, typeId: meta.typeId, quantity: meta.quantity, userId: p.user_id, purchaseId: p.id }),
+  lock: (t, p) => t.get('SELECT id FROM events WHERE id = ? FOR UPDATE', p.item_id),
+  // A payment can arrive after its places were let go: an old payment page,
+  // a second try, or more than half an hour. Then there has to be room still.
+  fulfil: async (t, p, meta) => {
+    if (p.was !== 'pending' || Number(p.created_at) <= now() - HOLD_MS) {
+      const ev = await t.get('SELECT capacity FROM events WHERE id = ?', p.item_id)
+      const type = await t.get('SELECT quantity FROM event_ticket_types WHERE id = ?', meta.typeId)
+      const taken = await takenFor(t, p.item_id)
+      const left = Math.min(type?.quantity == null ? Infinity : type.quantity - (taken.by[meta.typeId] || 0), ev?.capacity ? ev.capacity - taken.all : Infinity)
+      if (meta.quantity > left) return false
+    }
+    await issue(t, { eventId: p.item_id, typeId: meta.typeId, quantity: meta.quantity, userId: p.user_id, purchaseId: p.id })
+  },
   after: async (p) => { await joinEventCircle(p.item_id, p.user_id) },
 })
 
@@ -171,8 +183,8 @@ export function ticketRoutes(app) {
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_PER_ORDER) return err(res, 400, `You can get up to ${MAX_PER_ORDER} at a time.`)
     if (type.kind === 'group' && quantity < GROUP_MIN) return err(res, 400, `Group tickets are for ${GROUP_MIN} people or more.`)
     if (ev.invite_only && !(await eventRole(ev, req.userId))) {
-      const r = await q.get('SELECT status FROM event_rsvps WHERE event_id = ? AND user_id = ?', ev.id, req.userId)
-      if (!['invited', 'going'].includes(r?.status)) return err(res, 403, 'This event is invite only. Ask to join first; you can get a ticket once the host says yes.')
+      const r = await q.get('SELECT status, approved FROM event_rsvps WHERE event_id = ? AND user_id = ?', ev.id, req.userId)
+      if (!r?.approved && !['invited', 'going'].includes(r?.status)) return err(res, 403, 'This event is invite only. Ask to join first; you can get a ticket once the host says yes.')
     }
     if (await guard.over(`ticket:${req.userId}`, { max: 20, windowMs: 3600000 })) return err(res, 429, 'That’s a lot of attempts. Try again in a while.')
     await guard.record(`ticket:${req.userId}`)

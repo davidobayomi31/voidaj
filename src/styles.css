@@ -1702,6 +1702,14 @@ html.pref-reduce-motion *, html.pref-reduce-motion *::before, html.pref-reduce-m
 .job-filter button { display: inline-flex; align-items: center; gap: 5px; }
 .job-sheet { max-width: 540px; }
 .job-sheet h2.card-title { font-size: 19px; }
+.job-sheet-title { flex: 1; min-width: 0; }
+/* On a phone the title gets its own line: beside the photo and three buttons
+   a long one was a column a few letters wide. */
+@media (max-width: 480px) {
+  .job-sheet .job-card-head { flex-wrap: wrap; }
+  .job-sheet .job-card-head > :first-child { margin-right: auto; }
+  .job-sheet .job-sheet-title { order: 1; flex-basis: 100%; }
+}
 .job-facts { list-style: none; display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 13.5px; color: var(--text-dim); }
 .job-facts li { display: inline-flex; align-items: center; gap: 5px; }
 

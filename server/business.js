@@ -129,6 +129,8 @@ async function serializeBusiness(row, viewerId, { full = false } = {}) {
     followers: followers?.n || 0, isFollowing: !!following,
     rating: { count: rating?.n || 0, avg: rating?.avg ? Math.round(rating.avg * 10) / 10 : null },
     listingsCount: listings.length + services.length, promoted: promoted.size > 0, createdAt: row.created_at,
+    // What's listed, so a search can find the business by it.
+    offers: [...listings, ...services].map((l) => l.title),
     ...(looks.businessStyles && row.style ? { look: row.style } : {}),
     // The first few listings, for cards in lists.
     preview: listings.slice(0, 3).map((l) => serializeListing(l, promoted, { inline: false, country: row.country })),
@@ -245,7 +247,10 @@ export function businessRoutes(app) {
     const where = []; const args = []
     if (CATEGORY_IDS.includes(category)) { where.push('category = ?'); args.push(category) }
     if (city) { where.push('LOWER(city) = LOWER(?)'); args.push(clip(city, 40)) }
-    if (needle) { where.push("(LOWER(name) LIKE ? OR LOWER(description) LIKE ?)"); args.push(`%${needle}%`, `%${needle}%`) }
+    if (needle) {
+      where.push(`(LOWER(name) LIKE ? OR LOWER(description) LIKE ? OR EXISTS (SELECT 1 FROM business_listings l WHERE l.business_id = businesses.id AND LOWER(l.title) LIKE ?))`)
+      args.push(`%${needle}%`, `%${needle}%`, `%${needle}%`)
+    }
     where.push(notBySample('owner_id'))
     // A deleted account's businesses no longer show (Nuel, Dec 20), nor do
     // those of someone suspended or paused.

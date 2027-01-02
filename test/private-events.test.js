@@ -54,6 +54,28 @@ describe('someone who is not a member', () => {
   })
 })
 
+describe('the Stash and the waitlist keep to the same rule', () => {
+  it('names a stashed event only to someone who may open it', async () => {
+    const titles = async (person) => (await person.agent.get(`/api/stash/items?keys=event:${event.id}`)).body.items.map((x) => x.title)
+    expect(await titles(outsider)).toEqual([])
+    expect(await titles(guest)).toEqual([])
+    expect(await titles(member)).toEqual([TITLE])
+  })
+
+  it('does not give a freed place to someone who has left the community', async () => {
+    const leaver = await signUp('Events Waiter')
+    await join(leaver)
+    const made = (await member.agent.post(`/api/communities/${community.id}/events`).send({ title: 'One seat supper', date: day, venue: 'Small room' })).body.event
+    expect((await member.agent.patch(`/api/events/${made.id}`).send({ capacity: 1 })).status).toBe(200)
+    const going = (person) => person.agent.post(`/api/events/${made.id}/rsvp`).send({ status: 'going' })
+    expect((await going(owner)).body.status).toBe('going')
+    expect((await going(leaver)).body.status).toBe('waitlist')
+    await leaver.agent.post(`/api/communities/${community.id}/leave`)
+    await going(owner) // gives the place up
+    expect((await q.get('SELECT status FROM event_rsvps WHERE event_id = ? AND user_id = ?', made.id, leaver.user.id)).status).toBe('waitlist')
+  })
+})
+
 describe('the people it is for', () => {
   it('members, the owner and the VOIDAJ team see it as before', async () => {
     for (const person of [member, owner, admin]) {

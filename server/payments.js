@@ -756,9 +756,11 @@ export function paymentRoutes(app) {
     if (!legalNameOk(legalName)) return err(res, 400, 'Enter your legal name as it’s written on your bank account: first name and surname.')
     const payout = await payoutOf(req.userId)
     if (!payout) return err(res, 400, 'Add your bank account first.')
+    // A bank change that's still waiting takes the new name too, or it would
+    // bring the old one back when it takes effect.
+    await q.run('UPDATE payout_changes SET legal_name = ? WHERE user_id = ? AND applied_at IS NULL AND cancelled_at IS NULL', legalName, req.userId)
     if (legalName === payout.legal_name) return res.json(await mine(req.userId))
     await q.run('UPDATE payout_accounts SET legal_name = ? WHERE user_id = ?', legalName, req.userId)
-    await q.run('UPDATE payout_changes SET legal_name = ? WHERE user_id = ? AND applied_at IS NULL AND cancelled_at IS NULL AND legal_name IS NULL', legalName, req.userId)
     await checkBankName(req.userId, payout.account_name, legalName, req.userRow.name)
     res.json(await mine(req.userId))
   })
@@ -990,8 +992,11 @@ async function chargeback(event, data) {
     return
   }
   const open = event !== 'charge.dispute.resolve'
-  await q.run('UPDATE job_payments SET chargeback_at = COALESCE(chargeback_at, ?), chargeback_status = ? WHERE id = ?',
-    now(), open ? 'open' : `resolved:${String(data?.resolution || data?.status || '').slice(0, 40)}`, p.id)
+  const dispute = String(data?.id || '').slice(0, 40)
+  // A message about a dispute that's already settled can come late or twice.
+  if (open && String(p.chargeback_status || '').startsWith('resolved') && (!dispute || !p.chargeback_id || dispute === p.chargeback_id)) return
+  await q.run('UPDATE job_payments SET chargeback_at = COALESCE(chargeback_at, ?), chargeback_status = ?, chargeback_id = COALESCE(?, chargeback_id) WHERE id = ?',
+    now(), open ? 'open' : `resolved:${String(data?.resolution || data?.status || '').slice(0, 40)}`, dispute || null, p.id)
   await logEvent(null, p.job_id, open ? 'chargeback' : 'chargeback_resolved', String(data?.resolution || data?.status || '').slice(0, 60))
   if (event !== 'charge.dispute.create') return
   await raiseFlag({ userId: p.payer_id, otherId: p.payee_id, jobId: p.job_id, kind: 'chargeback', detail: `The cardholder disputed ${money(Number(p.amount) + Number(p.fee), p.currency)} with their bank. Answer it in the Paystack dashboard with this job’s record.` })
