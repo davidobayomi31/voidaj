@@ -397,7 +397,7 @@ export default function Home() {
     setSeen(seenSnapshot())
     setFeedError('')
     if (!fresh) setFeed(null)
-    api.feed(tab === 'following' ? 'following' : 'foryou')
+    api.feed(tab)
       .then((list) => {
         if (n !== loadNo.current) return
         const ids = new Set((list || []).map((p) => p.id))
@@ -453,7 +453,8 @@ export default function Home() {
   const away = !!homeName && city.toLowerCase() !== homeName.toLowerCase()
   const row = eventsRow(allEvents, { city, country: findCity(city, user?.country || profile.country)?.country || user?.country || 'NG', away })
   const here = { ...row, events: row.events.slice(0, 8) }
-  // Nearby: posts for your city and from local communities.
+  // The server picks Nearby's posts. This also keeps a post made here that
+  // isn't local from showing on that tab.
   const shown = feed && (tab === 'nearby'
     ? feed.filter((p) => p.audience === 'city' || (p.community && findCommunity(p.community.id)?.scope !== 'global'))
     : feed)

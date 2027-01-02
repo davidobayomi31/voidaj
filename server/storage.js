@@ -226,7 +226,8 @@ export async function startUpload({ type, size, folder, ownerId, fallback = fals
   // (Nuel, Dec 20: "Couldn't save that file" on ads and profile photos).
   if (r2Ready() && !fallback) {
     const key = newKey(folder, type)
-    return { mode: 'direct', uploadUrl: r2Link('PUT', key, 600, { 'content-type': type }), src: r2Prefix() + key, type }
+    // The size is signed too, so the bucket refuses a file bigger than it said.
+    return { mode: 'direct', uploadUrl: r2Link('PUT', key, 600, { 'content-type': type, 'content-length': size }), src: r2Prefix() + key, type }
   }
   if (storageReady() && !fallback) {
     const key = newKey(folder, type)

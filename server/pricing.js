@@ -125,10 +125,14 @@ export async function ticketShare(subtotal, ev) {
 // ── Buying ───────────────────────────────────────────────────────────
 // One row per checkout. What the purchase is for happens in `fulfil`, in the
 // same transaction that marks it paid, so it can't be paid and not given, or
-// given twice when Paystack repeats itself.
+// given twice when Paystack repeats itself. `fulfil` gives back false when
+// there's nothing left to give, and the money is then marked to go back.
+// `after` runs once that's saved, and again by the hourly job if it failed, so
+// it has to be safe to repeat.
 const FULFIL = {}
 const AFTER = {}
-export function sells(kind, { fulfil, after }) { FULFIL[kind] = fulfil; if (after) AFTER[kind] = after }
+const LOCK = {}
+export function sells(kind, { fulfil, after, lock }) { FULFIL[kind] = fulfil; if (after) AFTER[kind] = after; if (lock) LOCK[kind] = lock }
 
 export async function checkout(req, { kind, itemId = '', payeeId = null, amount, fee = 0, share = 0, currency = 'NGN', meta = {}, back, subaccount, label, runner }) {
   if (!chargeable(currency)) throw Object.assign(new Error('You can’t pay in your currency yet.'), { status: 503 })
@@ -171,14 +175,34 @@ async function settlePurchase(reference, data) {
   if (!p) return null
   const total = Number(p.amount) + Number(p.fee) + Number(p.share)
   const base = { kind: p.kind, userId: p.user_id, itemId: p.item_id }
-  if (p.status === 'paid') return { ...base, ok: true }
-  if (data?.status !== 'success' || Number(data.amount) !== total || String(data.currency || 'NGN').toUpperCase() !== p.currency) return { ...base, ok: false }
+  if (p.status === 'refund_due') return { ...base, ok: false, soldOut: true }
   const meta = JSON.parse(p.meta || '{}')
+  const finish = async () => {
+    try {
+      await AFTER[p.kind]?.(p, meta, data)
+      await q.run('UPDATE purchases SET after_due = 0 WHERE id = ?', p.id)
+    } catch (e) { console.error('[purchase] after', p.reference, e.message) }
+  }
+  if (p.status === 'paid') {
+    if (p.after_due && data?.status === 'success') await finish()
+    return { ...base, ok: true }
+  }
+  if (data?.status !== 'success' || Number(data.amount) !== total || String(data.currency || 'NGN').toUpperCase() !== p.currency) return { ...base, ok: false }
   let codeFirst = true
+  let gone = false
   const first = await transaction(async (t) => {
-    const r = await t.run("UPDATE purchases SET status = 'paid', paid_at = ?, card_country = ? WHERE id = ? AND status <> 'paid'", now(), String(data.authorization?.country_code || '').slice(0, 2).toUpperCase(), p.id)
-    if (!r.changes) return false
-    await FULFIL[p.kind](t, p, meta)
+    await LOCK[p.kind]?.(t, p)
+    const was = (await t.get('SELECT status FROM purchases WHERE id = ? FOR UPDATE', p.id)).status
+    if (was === 'paid' || was === 'refund_due') return false
+    await t.run("UPDATE purchases SET status = 'paid', paid_at = ?, card_country = ?, after_due = ? WHERE id = ?", now(), String(data.authorization?.country_code || '').slice(0, 2).toUpperCase(), AFTER[p.kind] ? 1 : 0, p.id)
+    if (await FULFIL[p.kind](t, { ...p, was }, meta) === false) {
+      gone = true
+      await t.run("UPDATE purchases SET status = 'refund_due', after_due = 0 WHERE id = ?", p.id)
+      // Shows in Admin → Job disputes → Payment checks until someone has looked.
+      await t.run('INSERT INTO risk_flags (id, user_id, other_id, kind, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)', uid('rf'), p.user_id, p.payee_id, 'sold_out',
+        `${priceText(total, p.currency)} arrived for ${p.label} after the places had gone (reference ${p.reference}). No ticket was issued. Refund it in the Paystack dashboard.`, now())
+      return true
+    }
     if (meta.code) codeFirst = await spendCode(t, p, meta.code)
     // The founders' books: what VOIDAJ earned and what Paystack took. A
     // ticket's price is the host's money, so only VOIDAJ's share counts.
@@ -190,6 +214,16 @@ async function settlePurchase(reference, data) {
     if (earned > 0 && p.kind !== 'ticket') await add(`fee-${p.id}`, 'expense', 'payment_fees', Number(data.fees) > 0 ? Number(data.fees) : paystackFee(total), `Paystack fee, ${p.reference}`)
     return true
   })
+  if (gone) {
+    const buyer = first && await getUserById(p.user_id)
+    if (first) guard.sendMail(teamEmail(), `Refund needed: ${p.label}`, `A ticket payment of ${priceText(total, p.currency)} arrived after the places had gone (reference ${p.reference}). No ticket was issued.\n\nRefund it in the Paystack dashboard. It’s listed in Admin → Job disputes → Payment checks.`).catch(() => {})
+    if (buyer?.email) {
+      const mail = noticeEmail({ subject: `No ticket for ${p.label}: your money is coming back`, name: buyer.name, heading: 'Those places had gone',
+        paragraphs: [`Your payment of ${priceText(total, p.currency)} for ${p.label} arrived after the places were taken, so no ticket was issued. The VOIDAJ team will refund you.`], callout: { label: 'Reference', text: p.reference } })
+      guard.sendMail(buyer.email, mail.subject, mail.text, mail.html).catch(() => {})
+    }
+    return { ...base, ok: false, soldOut: true }
+  }
   if (first) {
     const buyer = await getUserById(p.user_id)
     if (buyer?.email) {
@@ -204,7 +238,7 @@ async function settlePurchase(reference, data) {
     if (p.currency === 'NGN' && card && card !== 'NG' && ['plan', 'slot', 'addon'].includes(p.kind)) {
       guard.sendMail(teamEmail(), 'Naira price paid with a card from another country', `${buyer?.name || 'Someone'} (${buyer?.handle || p.user_id}) bought ${p.label} at the Nigerian price with a card from ${card}.\n\nReference: ${p.reference}. If their account isn’t really in Nigeria, talk to them before their plan ends.`).catch(() => {})
     }
-    await AFTER[p.kind]?.(p, meta, data)
+    await finish()
     if (meta.code) await codePaid(p, meta.code, codeFirst, data)
   }
   return { ...base, ok: true }
@@ -215,7 +249,11 @@ onSettle({
 })
 
 // ── Plans ────────────────────────────────────────────────────────────
-sells('plan', { fulfil: givePlan, after: (p, meta, data) => (meta.renew ? renewalAgreed(p, meta, data) : null) })
+sells('plan', {
+  fulfil: givePlan,
+  // Not again if it was already set up: they may have turned it off since.
+  after: async (p, meta, data) => (meta.renew && !(await q.get('SELECT 1 FROM plan_renewals WHERE user_id = ? AND agreed_at >= ?', p.user_id, p.created_at)) ? renewalAgreed(p, meta, data) : null),
+})
 // How long it lasts was fixed when they pressed Buy. Ones from before Dec 27
 // say `period` instead.
 const lasts = (meta) => meta.days ?? (meta.period === 'once' ? 0 : PERIODS[meta.period] ?? 30)
@@ -279,6 +317,12 @@ onCron(async () => {
         if (d?.status === 'success') await settlePurchase(p.reference, d)
         await q.run('UPDATE purchases SET checks = COALESCE(checks, 0) + 1 WHERE id = ?', p.id)
       } catch (e) { if ([400, 404].includes(e.status)) await q.run('UPDATE purchases SET checks = COALESCE(checks, 0) + 1 WHERE id = ?', p.id) }
+    }
+  }
+  // Paid, but what comes after it failed: do that part again.
+  if (paymentsReady()) {
+    for (const p of await q.all("SELECT reference FROM purchases WHERE status = 'paid' AND after_due = 1 AND paid_at > ? LIMIT 25", now() - 7 * DAY)) {
+      try { await settlePurchase(p.reference, await paystack(`/transaction/verify/${encodeURIComponent(p.reference)}`)) } catch (e) { console.error('[purchase] again', p.reference, e.message) }
     }
   }
   await renewPlans({ priceOf, settle: settlePurchase })

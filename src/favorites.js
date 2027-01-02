@@ -6,7 +6,7 @@
 // own list, and signed-out visitors have one between them.
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { FEATURES } from './features.js'
-import { stashPosts, track } from './api.js'
+import { stashItems, stashPosts, track } from './api.js'
 
 // Until Dec 29 the whole browser shared this one list. The first account to
 // sign in takes it over; until then it stays put and nobody sees it.
@@ -64,35 +64,48 @@ const subscribe = (l) => { listeners.add(l); return () => listeners.delete(l) }
 
 export const useFavorites = () => useSyncExternalStore(subscribe, read)
 
-// Asks the server which saved posts can still be opened. One that can't
+// Asks the server which saved things can still be opened. One that can't
 // (deleted, taken down, followers-only, a block) loses the words copied here
-// but keeps its place, so it comes back if the post does. The rest get their
+// but keeps its place, so it comes back if the thing does. The rest get their
 // current title. If the server can't be asked, nothing changes.
 export const GONE_TITLE = 'This post isn’t available right now'
+const NOUNS = { post: 'post', job: 'listing', event: 'event', community: 'community', person: 'profile', business: 'business page' }
+const goneTitle = (kind) => (kind === 'post' ? GONE_TITLE : `This ${NOUNS[kind]} isn’t available right now`)
+// Events from the app's sample calendar aren't kept on the server.
+const checkable = (f) => !!NOUNS[f.kind] && (f.kind !== 'event' || /^ev[-_]/.test(f.id))
+// Posts have their own question (who may see one is more involved). Either
+// way the answer is a list of { id, title } for what can still be opened.
+const ask = {
+  post: (list) => stashPosts(list.map((f) => f.id)).then((rows) => Array.isArray(rows) && rows.map((r) => ({ ...r, kind: 'post' }))),
+  other: (list) => stashItems(list.map((f) => `${f.kind}:${f.id}`)),
+}
 export async function checkStash() {
   const who = owner
-  const ids = read().filter((f) => f.kind === 'post').map((f) => f.id)
-  for (let i = 0; i < ids.length; i += 50) {
-    const asked = ids.slice(i, i + 50)
-    const posts = await stashPosts(asked).catch(() => null)
-    if (owner !== who) return
-    if (!Array.isArray(posts)) continue
-    const open = new Map(posts.map((p) => [p.id, p.title]))
-    let changed = false
-    const next = read().map((f) => {
-      if (f.kind !== 'post' || !asked.includes(f.id)) return f
-      if (open.has(f.id) ? !f.gone && f.title === open.get(f.id) : f.gone) return f
-      changed = true
-      if (!open.has(f.id)) return { ...f, title: GONE_TITLE, subtitle: '', gone: true }
-      const { gone, ...back } = f
-      return { ...back, title: open.get(f.id) }
-    })
-    if (changed) write(next)
+  const all = read().filter(checkable)
+  for (const [how, ids] of [['post', all.filter((f) => f.kind === 'post')], ['other', all.filter((f) => f.kind !== 'post')]]) {
+    for (let i = 0; i < ids.length; i += 50) {
+      const asked = ids.slice(i, i + 50)
+      const found = await Promise.resolve().then(() => ask[how](asked)).catch(() => null)
+      if (owner !== who) return
+      if (!Array.isArray(found)) continue
+      const open = new Map(found.map((x) => [`${x.kind}:${x.id}`, x.title]))
+      let changed = false
+      const next = read().map((f) => {
+        const key = `${f.kind}:${f.id}`
+        if (!asked.some((a) => same(a, f.kind, f.id))) return f
+        if (open.has(key) ? !f.gone && f.title === open.get(key) : f.gone) return f
+        changed = true
+        if (!open.has(key)) return { ...f, title: goneTitle(f.kind), subtitle: '', gone: true }
+        const { gone, ...back } = f
+        return { ...back, title: open.get(key) }
+      })
+      if (changed) write(next)
+    }
   }
 }
 
-// The list for pages that show the saved words. Posts say "Loading…" until
-// they've been checked, so words that should be gone don't flash up.
+// The list for pages that show the saved words. Everything says "Loading…"
+// until it's been checked, so words that should be gone don't flash up.
 export function useCheckedFavorites() {
   const list = useFavorites()
   const who = useSyncExternalStore(subscribe, () => owner)
@@ -103,7 +116,7 @@ export function useCheckedFavorites() {
     checkStash().finally(() => { if (on) setChecked(who) })
     return () => { on = false }
   }, [who])
-  return who !== undefined && checked === who ? list : list.map((f) => (f.kind === 'post' && !f.gone ? { ...f, title: 'Loading…', subtitle: '' } : f))
+  return who !== undefined && checked === who ? list : list.map((f) => (checkable(f) && !f.gone ? { ...f, title: 'Loading…', subtitle: '' } : f))
 }
 
 export const isFavorite = (list, kind, id) => list.some((f) => same(f, kind, id))

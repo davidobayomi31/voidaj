@@ -253,6 +253,7 @@ export function EventCard({ event, shared = [], source, because }) {
 // full thread. Resolves its community from the catalog when not given one.
 export function PostCard({ post, community, because }) {
   const comm = community || findCommunity(post.communityId)
+  const { user } = useApp()
   return (
     <div className="card post-card card-link">
       <div className="post-card-row">
@@ -273,7 +274,7 @@ export function PostCard({ post, community, because }) {
             <Link to={`/post/${post.id}`} className="post-stat">
               <Icon name="chat" size={14} /> {post.commentCount} {post.commentCount === 1 ? 'comment' : 'comments'}
             </Link>
-            <ReportButton targetType="post" targetId={post.id} />
+            {post.author?.id !== user?.id && <ReportButton targetType="post" targetId={post.id} />}
             <FavoriteButton item={{ kind: 'post', id: post.id, title: post.title, subtitle: comm ? `in ${comm.name}` : '', href: `/post/${post.id}` }} />
           </div>
         </div>

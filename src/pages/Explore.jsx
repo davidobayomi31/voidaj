@@ -341,7 +341,7 @@ export default function Explore() {
     jobs: jobs.filter((j) => matches(q, j.title, j.description, j.area, j.city, j.category)),
     posts: posts.filter((p) => matches(q, p.title, p.body, p.author?.name)),
     places: CITIES.filter((c) => matches(q, c.name)),
-    businesses: businesses.filter((b) => matches(q, b.name, b.category, b.tagline, b.description, b.city, b.area)),
+    businesses: businesses.filter((b) => matches(q, b.name, b.category, b.tagline, b.description, b.city, b.area, b.offers)),
   }), [q, people, communities, madeEvents, jobs, posts, today, businesses])
   const results = useMemo(() => (filtering ? filterResults(found, filters, kind, profile.country) : found), [found, filtering, filters, kind, profile.country])
 

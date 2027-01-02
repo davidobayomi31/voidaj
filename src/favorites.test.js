@@ -3,8 +3,8 @@
 // fresh copy.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { stashPosts } = vi.hoisted(() => ({ stashPosts: vi.fn() }))
-vi.mock('./api.js', () => ({ stashPosts, track: () => {} }))
+const { stashPosts, stashItems } = vi.hoisted(() => ({ stashPosts: vi.fn(), stashItems: vi.fn() }))
+vi.mock('./api.js', () => ({ stashPosts, stashItems, track: () => {} }))
 
 const OLD = 'voidaj:favorites'
 let fav
@@ -13,7 +13,7 @@ const fresh = async (who) => {
   fav = await import('./favorites.js')
   if (who !== undefined) fav.setStashOwner(who)
 }
-beforeEach(async () => { stashPosts.mockReset(); await fresh('u-1') })
+beforeEach(async () => { stashPosts.mockReset(); stashItems.mockReset(); await fresh('u-1') })
 const stored = (who = 'u-1') => JSON.parse(localStorage.getItem(`${OLD}:${who}`) || '[]')
 const item = { kind: 'community', id: 'c-1', title: 'Lagos Devs', subtitle: 'Tech', href: '/community/c-1' }
 const post = { kind: 'post', id: 'p-1', title: 'My words', subtitle: 'Public', href: '/post/p-1' }
@@ -107,6 +107,16 @@ describe('posts that can’t be opened any more', () => {
     await fav.checkStash()
     expect(stored()[0]).toMatchObject({ id: 'p-1', title: 'My words' })
     expect(stored()[0].gone).toBeUndefined()
+  })
+
+  it('goes for jobs, people and the rest too', async () => {
+    fav.toggleFavorite({ kind: 'job', id: 'j-1', title: 'Paint my gate', subtitle: 'Yaba', href: '/jobs?job=j-1' })
+    fav.toggleFavorite(item)
+    stashItems.mockResolvedValue([{ kind: 'community', id: 'c-1', title: 'Lagos Developers' }])
+    await fav.checkStash()
+    expect(localStorage.getItem(`${OLD}:u-1`)).not.toContain('Paint my gate')
+    expect(stored().map((f) => [f.id, !!f.gone, f.title])).toEqual([['c-1', false, 'Lagos Developers'], ['j-1', true, 'This listing isn’t available right now']])
+    expect(stashPosts).not.toHaveBeenCalled()
   })
 
   it('changes nothing when the server can’t be asked', async () => {

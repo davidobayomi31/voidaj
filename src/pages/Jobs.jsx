@@ -331,7 +331,7 @@ function JobSheet({ job, onInterest, onOffer, onClose, onChange }) {
       <div className="card modal-card job-sheet" role="dialog" aria-label={job.title} onClick={(e) => e.stopPropagation()}>
         <div className="job-card-head">
           <JobPhoto category={job.category} size={56} />
-          <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="job-sheet-title">
             <h2 className="card-title">{job.title}</h2>
             <div className="meta-row">
               {job.kind === 'service' && <span className="cat-tag">Service</span>}
@@ -401,7 +401,7 @@ function JobSheet({ job, onInterest, onOffer, onClose, onChange }) {
               ) : job.opportunity !== 'paid' ? (
                 <button className="btn primary small" onClick={() => (user ? onInterest(job.id) : navigate('/auth'))}>{job.opportunity === 'volunteer' ? 'Volunteer' : job.opportunity === 'free' ? 'Offer help' : 'Propose an exchange'}</button>
               ) : job.budget && (
-                <button className="btn primary small" onClick={() => (user ? onInterest(job.id) : navigate('/auth'))}>Do it for {job.budget.length > 18 ? 'this price' : job.budget}</button>
+                <button className="btn primary small" onClick={() => (user ? onInterest(job.id) : navigate('/auth'))}>Do it for {job.budget.length > 18 ? 'this price' : withCurrency(job.budget, job.currency)}</button>
               )}
             </span>
           </div>

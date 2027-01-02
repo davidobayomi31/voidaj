@@ -218,7 +218,7 @@ export default function Thread() {
             )}
             <EngageBar post={post} stashItem={{ kind: 'post', id: post.id, title: post.title || post.body?.slice(0, 60) || 'Post', subtitle: community ? `in ${community.name}` : '', href: `/post/${post.id}` }} />
             <div className="post-stats">
-              <ReportButton targetType="post" targetId={post.id} />
+              {post.author.id !== user?.id && <ReportButton targetType="post" targetId={post.id} />}
               <PostActions post={post} onEdited={(p) => setData((d) => ({ ...d, post: p }))} onDeleted={() => navigate('/home')} onHidden={() => navigate('/home')} />
             </div>
           </div>
