@@ -29,3 +29,19 @@ test('visitors aren’t shown a Companion they can’t use', async ({ page }) =>
   await expect(page.getByRole('heading').first()).toBeVisible()
   await expect(page.getByRole('button', { name: /Companion/ })).toHaveCount(0)
 })
+
+// Found by the QA robot: with Larger text on, the drawer ran off a 390px phone.
+test('the drawer stays on a small phone’s screen with Larger text on', async ({ page }) => {
+  await quickAccount(page)
+  await page.setViewportSize({ width: 390, height: 664 })
+  await page.goto('/settings/preferences')
+  await page.getByRole('switch', { name: /Larger text/ }).locator('xpath=ancestor::label').click()
+  await expect(page.locator('html')).toHaveClass(/pref-large-text/)
+  await page.getByRole('button', { name: /Companion$/ }).filter({ visible: true }).first().click()
+  const drawer = page.getByRole('dialog', { name: 'Companion' })
+  await expect(drawer).toBeVisible()
+  await page.waitForTimeout(400) // it slides in
+  const box = await drawer.boundingBox()
+  expect(box.x).toBeGreaterThanOrEqual(0)
+  expect(box.x + box.width).toBeLessThanOrEqual(390)
+})
