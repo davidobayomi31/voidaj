@@ -27,7 +27,7 @@ export function SearchFilters({ value, kind, onChange, onClear }) {
   return (
     <div className="sf">
       <button type="button" className="btn ghost small" aria-expanded={open} onClick={() => setOpen((x) => !x)}>
-        <Icon name="filter" size={14} /> Filters{n ? ` · ${n}` : ''}
+        <Icon name="filter" size={14} /> <span className="sf-word">Filters</span>{n ? ` · ${n}` : ''}
       </button>
       {open && !has && <p className="card sf-panel">Filter by city, date, price and more with a paid plan. <Link to={user ? '/settings/plan' : '/auth'}>{user ? 'See plans' : 'Sign in'}</Link></p>}
       {open && has && (

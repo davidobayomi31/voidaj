@@ -43,7 +43,7 @@ import { noteGate, noteRoutes } from './site-notes.js'
 import { alertRoutes, alertsReady, cleanAlerts, push, pushAll, mutedHere } from './alerts.js'
 import { handoverRoutes, handOnAtErase } from './handover.js'
 import { privacyRoutes, allows, refusal, canSeeProfile, tagRefused, quietIds, muteOf } from './privacy.js'
-import { apartSql, loomTitle, titlesFor, openSql, openArgs, canSeePost, visibleSql, viewerArgs, NOT_FOLLOWERS_ONLY, privateSql } from './post-access.js'
+import { apartSql, loomTitle, titlesFor, openSql, openArgs, canSeePost, visibleSql, viewerArgs, NOT_FOLLOWERS_ONLY, privateSql, closedEvent, eventOpenSql, eventArgs } from './post-access.js'
 import { stateOf } from './regions.js'
 import { idCheckRoutes, deleteChecksFor } from './id-checks.js'
 import { serviceRoutes } from './services.js'
@@ -182,6 +182,18 @@ app.use('/api/events/:id', async (req, res, next) => {
   const e = await q.get('SELECT 1 FROM events WHERE id = ? AND (suspended_at IS NOT NULL OR removed_at IS NOT NULL)', req.params.id)
   if (!e) return next()
   err(res, 403, 'This event is paused or has been taken down by the VOIDAJ team.')
+})
+// An event in a private community is for its members, on every route under it
+// (server/post-access.js). The pages that read one get an empty answer.
+app.use('/api/events/:id', async (req, res, next) => {
+  const closed = await closedEvent(req.params.id, req.userId)
+  if (!closed) return next()
+  if (req.method === 'GET') {
+    if (req.path === '/people') return res.json({ event: null, membersOnly: { id: closed.id, name: closed.name }, organizers: [], going: [], hiddenGoing: 0, totals: null })
+    if (req.path === '/tickets') return res.json({ paid: false, types: [], mine: [] })
+    if (req.path === '/announcements') return res.json({ announcements: [], canSee: false, total: 0 })
+  }
+  err(res, 403, `Only members of ${closed.name} can see this event.`)
 })
 
 // Things the team has stopped this person from doing (server/enforcement.js).
@@ -1309,11 +1321,11 @@ app.get('/api/events', async (req, res) => {
   const today = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10) // a day's grace, for people behind UTC
   // Events past their "keep up" time are taken down from the lists.
   const rows = community
-    ? await q.all(`SELECT * FROM events WHERE community_id = ? AND suspended_at IS NULL AND ${HOST_HERE} AND (expires_at IS NULL OR expires_at > ?) ORDER BY date, created_at`, community, now())
+    ? await q.all(`SELECT * FROM events WHERE community_id = ? AND suspended_at IS NULL AND ${HOST_HERE} AND (expires_at IS NULL OR expires_at > ?) AND ${eventOpenSql()} ORDER BY date, created_at`, community, now(), ...eventArgs(req.userId))
     // What's coming up first, then the latest that have passed. The 50 oldest
     // were picked before, so after 50 events new ones would never have shown.
-    : (await q.all(`SELECT * FROM events WHERE (expires_at IS NULL OR expires_at > ?) AND ${OPEN_EVENT}
-        ORDER BY (date < ?), CASE WHEN date < ? THEN NULL ELSE date END, date DESC, created_at LIMIT 200`, now(), today, today))
+    : (await q.all(`SELECT * FROM events WHERE (expires_at IS NULL OR expires_at > ?) AND ${OPEN_EVENT} AND ${eventOpenSql()}
+        ORDER BY (date < ?), CASE WHEN date < ? THEN NULL ELSE date END, date DESC, created_at LIMIT 200`, now(), ...eventArgs(req.userId), today, today))
       .sort((a, b) => a.date.localeCompare(b.date) || Number(a.created_at) - Number(b.created_at))
   res.json({ events: rows.map(serializeEvent) })
 })
@@ -1328,7 +1340,7 @@ app.get('/api/events/map', async (req, res) => {
   })
   const today = new Date().toISOString().slice(0, 10)
   const rows = await q.all(`SELECT * FROM events WHERE lat IS NOT NULL AND date >= ? AND COALESCE(invite_only, 0) = 0 AND ${OPEN_EVENT}
-    AND (expires_at IS NULL OR expires_at > ?) ORDER BY date LIMIT 200`, today, now())
+    AND (expires_at IS NULL OR expires_at > ?) AND ${eventOpenSql()} ORDER BY date LIMIT 200`, today, now(), ...eventArgs(req.userId))
   res.json({ events: rows.map(serializeEvent) })
 })
 
@@ -1647,7 +1659,7 @@ app.get('/api/users/:id', async (req, res) => {
     q.get(`SELECT COUNT(*)::int AS n FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ? AND u.deleted_at IS NULL AND ${realUser('u')}`, id),
     q.get(`SELECT COUNT(*)::int AS n FROM follows f JOIN users u ON u.id = f.followee_id WHERE f.follower_id = ? AND u.deleted_at IS NULL AND ${realUser('u')}`, id),
     q.all('SELECT p.id, p.title, p.body, p.loom_of, p.audience, p.created_at, c.name AS community FROM posts p LEFT JOIN communities c ON c.id = p.community_id WHERE p.author_id = ? AND p.hidden = 0 AND ' + visibleSql('p') + ' ORDER BY p.created_at DESC', id, ...viewerArgs(req.userId)),
-    q.all('SELECT e.id, e.title, e.community_id, e.created_at FROM events e WHERE e.creator_id = ? ORDER BY e.created_at DESC', id),
+    q.all(`SELECT e.id, e.title, e.community_id, e.created_at FROM events e WHERE e.creator_id = ? AND ${eventOpenSql('e')} ORDER BY e.created_at DESC`, id, ...eventArgs(req.userId)),
     q.all("SELECT id, title, created_at FROM jobs WHERE poster_id = ? ORDER BY created_at DESC", id),
     q.get("SELECT COUNT(*)::int AS n FROM job_interests WHERE user_id = ? AND status = 'hired'", id),
   ])

@@ -7,6 +7,7 @@
 // everything the creator can except remove the creator) and moderators
 // ('moderator': can post announcements, approve requests and remove people).
 import crypto from 'crypto'
+import { eventOpenSql } from './post-access.js'
 import q, { publicUser, getUserById, serializeEvent } from './db.js'
 import { geocodeEvent, placeLater } from './geocode.js'
 import { requireAuth } from './auth.js'
@@ -181,7 +182,7 @@ export function eventRoutes(app) {
     if (!(await writeGuard(req, res))) return
     const id = uid('ea')
     await q.run('INSERT INTO event_announcements (id, event_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)', id, found.event.id, req.userId, body, now())
-    pushAll("SELECT user_id FROM event_rsvps WHERE event_id = ? AND status IN ('going', 'waitlist') AND user_id <> ?", [found.event.id, req.userId], 'events', { title: found.event.title, body, link: `/event/${found.event.id}`, from: req.userId }, mutedHere('events', found.event.id))
+    pushAll(`SELECT r.user_id FROM event_rsvps r JOIN events e ON e.id = r.event_id WHERE r.event_id = ? AND r.status IN ('going', 'waitlist') AND r.user_id <> ? AND ${eventOpenSql('e', 'r.user_id')}`, [found.event.id, req.userId], 'events', { title: found.event.title, body, link: `/event/${found.event.id}`, from: req.userId }, mutedHere('events', found.event.id))
     res.json({ announcement: await announcementOut(await q.get('SELECT * FROM event_announcements WHERE id = ?', id)) })
   })
   app.get('/api/events/:id/announcements', async (req, res) => {
@@ -232,6 +233,8 @@ export function eventRoutes(app) {
     if (!person) return err(res, 404, 'No one has that username.')
     const no = await eitherBlocked(req.userId, person.id) ? `You can’t invite ${person.name}.` : await refusal(person, req.userId, 'invites')
     if (no) return err(res, 403, no)
+    const priv = await q.get('SELECT id, name FROM communities WHERE id = ? AND needs_approval = 1', found.event.community_id || '')
+    if (priv && !(await q.get('SELECT 1 FROM memberships WHERE user_id = ? AND community_id = ?', person.id, priv.id))) return err(res, 403, `Only members of ${priv.name} can be invited to this event.`)
     const cur = await q.get('SELECT status FROM event_rsvps WHERE event_id = ? AND user_id = ?', found.event.id, person.id)
     if (cur && ['going', 'waitlist'].includes(cur.status)) return err(res, 400, `${person.name} is already going.`)
     if (cur) await q.run("UPDATE event_rsvps SET status = 'invited' WHERE event_id = ? AND user_id = ?", found.event.id, person.id)

@@ -86,7 +86,7 @@ export default function Community() {
   useEffect(() => { if (known) api.communityMembers(id).then(setPeople).catch(() => setPeople({ members: [], limited: false })) }, [id, known, profile.communities.length])
   useEffect(() => { if (known) api.getCommunityLive(id).then((d) => setLive(d.stream)).catch(() => {}) }, [id, known])
   useEffect(() => { if (known) api.getCommunity(id).then(setMeta).catch(() => {}) }, [id, known])
-  useEffect(() => { api.listEvents({ community: id }).then(setMadeEvents).catch(() => setMadeEvents([])) }, [id])
+  useEffect(() => { api.listEvents({ community: id }).then(setMadeEvents).catch(() => setMadeEvents([])) }, [id, profile.communities.length])
   useEffect(() => {
     if (meta?.createdBy) api.getUser(meta.createdBy).then(setCreator).catch(() => {})
   }, [meta?.createdBy])
@@ -316,7 +316,7 @@ export default function Community() {
               )}
               <div className="card-grid two">
                 {events.length ? events.map((e) => <EventCard key={e.id} event={e} />)
-                  : <p className="meta-dim">No upcoming events yet — be the first to plan one.</p>}
+                  : <p className="meta-dim">{locked ? 'Only members can see the events here.' : 'No upcoming events yet — be the first to plan one.'}</p>}
               </div>
             </div>
           )}

@@ -164,7 +164,7 @@ export default function Privacy() {
         <p>Your browser also stores small preferences locally: the theme you picked (light, dark or system), whether you closed the adverts panel, and — briefly, while you sign up — that you ticked the age box and the invite code you entered, which are cleared once your account exists.</p>
       </Section>
 
-      <Section title="What you can do">
+      <Section id="rights" title="What you can do">
         <ul>
           <li><strong>See and change it</strong> — your profile and settings are editable at any time.</li>
           <li><strong>Control who sees you</strong> — Settings → Privacy sets your location visibility and who may message you. Settings → Profile can keep you out of the people-for-hire directory.</li>

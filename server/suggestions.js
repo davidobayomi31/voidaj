@@ -6,6 +6,7 @@
 // communities, city (unless their location is hidden) and, for jobs, the
 // kinds of work you said you do. Each suggestion carries a plain reason, so
 // it never feels like a black box ("You both like music and photography").
+import { eventOpenSql, eventArgs } from './post-access.js'
 import { realUser, realCommunity, notBySample } from './samples.js'
 import q, { readSettings, publicUser, serializeCommunity, serializeEvent, serializeJob, parseJson } from './db.js'
 import { requireAuth } from './auth.js'
@@ -69,7 +70,7 @@ export function suggestionRoutes(app) {
       matchPeople(me, { limit: 6 }),
       q.all('SELECT community_id FROM memberships WHERE user_id = ?', me.id),
       q.all(`SELECT * FROM communities c WHERE (c.expires_at IS NULL OR c.expires_at > ?) AND c.suspended_at IS NULL AND ${realCommunity('c')}`, now),
-      q.all('SELECT * FROM events WHERE (expires_at IS NULL OR expires_at > ?) AND suspended_at IS NULL AND COALESCE(creator_id, \'\') NOT IN (SELECT id FROM users WHERE deleted_at IS NOT NULL OR suspended_at IS NOT NULL) ORDER BY date LIMIT 200', now),
+      q.all('SELECT * FROM events WHERE (expires_at IS NULL OR expires_at > ?) AND suspended_at IS NULL AND COALESCE(creator_id, \'\') NOT IN (SELECT id FROM users WHERE deleted_at IS NOT NULL OR suspended_at IS NOT NULL) AND ' + eventOpenSql() + ' ORDER BY date LIMIT 200', now, ...eventArgs(me.id)),
       q.all(`SELECT * FROM jobs WHERE status = 'open' AND COALESCE(kind, 'job') <> 'service' AND poster_id <> ? AND ${notBySample('poster_id')} ORDER BY created_at DESC LIMIT 200`, me.id),
     ])
     const inCommunity = new Set(joined.map((r) => r.community_id))

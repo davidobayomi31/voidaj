@@ -23,7 +23,7 @@ test('the map: filters, a list, a card, saving, and another city', async ({ page
 
   await quickAccount(page, { name: 'Map Member' })
   await page.goto('/explore')
-  await page.getByRole('link', { name: 'Map', exact: true }).click()
+  await page.getByRole('link', { name: 'My City', exact: true }).click()
   await expect(page).toHaveURL(/\/map/)
   await expect(page.locator('.mp-count')).toContainText('in view')
   await expect(page.locator('.mp-pin').first()).toBeVisible()
