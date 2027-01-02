@@ -66,6 +66,15 @@ function ServiceSheet({ id, onClose, onEdit, onBumped }) {
   const [big, setBig] = useState(0)
   const load = () => api.getService(id).then(setS).catch((e) => setError(e.message))
   useEffect(() => { load() }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The photos take turns by themselves (Nuel: "can those photos shuffle on
+  // preview"). Picking one gives it a full turn. Still for people who prefer
+  // reduced motion.
+  const many = s?.photos.length || 0
+  useEffect(() => {
+    if (many < 2 || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    const t = setInterval(() => { if (!document.hidden) setBig((n) => (n + 1) % many) }, 3500)
+    return () => clearInterval(t)
+  }, [many, big])
   return (
     <Overlay onClick={onClose}>
       <div className="card modal-card svc-sheet" onClick={(e) => e.stopPropagation()}>

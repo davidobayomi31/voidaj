@@ -20,7 +20,7 @@ async function walk(page) {
     await page.goto(l.to)
     await expect.poll(async () => (await page.locator('main').innerText()).trim().length, l.label).toBeGreaterThan(40)
     const at = new URL(page.url())
-    expect(at.pathname, l.label).toBe(l.to.split('#')[0])
+    expect(at.pathname, l.label).toBe(l.to.split(/[?#]/)[0])
     if (l.to.includes('#')) await expect(page.locator(`[id="${l.to.split('#')[1]}"]`), l.label).toBeAttached()
   }
 }
@@ -33,17 +33,17 @@ test('visitors: the full footer, and every link works', async ({ page }) => {
   await expect(foot).toContainText(`© ${new Date().getFullYear()} VOIDAJ Digital Limited`)
   const phone = page.viewportSize().width < 760
   if (phone) {
-    await expect(foot.getByRole('link', { name: 'Terms', exact: true })).toBeHidden()
+    await expect(foot.getByRole('link', { name: 'Terms of Service', exact: true })).toBeHidden()
     await foot.getByText('Legal', { exact: true }).click()
   }
-  await expect(foot.getByRole('link', { name: 'Terms', exact: true })).toBeVisible()
+  await expect(foot.getByRole('link', { name: 'Terms of Service', exact: true })).toBeVisible()
   await foot.scrollIntoViewIfNeeded()
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
   await shot(page, 'footer')
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; document.documentElement.dataset.mode = 'dark' })
   await shot(page, 'footer-dark')
-  await foot.getByRole('link', { name: 'Terms', exact: true }).click()
+  await foot.getByRole('link', { name: 'Terms of Service', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Terms and Conditions of Use' })).toBeInViewport()
   await page.goto('/home')
   await expect(page.locator('footer.footer-full')).toBeAttached()

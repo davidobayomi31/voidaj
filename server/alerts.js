@@ -4,6 +4,7 @@
 // event, and clearing the list. Founders choose which kinds exist and how a
 // new member starts. Phone notifications need keys (server/web-push.js).
 import { waitUntil } from '@vercel/functions'
+import { eventOpenSql } from './post-access.js'
 import q, { getUserById, readSettings, DEFAULT_SETTINGS } from './db.js'
 import { requireAuth } from './auth.js'
 import * as guard from './guard.js'
@@ -111,7 +112,7 @@ export async function remindEvents(notice) {
   const day = (n) => new Date(now() + n * DAY).toISOString().slice(0, 10)
   const rows = await q.all(`SELECT r.user_id, e.id, e.title, e.date, e.time, e.venue FROM event_rsvps r JOIN events e ON e.id = r.event_id JOIN users u ON u.id = r.user_id
     WHERE r.status = 'going' AND r.reminded_at IS NULL AND e.date IN (?, ?) AND e.suspended_at IS NULL AND e.creator_id <> r.user_id
-      AND u.deleted_at IS NULL AND u.suspended_at IS NULL AND r.created_at < ? LIMIT 200`, day(0), day(1), now() - 3 * 3600000)
+      AND u.deleted_at IS NULL AND u.suspended_at IS NULL AND r.created_at < ? AND ${eventOpenSql('e', 'r.user_id')} LIMIT 200`, day(0), day(1), now() - 3 * 3600000)
   let n = 0
   for (const r of rows) {
     const mine = await q.run('UPDATE event_rsvps SET reminded_at = ? WHERE event_id = ? AND user_id = ? AND reminded_at IS NULL', now(), r.id, r.user_id)

@@ -24,12 +24,14 @@ export const FOOTER = {
   },
   social: [...SOCIAL.map((s) => ({ label: s.label, url: s.url, on: true })), ...(SOCIAL.some((s) => s.id === 'facebook') ? [] : [{ label: 'Facebook', url: '', on: false }])],
   sections: [
-    { id: 'company', title: 'Company', on: true, links: [link('About VOIDAJ', '/about'), link('Follow us', '/about#follow'), link('Advertise with us', '/adverts', 'members'), later('Careers'), later('Press')] },
-    { id: 'discover', title: 'Discover', on: true, links: [link('Explore', '/explore'), link('Map', '/map'), link('Communities', '/communities'), link('Events', '/events'), link('Jobs', '/jobs'), link('Services', '/services'), link('Businesses', '/businesses')] },
-    { id: 'support', title: 'Support', on: true, links: [link('Help', '/about#help'), link('How to do things', '/guide'), link('Feedback and reports', '/settings/help', 'members'), link('Email support', `mailto:${CONTACT_EMAIL}`), later('System status')] },
-    { id: 'safety', title: 'Trust & Safety', on: true, links: [link('Community Guidelines', '/terms#charter'), link('Verification', '/terms#verification'), link('Reports and enforcement', '/terms#enforcement'), link('Accessibility', '/accessibility')] },
-    { id: 'legal', title: 'Legal', on: true, links: [link('Terms', '/terms'), link('Privacy', '/privacy'), link('Cookies', '/privacy#cookies'), link('Your data', '/settings/data', 'members')] },
-    { id: 'access', title: 'Access & Payments', on: true, links: [link('Join or sign in', '/auth', 'visitors'), link('Payments between people', '/terms#payments'), link('Plans and extras', '/settings/plan', 'members'), link('Getting paid', '/settings/payments', 'members'), link('My tickets', '/tickets', 'members'), link('Country and language', '/settings/preferences', 'members')] },
+    // Nuel's list, Dec 31. Only pages that work are switched on; the rest
+    // wait, hidden, until there is something behind them.
+    { id: 'company', title: 'Company', on: true, links: [link('About VOIDAJ', '/about'), later('Our Vision'), link('Contact Us', '/about#contact'), link('Official Updates', '/about#follow'), later('Careers'), later('Partnerships'), later('Press & Media')] },
+    { id: 'discover', title: 'Discover', on: true, links: [link('Explore', '/explore'), link('Map', '/map'), link('Communities', '/communities'), link('Events', '/events'), link('Jobs & Services', '/jobs'), link('Businesses & Skills', '/businesses')] },
+    { id: 'support', title: 'Help & Support', on: true, links: [link('Help Centre', '/about#help'), link('Getting Started', '/guide'), link('Account Recovery', '/auth?mode=forgot', 'visitors'), link('Contact Support', `mailto:${CONTACT_EMAIL}`), link('Report a Problem', '/settings/help', 'members'), later('System Status')] },
+    { id: 'safety', title: 'Trust & Safety', on: true, links: [link('Community Guidelines', '/terms#charter'), link('Verification & VOIDAJ ID', '/terms#verification'), later('Safety & Fraud Prevention'), link('Reports & Appeals', '/terms#enforcement'), link('Accessibility', '/accessibility')] },
+    { id: 'legal', title: 'Legal', on: true, links: [link('Terms of Service', '/terms'), link('Privacy Policy', '/privacy'), link('Cookie Policy', '/privacy#cookies'), later('Cookie Preferences'), link('Data & Privacy Rights', '/privacy#rights'), later('Refund & Cancellation Policy')] },
+    { id: 'access', title: 'Access & Payments', on: true, links: [link('Join or Sign In', '/auth', 'visitors'), link('Pro & Prime', '/settings/plan', 'members'), link('Individual Purchases', '/settings/plan', 'members'), link('Promotions & Advertising', '/adverts', 'members'), link('Event Ticketing', '/tickets', 'members'), link('Payment Safety', '/terms#payments')] },
   ],
 }
 

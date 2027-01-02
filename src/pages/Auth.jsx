@@ -96,7 +96,7 @@ export default function Auth() {
   const navigate = useNavigate()
   // ?mode=login opens on sign-in (the "Log in" link on the welcome card).
   const [params] = useSearchParams()
-  const [mode, setMode] = useState(params.get('mode') === 'login' ? 'login' : 'register')
+  const [mode, setMode] = useState(['login', 'forgot'].includes(params.get('mode')) ? 'login' : 'register')
   // `website` is a trap: it's hidden from people, so only bots fill it in.
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '', over16: false, country: guessCountry(), website: '' })
   // An invite link (/auth?ref=…) is remembered until the account is made.
@@ -113,7 +113,8 @@ export default function Auth() {
   // 'choose' has the date of birth, Google, Apple and "Continue with email";
   // 'email' has the form. The date of birth is asked first because everything
   // else waits on it.
-  const [step, setStep] = useState('choose')
+  // ?mode=forgot opens on the password reset (the footer's Account Recovery).
+  const [step, setStep] = useState(params.get('mode') === 'forgot' ? 'forgot' : 'choose')
   // 'code' step: the sign-up is waiting for the 6-digit code that was emailed.
   const [code, setCode] = useState('')
   const [codeNote, setCodeNote] = useState('')

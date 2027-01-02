@@ -55,6 +55,8 @@ export default function EventDetail() {
   // Announcements from the hosts, and whether you're one of them.
   const [news, setNews] = useState({ announcements: [], canSee: false, total: 0, role: null })
   const [loaded, setLoaded] = useState(false)
+  // Set when the event belongs to a private community you're not in.
+  const [closedTo, setClosedTo] = useState(null)
 
   const event = made ?? demo
   useSeo(event ? { title: event.title, description: event.description, noindex: !!demo || isSampleId(event.id) || !!event.sample } : {})
@@ -65,7 +67,7 @@ export default function EventDetail() {
     if (demo?.host) qs.set('host', demo.host)
     if (demo?.communityId) qs.set('community', demo.communityId)
     api.eventPeople(id, Object.fromEntries(qs))
-      .then((d) => { if (d.event) setMade(d.event); setPeople({ organizers: d.organizers || [], going: d.going || [], hiddenGoing: d.hiddenGoing || 0, totals: d.totals || null }) })
+      .then((d) => { setClosedTo(d.membersOnly || null); if (d.event) setMade(d.event); setPeople({ organizers: d.organizers || [], going: d.going || [], hiddenGoing: d.hiddenGoing || 0, totals: d.totals || null }) })
       .catch(() => {})
       .finally(() => setLoaded(true))
   }, [id, demo, tick])
@@ -77,8 +79,9 @@ export default function EventDetail() {
       <div className="page">
         <div className="card feed-empty">
           <IconTile name="calendar" tone="pink" size={52} />
-          <strong>{loaded ? 'Event not found' : 'Loading…'}</strong>
-          {loaded && <Link className="btn primary small" to="/events">See all events</Link>}
+          <strong>{closedTo ? `Only members of ${closedTo.name} can see this event.` : loaded ? 'Event not found' : 'Loading…'}</strong>
+          {closedTo ? <Link className="btn primary small" to={`/community/${closedTo.id}`}>See the community</Link>
+            : loaded && <Link className="btn primary small" to="/events">See all events</Link>}
         </div>
       </div>
     )

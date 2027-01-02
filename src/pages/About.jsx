@@ -19,8 +19,10 @@ export default function About() {
           <li>To change your name, photo, privacy or notifications, open <Link to="/settings">Settings</Link>.</li>
           <li>To report a post, take, person or business, tap the flag on it. Our team reviews every report.</li>
           <li>The rules everyone agrees to are the <Link to="/terms#charter">Community Guidelines</Link>. How we handle your information is in the <Link to="/privacy">Privacy Policy</Link>.</li>
-          <li>For anything else, email us at <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.</li>
         </ul>
+      </Section>
+      <Section id="contact" title="Contact us">
+        <p>For questions, support or anything else, email us at <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.</p>
       </Section>
       {SOCIAL.length > 0 && (
         <Section id="follow" title="Follow VOIDAJ">

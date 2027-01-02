@@ -1,0 +1,55 @@
+/* ── Explore, after Nuel's Dec 31 picture (components/ExploreHub.jsx) ── */
+
+/* Search and its filter button share a line; the open panel takes the next. */
+.xh-searchline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.xh-searchline .explore-search { flex: 1 1 0; min-width: 0; margin: 0; }
+.xh-searchline .sf { display: contents; }
+.xh-searchline .sf-panel { flex: 1 0 100%; margin: 0; }
+@media (max-width: 680px) {
+  .xh-searchline .sf > button { height: 46px; min-width: 46px; justify-content: center; border-radius: 14px; }
+  /* On a phone the button is just the icon, as drawn; it still reads "Filters". */
+  .xh-searchline .sf-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+
+.xh-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.xh-tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 5px; min-height: 104px; padding: 8px 4px 9px; border-radius: 18px; overflow: hidden; background: #14121f; color: #fff; font-size: 12.5px; font-weight: 700; line-height: 1.15; text-align: center; text-decoration: none; isolation: isolate; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+.xh-tile img { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; transition: transform 0.4s var(--ease-out); }
+/* Dark towards the bottom so the name reads, with a wash of the tile's colour. */
+.xh-tile::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, color-mix(in srgb, var(--tone) 18%, transparent) 0%, rgba(10, 8, 22, 0.45) 45%, rgba(10, 8, 22, 0.94) 100%); }
+.xh-tile b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: linear-gradient(145deg, color-mix(in srgb, var(--tone) 85%, #fff), color-mix(in srgb, var(--tone) 72%, #1b1035)); box-shadow: 0 6px 14px -4px color-mix(in srgb, var(--tone) 70%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.45); }
+.xh-tile b .icon { color: #fff; }
+.xh-tile span { text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7); min-height: 2.3em; display: flex; align-items: center; }
+.xh-tile:hover img { transform: scale(1.07); }
+@media (max-width: 420px) { .xh-tiles { gap: 8px; } .xh-tile { font-size: 11.5px; letter-spacing: -0.02em; padding-inline: 2px; } }
+@media (min-width: 900px) { .xh-tiles { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+
+.xh-city { position: relative; min-height: 170px; border-radius: 20px; overflow: hidden; display: flex; align-items: flex-end; background: #1e1b4b; }
+.xh-city img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.xh-city::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(20, 10, 45, 0.88) 0%, rgba(20, 10, 45, 0.55) 55%, rgba(20, 10, 45, 0.15) 100%); }
+.xh-city > div { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 18px; }
+.xh-city h2 { margin: 0; max-width: 15ch; color: #fff; font-size: 22px; line-height: 1.2; }
+.xh-city-go { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 18px; border-radius: 999px; background: var(--grad-btn); color: var(--on-brand, #fff); font-weight: 700; font-size: 13.5px; text-decoration: none; }
+.xh-city-go .icon { color: inherit; }
+
+.xh-card { flex-shrink: 0; width: 176px; display: flex; flex-direction: column; gap: 3px; min-width: 0; color: var(--text); text-decoration: none; }
+.xh-card-art { position: relative; display: grid; place-items: center; width: 100%; height: 124px; margin-bottom: 4px; border-radius: 16px; overflow: hidden; background: radial-gradient(circle at 30% 20%, rgba(124, 58, 237, 0.35), transparent 65%), var(--surface-2); border: 1px solid var(--border-soft); color: var(--text-dim); }
+.xh-card-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.xh-chip { position: absolute; left: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; background: rgba(3, 8, 23, 0.72); color: #fff; font-size: 11px; font-weight: 700; }
+.xh-chip.paid { background: #B45309; }
+.xh-chip .icon { color: #fff; }
+.xh-card b { font-size: 13.5px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.xh-card em { font-style: normal; font-size: 12px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Narrow enough that a phone shows two and the edge of a third, as drawn. */
+.xh-trending .slider-row > .xh-card { flex: 0 0 156px; width: 156px; }
+@media (min-width: 1024px) { .xh-trending .slider-row > .xh-card { flex-basis: 200px; width: 200px; } }
+
+.xh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.xh-grid .xh-card { width: auto; }
+
+.xh-interest-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.xh-interest-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+.xh-interest { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; min-height: 78px; padding: 8px 2px; border-radius: 16px; background: linear-gradient(160deg, color-mix(in srgb, var(--tone) 72%, #fff 4%), color-mix(in srgb, var(--tone) 55%, #05060f)); color: #fff; font-size: 12px; font-weight: 700; text-align: center; text-decoration: none; overflow: hidden; }
+.xh-interest .icon { color: #fff; }
+
+.xh-title { margin: 0; font-size: 24px; }
