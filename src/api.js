@@ -205,7 +205,8 @@ export const saveDraft = async (body, id) => req(id ? `/drafts/${encodeURICompon
 export const timeDraft = (id, publishAt) => req(`/drafts/${encodeURIComponent(id)}`, { method: 'PUT', body: { publishAt } }).then((d) => d.draft)
 export const postDraft = (id) => req(`/drafts/${encodeURIComponent(id)}/post`, { method: 'POST' }).then((d) => d.post)
 export const deleteDraft = (id) => req(`/drafts/${encodeURIComponent(id)}`, { method: 'DELETE' })
-export const feed = (tab = 'foryou') => req(`/feed?tab=${tab}`).then((d) => d.posts)
+// Gives { posts, next }: pass `next` back as `before` for the older ones.
+export const feed = (tab = 'foryou', before = '', limit = 0) => req(`/feed?tab=${tab}${before ? `&before=${encodeURIComponent(before)}` : ''}${limit ? `&limit=${limit}` : ''}`)
 export const listStatuses = () => req('/statuses').then((d) => d.groups)
 export const postStatus = (body) => req('/statuses', { method: 'POST', body })
 export const viewStatus = (id) => req(`/statuses/${id}/view`, { method: 'POST' })

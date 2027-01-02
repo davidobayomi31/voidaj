@@ -10,7 +10,9 @@
 //
 // Sample accounts are users with is_seed = 1. Built-in communities are the
 // ones nobody created (created_by IS NULL).
-export const samplesShown = () => process.env.SHOW_SAMPLES === 'on'
+// Only for tests: never on the hosted site, even if the setting is turned on
+// there (David, Jan 2).
+export const samplesShown = () => process.env.SHOW_SAMPLES === 'on' && !process.env.VERCEL
 
 // A SQL condition: "this user is not a sample account". `alias` is the users
 // table's alias in the query. Used for lists and counts of people, so anyone

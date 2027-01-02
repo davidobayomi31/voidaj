@@ -3,7 +3,7 @@
 // a reload, and people you block or posts meant for others stay out of it
 // (David, Jan 2). posting.spec.js and together.spec.js cover the basics.
 import { test, expect, openComposer, quickAccount, unique } from '../helpers.js'
-import { knownBug, local, record } from './robot.js'
+import { local, record } from './robot.js'
 
 test.skip(!local, 'only on a throwaway site')
 test.setTimeout(120_000)
@@ -137,11 +137,24 @@ test('a long feed: each post once, newest first, and your place in it is kept', 
   await some.getByRole('link', { name: 'Take', exact: true }).click()
   await expect(page).toHaveURL(/\/post\//)
   await page.goBack(); await ready(page)
-  await knownBug(info, 'Back from a post loses your place in the feed', () => expect(some).toBeInViewport({ timeout: 8000 }))
-  await knownBug(info, 'Home stops at 30 posts, and nothing leads to the older ones', async () => {
-    for (let i = 0; i < 20 && !(await card(page, `n03 ${u}`).count()); i++) { await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight)); await page.waitForTimeout(150) }
-    await expect(card(page, `n03 ${u}`)).toHaveCount(1, { timeout: 3000 })
-  })
+  await expect(some).toBeInViewport({ timeout: 8000 })
+  const bottom = async () => { for (let i = 0; i < 40 && !(await card(page, `n03 ${u}`).count()); i++) { await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight)); await page.waitForTimeout(150) } }
+  await bottom()
+  await expect(card(page, `n03 ${u}`), 'older posts load as you reach the end').toHaveCount(1)
+  const all = (await page.locator('.feed-list article.feed-post').allTextContents()).map((t) => t.match(new RegExp(`n(\\d\\d) ${u}`))?.[1]).filter(Boolean)
+  expect(all.length, 'every one of the 35').toBe(35)
+  expect(new Set(all).size, 'and each of them once').toBe(35)
+  // Your place is kept down there too, and a Spark given on the post shows.
+  const deep = card(page, `n03 ${u}`)
+  await deep.scrollIntoViewIfNeeded(); await page.waitForTimeout(600)
+  await deep.getByRole('link', { name: 'Take', exact: true }).click()
+  await expect(page).toHaveURL(/\/post\//)
+  await page.locator('.thread-post .eg-spark .eg-act').click()
+  await expect(page.locator('.thread-post .eg-spark .eg-act')).toHaveAttribute('aria-pressed', 'true')
+  await page.waitForLoadState('networkidle').catch(() => {})
+  await page.goBack()
+  await expect(deep).toBeInViewport({ timeout: 8000 })
+  await expect(deep.locator('.eg-spark .eg-act')).toHaveAttribute('aria-pressed', 'true')
   await o.ctx.close()
 })
 
@@ -154,7 +167,27 @@ test('a slow change of tab doesn’t show the old tab’s posts under the new na
   await page.route('**/api/feed?tab=following', async (r) => { await new Promise((s) => setTimeout(s, 4000)); await r.fallback().catch(() => {}) })
   await tab(page, /Following/).click()
   await expect(tab(page, /Following/)).toHaveAttribute('aria-selected', 'true')
-  await knownBug(info, 'after tapping Home, Following shows strangers’ posts until it has loaded', () => expect(card(page, u)).toHaveCount(0, { timeout: 1500 }))
+  await expect(card(page, u)).toHaveCount(0, { timeout: 1500 })
+  await o.ctx.close()
+})
+
+test('a line marks where posts you’ve already seen start', async ({ page, browser }, info) => {
+  const u = unique(); const city = `Lineville ${u}`; const o = await other(browser, info, { city })
+  await make(o.page, `seen one ${u}`, { audience: 'city' })
+  await quickAccount(page, { city }); await home(page)
+  const line = page.getByRole('separator', { name: 'Posts you’ve already seen' })
+  await expect(card(page, `seen one ${u}`)).toHaveCount(1)
+  await card(page, `seen one ${u}`).evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  await page.waitForTimeout(2200)
+  await make(o.page, `new one ${u}`, { audience: 'city' })
+  for (const name of [/For You/, /Nearby/]) {
+    await home(page); await tab(page, name).click(); await ready(page)
+    await expect(line).toHaveCount(1)
+    const at = async (l) => (await l.boundingBox()).y
+    const [fresh, mark, seen] = [await at(card(page, `new one ${u}`)), await at(line), await at(card(page, `seen one ${u}`))]
+    expect(fresh, 'the new post is above the line').toBeLessThan(mark)
+    expect(mark, 'the seen one is below it').toBeLessThan(seen)
+  }
   await o.ctx.close()
 })
 
@@ -165,10 +198,10 @@ test('hidden and muted posts stay off tag pages too', async ({ page, browser }, 
   expect(await shown(page, `/tag/h${u}`, `to hide ${u}`), 'it’s on the tag page to begin with').toBeGreaterThan(0)
   await api(page, 'post', `/api/posts/${h.id}/hide`)
   const hidden = await shown(page, `/tag/h${u}`, `to hide ${u}`)
-  await knownBug(info, 'a post you hid still shows on its tag’s page', () => expect(hidden).toBe(0))
+  await expect(hidden).toBe(0)
   await api(page, 'put', `/api/users/${o.id}/mute`, { kind: 'mute' })
   const muted = await shown(page, `/tag/m${u}`, `to mute ${u}`)
-  await knownBug(info, 'someone you muted still shows on tag pages', () => expect(muted).toBe(0))
+  await expect(muted).toBe(0)
   await o.ctx.close()
 })
 
@@ -186,5 +219,5 @@ test('a poll: a vote counts once, can be changed, and shows on the post’s own 
   await expect(card(page, u).getByRole('button', { name: /Ikeja/ })).toHaveAttribute('aria-pressed', 'true')
   await page.goto(`/post/${p.id}`)
   await expect(page.locator('.thread-post')).toContainText(u)
-  await knownBug(info, 'a poll isn’t shown on the post’s own page', () => expect(page.getByRole('button', { name: /Yaba/ })).toBeVisible({ timeout: 3000 }))
+  await expect(page.getByRole('button', { name: /Yaba/ })).toBeVisible({ timeout: 3000 })
 })
