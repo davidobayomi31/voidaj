@@ -135,6 +135,8 @@ function Globe({ places, focus, onPick, explored }) {
 
     const still = reduced()
     let last = performance.now()
+    let shown = '' // what the globe was last drawn as
+    let drawn = 0
     const tick = (now = performance.now()) => {
       const v = view.current
       // Time-based, so a slow phone turns at the same speed as a fast one.
@@ -149,7 +151,14 @@ function Globe({ places, focus, onPick, explored }) {
         v.phi += still ? 0 : v.vphi * frames
         v.vphi += (0.003 - v.vphi) * Math.min(1, 0.02 * frames) // coasts back to the slow spin after a fling
       }
-      globe?.update({ phi: v.phi, theta: v.theta })
+      // Standing still, it's only redrawn once a second (for anything that
+      // loaded late), not every frame.
+      const pose = `${v.phi} ${v.theta} ${size}`
+      if (!still || pose !== shown || now - drawn > 1000) {
+        globe?.update({ phi: v.phi, theta: v.theta })
+        shown = pose
+        drawn = now
+      }
       // Put each photo pin on its city.
       pins.current.forEach((el, i) => {
         const p = places[i]
