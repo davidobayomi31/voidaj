@@ -161,7 +161,7 @@ export default function Onboarding() {
 
   const understood = tags.length > 0
   const forReveal = understood ? tags : ['community', 'networking']
-  const because = understood ? undefined : `Popular on VOIDAJ right now. Tell the companion more and it’ll retune this`
+  const because = understood ? undefined : `Popular on VOIDAJ right now`
   const enter = () => {
     setAssistantOpen(false)
     // Home leads with what they came for (DO-LATER.md, "After onboarding").

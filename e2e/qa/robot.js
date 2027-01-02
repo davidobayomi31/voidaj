@@ -102,7 +102,7 @@ function controls({ mark, frame, popup }) {
     const cs = getComputedStyle(el)
     if (r.width < 2 || r.height < 2 || cs.visibility === 'hidden' || cs.pointerEvents === 'none' || el.closest('[aria-hidden="true"], .auth-trap, .maplibregl-map')) continue
     if (el.disabled || el.getAttribute('aria-disabled') === 'true' || el.querySelector('input:disabled')) continue
-    if (!frame && !popup && el.closest('.topbar, .sidenav, .mobile-nav, .footer, header.app-header')) continue
+    if (!frame && !popup && el.closest('.topbar, .sidenav, .mobile-nav, .footer, header.app-header, .assistant-fab')) continue
     const words = (el.getAttribute('aria-label') || el.innerText || el.title || el.querySelector('input')?.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim()
     const box = el.closest('section, form, article, li, [role="tablist"], [role="radiogroup"], .card')
     const kind = `${el.tagName}|${el.getAttribute('role') || ''}|${[...el.classList].filter((c) => !/^(on|active|open|selected|busy)$/.test(c)).join('.')}|${box ? [...box.classList].slice(0, 2).join('.') : ''}`

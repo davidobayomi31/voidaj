@@ -126,6 +126,7 @@ export default function Privacy() {
           <li><strong>Resend</strong> — sends confirmation emails. Receives your email address, your first name and the code. We send no marketing email of any kind.</li>
           <li><strong>Paystack</strong> — only if you pay for or get paid for a Quick Job through VOIDAJ. Paystack takes your card details directly; we never see or store your card number, only a token Paystack gives us to charge the card when a job you hired for is done, plus its type, last four digits, expiry and the fingerprint described above. If you get paid, we send Paystack your name, bank and account number so it can pay you, and keep the bank name, the name on the account and its last four digits.</li>
           <li><strong>LiveKit</strong> — only if you go into a live room. It carries the sound and video between the people in the room, and gets your name, your VOIDAJ account number and your IP address. We don't record rooms.</li>
+          <li><strong>Anthropic</strong> — only if you ask the Companion a question. Receives what you typed.</li>
           <li><strong>Google or Apple</strong> — only if you choose to sign in with them. They tell us an account identifier, your email and your name (and Google, a profile photo). We don't send them anything about what you do on VOIDAJ.</li>
           <li><strong>Google Fonts</strong> and <strong>OpenFreeMap</strong> — serve the typeface and the map tiles on My City. Like anything your browser loads, they see your IP address.</li>
         </ul>
@@ -138,9 +139,11 @@ export default function Privacy() {
           recording and no other third-party trackers. We don't build a profile of you.
         </p>
         <p>
-          VOIDAJ has an AI companion feature. <strong>It is switched off</strong>, and no
-          content is being sent to any AI provider. If we turn it on, we will say so here
-          first and explain what it sends.
+          <strong>The Companion</strong> helps you find your way around VOIDAJ. When you
+          ask it something, the words you type are sent to Anthropic, whose AI writes the
+          answer. Your name, your account and other people’s posts aren’t sent with them.
+          We don’t keep your questions, only a count of how many you’ve asked, so the daily
+          limit works. Please don’t type private details into it.
         </p>
       </Section>
 

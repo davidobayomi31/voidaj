@@ -456,7 +456,8 @@ span.meta-dim:where(:has(> b, > strong, > em, > a, > button, > code):not(:has(> 
 @media (max-width: 680px) {
   .card-grid.two, .card-grid.three, .member-grid { grid-template-columns: 1fr; }
   .topbar-right .brand-outline { display: none; }
-  .assistant-drawer { top: 66px; right: 10px; width: calc(100vw - 20px); bottom: 76px; }
+  /* Held by both sides: a width in vw ran off the screen with Larger text on. */
+  .assistant-drawer { top: 66px; right: 10px; left: 10px; width: auto; bottom: 76px; }
   .assistant-fab { bottom: 76px; }
   .hero { padding: 20px 20px 40px; }
   .chip-grid, .reveal { padding-left: 0; }

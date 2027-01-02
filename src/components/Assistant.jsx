@@ -1,82 +1,50 @@
-// Persistent AI Companion — the discovery layer, available on every screen.
-// Talks to the /api/companion endpoint (a real LLM when a key is set, the
-// rule engine otherwise). Every recommendation carries a visible "because".
+// The Companion: a button on every screen that answers “where is it, and how
+// do I do it?” with a button that takes you there (server/companion.js). For
+// members; visitors have the “Where do I find…?” page.
 import { useEffect, useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
 import { Eagle } from './Eagle.jsx'
-import { CommunityCard, PersonCard, PostCard } from './bits.jsx'
+import { startTour } from './Tour.jsx'
 
 const SUGGESTIONS = [
-  'Help me find a business community near me',
-  'Find people interested in renewable energy',
-  'What discussions should I read about farming?',
-  'I want to learn coding and meet other learners',
-  'Introduce me to people in sustainable agriculture',
+  'How do I change my password?',
+  'Where are my tickets?',
+  'How do I post a job?',
+  'How do I get verified?',
+  'Something isn’t working',
 ]
 
-function AssistantSections({ sections }) {
-  return sections.map((s, i) => (
-    <div key={i} className="assistant-section">
-      <div className="assistant-section-label">{s.label}</div>
-      {s.results.map(({ item, because }) => {
-        if (s.kind === 'communities') return <CommunityCard key={item.id} community={item} because={because} compact />
-        if (s.kind === 'people') return <PersonCard key={item.id} user={item} because={because} />
-        if (s.kind === 'posts') return <PostCard key={item.id} post={item} because={because} />
-        return null
-      })}
+function Places({ places, onGo }) {
+  return places.map((p) => (
+    <div key={p.title} className="card assistant-place">
+      <strong>{p.title}</strong>
+      <p className="muted">{p.how}</p>
+      {p.tour
+        ? <button type="button" className="btn primary small" onClick={() => { onGo(); startTour() }}>Start</button>
+        : <Link to={p.to} className="btn primary small" onClick={onGo}>Take me there</Link>}
     </div>
   ))
 }
 
-// On the landing page the hero has its own "Ask" button right next to the
-// companion, so the floating one waits until the hero has scrolled away.
-function useHeroInView(pathname) {
-  const [inView, setInView] = useState(false)
-  useEffect(() => {
-    if (pathname !== '/') { setInView(false); return }
-    let frame = 0
-    const check = () => {
-      frame = 0
-      const hero = document.querySelector('.hero')
-      setInView(!!hero && hero.getBoundingClientRect().bottom > window.innerHeight * 0.5)
-    }
-    const on = () => { if (!frame) frame = requestAnimationFrame(check) }
-    const boot = requestAnimationFrame(check)
-    window.addEventListener('scroll', on, { passive: true })
-    window.addEventListener('resize', on)
-    return () => {
-      cancelAnimationFrame(boot); cancelAnimationFrame(frame)
-      window.removeEventListener('scroll', on); window.removeEventListener('resize', on)
-    }
-  }, [pathname])
-  return inView
-}
-
 export default function Assistant() {
-  const { user, profile, saveProfile, assistantOpen, setAssistantOpen } = useApp()
+  const { user, assistantOpen, setAssistantOpen } = useApp()
   const location = useLocation()
-  const navigate = useNavigate()
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [thinking, setThinking] = useState(false)
   const scrollRef = useRef(null)
-  const heroInView = useHeroInView(location.pathname)
+
+  // Signing out or switching account starts a fresh conversation.
+  useEffect(() => { setMessages([]) }, [user?.id])
 
   useEffect(() => {
-    if (assistantOpen && messages.length === 0) {
-      const joined = profile.communities.length
-      setMessages([{
-        role: 'ai',
-        text: user
-          ? `Hi ${profile.name.split(' ')[0]} — I’m your companion for the whole network. ${joined ? `You’re in ${joined} ${joined === 1 ? 'community' : 'communities'} so far.` : ''} What would you like to do?`
-          : 'Hi — I’m the VOIDAJ companion. Tell me what you’re into and I’ll guide you to communities, people and discussions.',
-        sections: [],
-      }])
+    if (assistantOpen && user && messages.length === 0) {
+      setMessages([{ role: 'ai', text: `Hi ${user.name.split(' ')[0]} — ask me where to find something on VOIDAJ, or how to do it.` }])
     }
-  }, [assistantOpen]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [assistantOpen, user, messages.length])
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
@@ -90,25 +58,20 @@ export default function Assistant() {
     setThinking(true)
     try {
       const reply = await api.companion(msg)
-      setMessages((m) => [...m, { role: 'ai', text: reply.reply, sections: reply.sections, source: reply.source }])
-      // The companion learns: interests mentioned in chat join your profile.
-      if (user && reply.learnedTags?.length) {
-        const merged = [...new Set([...(profile.interests || []), ...reply.learnedTags])]
-        if (merged.length !== (profile.interests || []).length) saveProfile({ interests: merged }).catch(() => {})
-      }
+      setMessages((m) => [...m, { role: 'ai', text: reply.reply, places: reply.places }])
     } catch (err) {
-      setMessages((m) => [...m, { role: 'ai', text: `Sorry — ${err.message}`, sections: [] }])
+      setMessages((m) => [...m, { role: 'ai', text: `Sorry — ${err.message}` }])
     }
     setThinking(false)
   }
 
-  if (location.pathname === '/welcome' || location.pathname === '/auth') return null
+  if (!user || location.pathname === '/welcome' || location.pathname === '/auth') return null
 
   if (!assistantOpen) {
     // In the inbox the floating button would sit on the message box.
-    if (location.pathname.startsWith('/chats') || heroInView) return null
+    if (location.pathname.startsWith('/chats')) return null
     return (
-      <button className="assistant-fab" onClick={() => setAssistantOpen(true)} aria-label="Open AI companion">
+      <button className="assistant-fab" onClick={() => setAssistantOpen(true)} aria-label="Open Companion">
         <Eagle size={30} />
         <span>Companion</span>
       </button>
@@ -116,13 +79,13 @@ export default function Assistant() {
   }
 
   return (
-    <div className="assistant-drawer" role="dialog" aria-label="AI Companion">
+    <div className="assistant-drawer" role="dialog" aria-label="Companion">
       <div className="assistant-head">
         <div className="assistant-title">
           <div className="assistant-orb"><Eagle size={30} /></div>
           <div>
             <strong>Your Companion</strong>
-            <div className="meta-dim">Guides you to people — never replaces them</div>
+            <div className="meta-dim">Helps you find your way around</div>
           </div>
         </div>
         <button className="icon-btn" onClick={() => setAssistantOpen(false)} aria-label="Close companion">
@@ -135,7 +98,7 @@ export default function Assistant() {
           <div key={i} className={`bubble-row ${m.role}`}>
             <div className={`bubble ${m.role}`}>
               <div className="bubble-text">{m.text}</div>
-              {m.sections?.length > 0 && <AssistantSections sections={m.sections} />}
+              {m.places?.length > 0 && <Places places={m.places} onGo={() => setAssistantOpen(false)} />}
             </div>
           </div>
         ))}
@@ -159,7 +122,7 @@ export default function Assistant() {
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask about people, communities, discussions…"
+          placeholder="Where do I find…?" maxLength={1000}
           aria-label="Message the companion"
         />
         <button type="submit" className="btn primary icon-only" aria-label="Send" disabled={!input.trim()}>

@@ -4,7 +4,7 @@
 // The code behind each stays in place (the server still answers, and the
 // tests still cover it), so turning one back on is a one-word change here.
 export const FEATURES = {
-  companion: false, // the AI Companion button and drawer
+  companion: true, // “where do I find…?” button and drawer (David, Jan 2)
   vis: false, // Voices / VIS: extra @handles for different sides of you
   trips: false, // ride share (Add Hub, My City, Stash)
   organization: false, // organisation pages (Add Hub)
