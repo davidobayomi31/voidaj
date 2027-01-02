@@ -28,6 +28,13 @@ export function issueSession(res, userId, version = 0) {
   })
 }
 
+// Which button this browser last signed in with ('email', 'google' or
+// 'apple'), for the "Last used" tag. The page reads it, and it stays after
+// signing out, which is when it's needed.
+export function rememberSignIn(res, method) {
+  res.cookie('voidaj_last_signin', method, { sameSite: 'lax', maxAge: 365 * 24 * 3600 * 1000, path: '/', secure: IS_PRODUCTION })
+}
+
 export function clearSession(res) {
   res.clearCookie(COOKIE, { path: '/' })
 }

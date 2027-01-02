@@ -177,7 +177,7 @@ function AdminPage() {
   const toggleSort = (by) => setSort((s) => (s.by === by ? { by, desc: !s.desc } : { by, desc: true }))
 
   const waiting = overview?.waiting || {}
-  const badge = { ads: waiting.ads, safety: (waiting.ids || 0) + (waiting.disputes || 0) + (waiting.reports || 0) + (waiting.handovers || 0), handovers: waiting.handovers, ids: waiting.ids, disputes: waiting.disputes, approvals: waiting.ads, reports: waiting.reports }
+  const badge = { ads: waiting.ads, safety: (waiting.ids || 0) + (waiting.disputes || 0) + (waiting.reports || 0) + (waiting.handovers || 0) + (waiting.tickets || 0), tickets: waiting.tickets, handovers: waiting.handovers, ids: waiting.ids, disputes: waiting.disputes, approvals: waiting.ads, reports: waiting.reports }
 
   return (
     <div className="page admin-page adm">
@@ -347,6 +347,7 @@ function AdminOverview({ users, real, overview, go }) {
     { id: 'ads', tool: 'approvals', icon: 'tag', n: w.ads, one: 'advert waiting for approval', many: 'adverts waiting for approval' },
     { id: 'disputes', icon: 'flag', n: w.disputes, one: 'job dispute or payment check', many: 'job disputes and payment checks' },
     { id: 'safety', tool: 'reports', icon: 'flag', n: w.reports, one: 'report on a job or person', many: 'reports on jobs and people' },
+    { id: 'safety', tool: 'tickets', icon: 'mail', n: w.tickets, one: 'problem report or message to answer', many: 'problem reports and messages to answer' },
   ]
   const open = tasks.filter((t) => t.n > 0)
   const newest = [...real].sort((a, b) => (b.joinedAt || 0) - (a.joinedAt || 0)).slice(0, 6)
@@ -359,7 +360,7 @@ function AdminOverview({ users, real, overview, go }) {
         {!overview ? <p className="meta-dim">Checking…</p> : open.length ? (
           <ul>
             {open.map((t) => (
-              <li key={t.id}>
+              <li key={`${t.id}-${t.tool || ''}`}>
                 <button type="button" onClick={() => go(t.id, t.tool)}>
                   <span className="adm-todo-icon"><Icon name={t.icon} size={16} /></span>
                   <span><b>{t.n}</b> {t.n === 1 ? t.one : t.many}</span>

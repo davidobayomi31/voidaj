@@ -56,7 +56,7 @@ import { buildAnalytics } from './analytics.js'
 import { textAllowed } from './content-filter.js'
 import { seedIfEmpty, seedExtras, keepDemoStatuses } from './seed.js'
 import { samplesShown, realUser, notBySample, realCommunity } from './samples.js'
-import { hashPassword, checkPassword, issueSession, clearSession, attachUser, requireAuth } from './auth.js'
+import { hashPassword, checkPassword, issueSession, rememberSignIn, clearSession, attachUser, requireAuth } from './auth.js'
 import { companionReply } from './companion.js'
 import * as social from './social.js'
 import { businessRoutes, businessContext, countEnquiry } from './business.js'
@@ -332,6 +332,7 @@ app.post('/api/auth/register', async (req, res) => {
   // A block still running on this email address comes along.
   await carryBlocks(id, email)
   issueSession(res, id)
+  rememberSignIn(res, 'email')
   await recordLogin(req, id)
   res.json({ user: await selfUser(await getUserById(id)) })
 })
@@ -421,6 +422,7 @@ app.post('/api/auth/login', async (req, res) => {
   // Signing in is how a paused account comes back.
   const { row: me, back } = await comeBack(row)
   issueSession(res, me.id, me.token_version)
+  rememberSignIn(res, 'email')
   await recordLogin(req, me.id)
   res.json({ user: await selfUser(me), back })
 })
@@ -469,6 +471,7 @@ app.post('/api/auth/reset', async (req, res) => {
   const { row: fresh, back } = await comeBack(await getUserById(row.id))
   await guard.loginSucceeded(req, row.id)
   issueSession(res, fresh.id, fresh.token_version)
+  rememberSignIn(res, 'email')
   await recordLogin(req, fresh.id)
   res.json({ user: await selfUser(fresh), back })
 })
@@ -546,6 +549,7 @@ for (const provider of ['google', 'apple']) {
         : await social.appleProfile(req, String(input.code || ''), input.user)
       const { row, back } = await comeBack(await socialSignIn(req, provider, profile))
       issueSession(res, row.id, row.token_version)
+      rememberSignIn(res, provider)
       await recordLogin(req, row.id)
       res.redirect(`${base}${row.onboarded ? `/home${back ? `?back=${back}` : ''}` : '/welcome'}`)
     } catch (e) {
@@ -1004,13 +1008,15 @@ const SEEDLESS = (col) => `${col} NOT IN (SELECT id FROM users WHERE COALESCE(is
 app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req, res) => {
   const n = async (sql, ...args) => Number((await q.get(sql, ...args))?.n || 0)
   const week = Date.now() - 7 * 24 * 3600 * 1000
-  const [ids, ads, disputes, flags, reports, handovers, posts, postsWeek, events, communities, businesses, jobs] = await Promise.all([
+  const [ids, ads, disputes, flags, reports, handovers, tickets, posts, postsWeek, events, communities, businesses, jobs] = await Promise.all([
     n("SELECT COUNT(*) AS n FROM id_checks WHERE status = 'pending'"),
     n("SELECT COUNT(*) AS n FROM ads WHERE status = 'pending'"),
     n("SELECT COUNT(*) AS n FROM job_disputes WHERE status = 'open'"),
     n('SELECT COUNT(*) AS n FROM risk_flags WHERE cleared_at IS NULL'),
     n("SELECT COUNT(*) AS n FROM reports WHERE status = 'open' AND community_id = 'site'"),
     n("SELECT COUNT(*) AS n FROM handovers WHERE status = 'review'"),
+    // "Report a problem" and appeals not yet marked fixed.
+    n("SELECT COUNT(*) AS n FROM support_requests WHERE COALESCE(status, 'open') = 'open'"),
     // Real content only: sample accounts' posts, events, businesses and jobs,
     // and the built-in communities, are left out (always, whatever
     // SHOW_SAMPLES says), like the user counts on the dashboards.
@@ -1022,7 +1028,7 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req, res) => {
     n(`SELECT COUNT(*) AS n FROM jobs WHERE status = 'open' AND ${SEEDLESS('poster_id')}`),
   ])
   res.json({
-    waiting: { ids, ads, disputes: disputes + flags, reports, handovers },
+    waiting: { ids, ads, disputes: disputes + flags, reports, handovers, tickets },
     content: { posts, postsWeek, events, communities, businesses, jobs },
   })
 })

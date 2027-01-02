@@ -31,6 +31,11 @@ const AppleLogo = () => (
 // Google refuses sign-in inside the Instagram and Facebook apps' built-in
 // browsers ("disallowed_useragent"), so a link opened from there failed at
 // Google with no explanation.
+// The button this browser signed in with last time gets a small "Last used"
+// tag (David, Jan 2), so nobody makes a second account by picking another.
+export const lastSignIn = (cookies = typeof document !== 'undefined' ? document.cookie : '') => /(?:^|;\s*)voidaj_last_signin=(email|google|apple)/.exec(cookies)?.[1] || ''
+const LastUsed = ({ id }) => (lastSignIn() === id ? <span className="auth-last">Last used</span> : null)
+
 export const inAppBrowser = (ua = typeof navigator !== 'undefined' ? navigator.userAgent : '') => /Instagram|FBAN|FBAV|FB_IAB|Messenger/i.test(ua)
 
 function SocialSignIn({ locked, onGo }) {
@@ -44,8 +49,8 @@ function SocialSignIn({ locked, onGo }) {
       {[['google', 'Google', <GoogleG key="g" />], ['apple', 'Apple', <AppleLogo key="a" />]].map(([id, label, logo]) => (
         on?.[id]
           ? (locked
-            ? <button key={id} type="button" className={`btn auth-social-btn ${id}`} disabled title={`Tick “I’m ${MIN_AGE} or older” first`}>{logo} Continue with {label}</button>
-            : <a key={id} href={`/api/auth/${id}/start`} onClick={onGo} className={`btn auth-social-btn ${id}`}>{logo} Continue with {label}</a>)
+            ? <button key={id} type="button" className={`btn auth-social-btn ${id}`} disabled title={`Tick “I’m ${MIN_AGE} or older” first`}>{logo} Continue with {label}<LastUsed id={id} /></button>
+            : <a key={id} href={`/api/auth/${id}/start`} onClick={onGo} className={`btn auth-social-btn ${id}`}>{logo} Continue with {label}<LastUsed id={id} /></a>)
           : <button key={id} type="button" className={`btn auth-social-btn ${id}`} disabled title={on ? `Sign in with ${label} isn’t set up yet` : undefined}>
               {logo} Continue with {label}{on && <em>Not set up yet</em>}
             </button>
@@ -286,7 +291,7 @@ export default function Auth() {
             <div className="auth-or"><span>or</span></div>
             <button type="button" className="btn auth-social-btn email" disabled={locked} title={locked ? `Tick “I’m ${MIN_AGE} or older” first` : undefined}
               onClick={() => { setError(''); setStep('email') }}>
-              <Icon name="mail" size={17} /> Continue with email
+              <Icon name="mail" size={17} /> Continue with email<LastUsed id="email" />
             </button>
             {/* Nuel, Dec 23: "it doesn't show on the sign in page if someone
                 forgot their password". It was only on the next screen. */}
@@ -358,6 +363,7 @@ export default function Auth() {
           )}
         </div>
         <Link to="/" className="auth-explore meta-dim">← Keep exploring without an account</Link>
+        <Link to="/report" state={{ from: '/auth' }} className="auth-explore meta-dim">Something not working? Tell us</Link>
       </div>
       </div>
     </div>
