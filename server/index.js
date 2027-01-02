@@ -43,7 +43,7 @@ import { noteGate, noteRoutes } from './site-notes.js'
 import { alertRoutes, alertsReady, cleanAlerts, push, pushAll, mutedHere } from './alerts.js'
 import { handoverRoutes, handOnAtErase } from './handover.js'
 import { privacyRoutes, allows, refusal, canSeeProfile, tagRefused, quietIds, muteOf } from './privacy.js'
-import { apartSql, loomTitle, titlesFor, openSql, openArgs, canSeePost, visibleSql, viewerArgs, NOT_FOLLOWERS_ONLY } from './post-access.js'
+import { apartSql, loomTitle, titlesFor, openSql, openArgs, canSeePost, visibleSql, viewerArgs, NOT_FOLLOWERS_ONLY, privateSql } from './post-access.js'
 import { stateOf } from './regions.js'
 import { idCheckRoutes, deleteChecksFor } from './id-checks.js'
 import { serviceRoutes } from './services.js'
@@ -2384,7 +2384,7 @@ app.get('/api/hashtags', async (req, res) => {
   const start = String(req.query.q || '').replace(/^#/, '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 40).replace(/_/g, '\\_')
   const rows = await q.all(`SELECT m[1] AS tag, COUNT(*)::int AS count
     FROM posts p, LATERAL regexp_matches(LOWER(COALESCE(p.title, '') || ' ' || COALESCE(p.body, '')), '#([a-z0-9_]{2,40})', 'g') AS m
-    WHERE p.hidden = 0 AND COALESCE(p.audience, 'public') <> 'followers' AND p.created_at > ? AND m[1] LIKE ? AND m[1] ~ '[a-z]'
+    WHERE p.hidden = 0 AND COALESCE(p.audience, 'public') <> 'followers' AND NOT ${privateSql('p')} AND p.created_at > ? AND m[1] LIKE ? AND m[1] ~ '[a-z]'
     GROUP BY m[1] ORDER BY count DESC, tag LIMIT 8`, now() - 30 * 24 * 3600 * 1000, `${start}%`)
   res.json({ tags: rows.map((r) => ({ tag: r.tag, count: Number(r.count) })) })
 })

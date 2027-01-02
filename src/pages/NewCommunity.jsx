@@ -122,7 +122,7 @@ export default function NewCommunity() {
 
         <label className="check-row approval-check">
           <input type="checkbox" checked={form.needsApproval} onChange={(e) => pick('needsApproval', e.target.checked)} />
-          <span><b>Approve new members</b> · people ask to join and you accept or decline them</span>
+          <span><b>Approve new members</b> · people ask to join, you accept or decline them, and only members see the posts</span>
         </label>
 
         <div className="field">
