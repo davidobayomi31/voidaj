@@ -251,9 +251,41 @@ export class Robot {
   }
   done(name, info) {
     const out = { name, screen: info.project.name, pressed: this.pressed, bugs: [...this.bugs].map(([what, where]) => ({ what, where })), notes: [...this.notes].map(([what, where]) => ({ what, where })) }
-    fs.mkdirSync('qa-results', { recursive: true })
-    fs.writeFileSync(`qa-results/${info.project.name}-${name.replace(/\W+/g, '-')}.json`, JSON.stringify(out, null, 1))
+    info.qaWritten = true
+    write(info, out)
     console.log(`[qa] ${name}: ${out.pressed} presses, ${out.bugs.length} bugs, ${out.notes.length} notes, seconds ${JSON.stringify(Object.fromEntries(Object.entries(this.took).map(([k, v]) => [k, Math.round(v / 1000)])))}`)
     expect(out.bugs.map((b) => `${b.where}: ${b.what}`), `${out.pressed} presses`).toEqual([])
+  }
+}
+
+// One file per test, named after the test so the second try finds the first
+// one's. What broke only the first time isn't a failure, but it's written
+// down: a bug that comes and goes used to vanish from the report.
+function write(info, out) {
+  fs.mkdirSync('qa-results', { recursive: true })
+  const file = `qa-results/${info.project.name}-${info.titlePath.slice(1).join(' ').replace(/\W+/g, '-').slice(0, 150)}.json`
+  if (info.retry && fs.existsSync(file)) {
+    const first = JSON.parse(fs.readFileSync(file, 'utf8')).bugs
+    for (const b of first) if (!out.bugs.some((x) => x.what === b.what)) out.notes.push({ what: `only on the first try: ${b.what}`, where: b.where })
+  }
+  fs.writeFileSync(file, JSON.stringify(out, null, 1))
+}
+// For afterEach: a test that stopped before the robot could write anything
+// (it timed out, or it's one of the typing tests) still goes in the report.
+export function record(info) {
+  if (info.qaWritten || info.status === 'skipped') return
+  const plain = (t) => String(t || '').replace(/\x1b\[[0-9;]*m/g, '')
+  const wrong = info.status === info.expectedStatus ? [] : (info.errors.length ? info.errors : [{ message: `stopped: ${info.status}` }])
+  const bugs = wrong.map((e) => ({ what: plain(e.message).split('\n').filter((l) => l.trim()).slice(0, 4).join(' ').slice(0, 220), where: info.title }))
+  write(info, { name: info.title, screen: info.project.name, pressed: 0, bugs, notes: info.qaNotes || [] })
+}
+// A bug already found and waiting for its fix: it stays in every report, but
+// doesn't turn every pull request red. Once it's fixed the note goes away;
+// then take `knownBug` off so it can't come back quietly.
+export async function knownBug(info, what, check) {
+  try { await check() } catch (e) {
+    if (!/expect\(/.test(e.message)) throw e // the test broke, not the thing it checks
+    info.qaNotes ||= []
+    info.qaNotes.push({ what: `known bug: ${what}`, where: info.title })
   }
 }

@@ -1,11 +1,14 @@
-# QA robot: opens every page on Android, iPhone and desktop screens and
-# presses every button, tab, switch and menu once (e2e/qa). After each press
+# QA robot, in two halves (e2e/qa). One types: it fills in and sends the
+# forms, posts to the feed, and checks the result is right. The other opens
+# every page on Android, iPhone and desktop screens and presses every button, tab, switch and menu once (e2e/qa). After each press
 # it looks for errors, server failures, buttons that can't be reached, words
 # squeezed or overlapping, and things running off the screen.
 #
 # It runs on every pull request, against a throwaway site and database made
-# just for it, never voidaj.com. The list of what it found is on the run's
-# Summary page. To run it by hand: Actions → QA robot → Run workflow.
+# just for it, never voidaj.com. What it found is written in a comment on the
+# pull request (and on the run's Summary page). It also runs every night on
+# what's live; if that finds something it opens an issue, and closes it once
+# it's fixed. To run it by hand: Actions → QA robot → Run workflow.
 #
 # Each screen is split into parts that run at the same time.
 name: QA robot
@@ -13,6 +16,8 @@ name: QA robot
 on:
   pull_request:
     branches: [main]
+  schedule:
+    - cron: '43 3 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -87,6 +92,11 @@ jobs:
     needs: press
     if: ${{ always() }}
     runs-on: ubuntu-latest
+    # Only this job may write, and only comments and issues.
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -94,6 +104,14 @@ jobs:
           pattern: qa-results-*
           path: found
       - name: Write the report
-        run: node scripts/qa-report.mjs found | tee -a "$GITHUB_STEP_SUMMARY"
+        run: node scripts/qa-report.mjs found | tee report.md >> "$GITHUB_STEP_SUMMARY"
+      # A pull request from a copy of the repo isn't allowed to comment, and a
+      # run started by hand on a branch has nowhere to put one.
+      - name: Say so on GitHub
+        if: ${{ !cancelled() && needs.press.result != 'cancelled' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || github.ref == 'refs/heads/main') }}
+        continue-on-error: true
+        run: node scripts/qa-tell.mjs --name "QA robot" --file report.md --result "${{ needs.press.result }}" --pr "${{ github.event.pull_request.number }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Did every part pass?
         run: test "${{ needs.press.result }}" = "success"

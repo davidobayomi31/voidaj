@@ -29,7 +29,8 @@ await check('admin tools need sign-in', async () => expectStatus(await get('/api
 const feedShape = (posts) => {
   if (!Array.isArray(posts)) throw new Error('no posts list')
   const bad = posts.find((p) => typeof p?.id !== 'string' || typeof p?.author?.name !== 'string' || !Array.isArray(p?.media))
-  if (bad) throw new Error(`a post is missing fields Home needs: ${JSON.stringify(bad).slice(0, 200)}`)
+  // Which fields, never what's in the post: this can end up in a public issue.
+  if (bad) throw new Error(`a post is missing fields Home needs: ${[typeof bad?.id !== 'string' && 'id', typeof bad?.author?.name !== 'string' && 'author name', !Array.isArray(bad?.media) && 'media'].filter(Boolean).join(', ')}`)
   return `${posts.length} posts`
 }
 await check('feed loads for guests', async () => { const r = await get('/api/feed'); expectStatus(r, 200); return feedShape((await r.json()).posts) })

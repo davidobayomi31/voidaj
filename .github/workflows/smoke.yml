@@ -17,7 +17,9 @@ on:
     - cron: '17 */6 * * *'
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  contents: read
+  issues: write # an issue when something on voidaj.com is broken
 
 jobs:
   smoke:
@@ -39,7 +41,8 @@ jobs:
             sleep 20
           done
           echo "The new version never went live" && exit 1
-      - run: node scripts/smoke-prod.mjs https://voidaj.com
+      - run: set -o pipefail; node scripts/smoke-prod.mjs https://voidaj.com | tee -a live.txt
+        shell: bash
         env:
           # Optional: an ordinary test account for the signed-in feed and
           # posting checks. Without these two secrets those checks are skipped.
@@ -52,8 +55,19 @@ jobs:
         if: ${{ !cancelled() }}
       - name: Open every page as the test account
         if: ${{ !cancelled() }}
-        run: node scripts/smoke-pages.mjs https://voidaj.com
+        run: set -o pipefail; node scripts/smoke-pages.mjs https://voidaj.com | tee -a live.txt
+        shell: bash
         env:
           SMOKE_CHANNEL: chrome
           SMOKE_EMAIL: ${{ secrets.VOIDAJ_SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.VOIDAJ_SMOKE_PASSWORD }}
+      # Only the lines that failed. These scripts never print page text or
+      # anyone's name, so they're safe on a public page.
+      - name: Say so on GitHub
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        run: |
+          grep '^FAIL' live.txt > failed.txt || echo 'Every check passed.' > failed.txt
+          node scripts/qa-tell.mjs --name "Live site check" --file failed.txt --result "${{ job.status }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
