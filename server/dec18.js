@@ -74,9 +74,9 @@ export const LIMITS = [
 const DEFAULT_POLICIES = [
   ['privacy', 'Privacy and personal data', 'What we collect (account details, what you post, sign-in records), why, and who sees it. See the Privacy Policy page for the full text.'],
   ['retention', 'Data retention', `Public timeline posts move to the owner's archive after ${POST_LIFESPAN_DAYS} days. Unfinished uploads are removed after 24 hours. Verification documents are deleted once a decision is made. Deleted accounts are removed from public view straight away.`],
-  ['security', 'Security measures', 'Passwords are hashed with bcrypt. Sessions are signed, httpOnly cookies. Sign-in and password-reset attempts are rate-limited. Admins confirm a 6-digit emailed code the first time they open the dashboard on a device. Payment details never touch VOIDAJ servers (Paystack holds them).'],
+  ['security', 'Security measures', 'Passwords are hashed with bcrypt. Sessions are signed, httpOnly cookies. Sign-in and password-reset attempts are rate-limited. Admins confirm a 6-digit emailed code the first time they open the dashboard on a device. Payment details never touch VOIDAJ servers (Paystack or Stripe holds them).'],
   ['cookies', 'Cookies', 'One sign-in cookie (needed to stay signed in), one that remembers which sign-in button you used last, and one for the admin dashboard. No advertising or tracking cookies. Visit counts use Vercel Analytics, which sets no cookies.'],
-  ['payments', 'Payments', 'Quick Job payments go through Paystack and are split straight to the worker. VOIDAJ takes no cut and never holds the money.'],
+  ['payments', 'Payments', 'Quick Job payments go through Paystack (or Stripe, for Canadian and US dollars) and are split straight to the worker. VOIDAJ takes no cut and never holds the money.'],
 ]
 
 // ── Two-step sign-in for admins (Nuel's security checklist, Dec 6) ──

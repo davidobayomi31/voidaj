@@ -17,7 +17,7 @@ await check('health: database ok', async () => {
 })
 await check('payments cron answers 401 without the secret (not 403/404)', async () => expectStatus(await get('/api/cron/payments', { headers: { 'user-agent': 'curl/8.5.0' } }), 401))
 await check('Paystack webhook refuses an unsigned call', async () => expectStatus(await get('/api/paystack/webhook', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }), 401))
-await check('payments are switched on', async () => { const j = await (await get('/api/payments/config')).json(); if (!j.enabled) throw new Error('PAYSTACK_SECRET_KEY missing or wrong on Vercel') })
+await check('payments are switched on', async () => { const j = await (await get('/api/payments/config')).json(); if (!j.enabled || !j.currencies.includes('NGN')) throw new Error('PAYSTACK_SECRET_KEY missing or wrong on Vercel') })
 await check('payment routes need sign-in', async () => expectStatus(await get('/api/payments/me'), 401))
 await check('globe lists cities', async () => { const r = await get('/api/globe'); expectStatus(r, 200); if (!Array.isArray((await r.json()).cities)) throw new Error('no cities') })
 await check('year page route serves the app', async () => expectStatus(await get('/year'), 200))

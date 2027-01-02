@@ -1128,6 +1128,30 @@ CREATE TABLE IF NOT EXISTS payout_changes (
   created_at BIGINT
 );
 CREATE INDEX IF NOT EXISTS payout_changes_user ON payout_changes (user_id, created_at);
+-- Stripe, for paid jobs in Canadian and US dollars (server/stripe.js). Only
+-- Stripe's own ids and what's safe to show (brand, last four digits).
+CREATE TABLE IF NOT EXISTS stripe_cards (
+  user_id TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL,
+  payment_method TEXT,
+  brand TEXT,
+  last4 TEXT,
+  exp TEXT,
+  country TEXT,
+  signature TEXT,
+  created_at BIGINT
+);
+CREATE TABLE IF NOT EXISTS stripe_accounts (
+  user_id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL UNIQUE,
+  country TEXT NOT NULL,
+  ready INTEGER DEFAULT 0,
+  submitted INTEGER DEFAULT 0,
+  bank_name TEXT,
+  last4 TEXT,
+  created_at BIGINT
+);
+ALTER TABLE payment_setups ADD COLUMN IF NOT EXISTS session_id TEXT;
 -- The member's legal name, as it's written on their bank account (Nuel, Dec 24).
 -- Profiles use display names and nicknames, so the check that the bank
 -- account is theirs compares the bank's name with this one instead. Never
@@ -1783,6 +1807,9 @@ CREATE TABLE IF NOT EXISTS job_payment_refs (
   closed_at BIGINT
 );
 CREATE INDEX IF NOT EXISTS job_payment_refs_payment ON job_payment_refs (payment_id);
+-- Stripe's own ids for that attempt: its payment page, and the charge.
+ALTER TABLE job_payment_refs ADD COLUMN IF NOT EXISTS session_id TEXT;
+ALTER TABLE job_payment_refs ADD COLUMN IF NOT EXISTS intent_id TEXT;
 `
 
 // ── Roles ────────────────────────────────────────────────────────────

@@ -32,6 +32,7 @@ import { geocodeEvent, placeLater } from './geocode.js'
 import { jobFlowRoutes } from './jobs-flow.js'
 import { noticeEmail } from './email-templates.js'
 import { paymentRoutes } from './payments.js'
+import { deleteCustomer } from './stripe.js'
 import { pricingRoutes, adSettings } from './pricing.js'
 import { entitlementsFor, needsRoom, can, catalogue, LOOKS, DECOR } from './plans.js'
 import { ticketRoutes, cleanTicketTypes, saveTicketTypes, hasTicket } from './tickets.js'
@@ -82,8 +83,8 @@ app.use(requestLogger)
 // default (see cleanMedia and /api/media/uploads below).
 app.use(express.json({
   limit: '25mb',
-  // Paystack signs the exact bytes it sent, so the webhook needs them as-is.
-  verify: (req, _res, buf) => { if (/^\/api\/(paystack|resend)\/webhook/.test(req.originalUrl || '')) req.rawBody = buf },
+  // Paystack, Stripe and Resend sign the exact bytes they sent, so the webhook needs them as-is.
+  verify: (req, _res, buf) => { if (/^\/api\/(paystack|stripe|resend)\/webhook/.test(req.originalUrl || '')) req.rawBody = buf },
 }))
 app.use(cookieParser())
 
@@ -861,6 +862,7 @@ async function eraseAccount(id, { onlyCheck = false } = {}) {
     id, new Date().toISOString().slice(0, 10))) return { owes: true, tickets: true }
   if (onlyCheck) return {}
   const { email } = await getUserById(id)
+  const onStripe = await q.get('SELECT customer_id FROM stripe_cards WHERE user_id = ?', id)
   const owned = await q.all("SELECT community_id FROM memberships WHERE user_id = ? AND role = 'owner'", id)
   let tellHeirs
   await transaction(async (t) => {
@@ -904,6 +906,8 @@ async function eraseAccount(id, { onlyCheck = false } = {}) {
       'DELETE FROM payment_cards WHERE user_id = ?', 'DELETE FROM plan_renewals WHERE user_id = ?', 'UPDATE code_uses SET card = NULL WHERE user_id = ?', "UPDATE plan_gifts SET reason = '' WHERE user_id = ?",
       'DELETE FROM payout_accounts WHERE user_id = ?',
       'DELETE FROM payout_changes WHERE user_id = ?',
+      'DELETE FROM stripe_cards WHERE user_id = ?',
+      'DELETE FROM stripe_accounts WHERE user_id = ?',
       // The team's note on a payout check has their legal name in it.
       "UPDATE risk_flags SET detail = '' WHERE user_id = ? AND kind = 'name_mismatch'",
       // Photos of work and evidence they added to jobs (server/job-safety.js).
@@ -937,6 +941,7 @@ async function eraseAccount(id, { onlyCheck = false } = {}) {
   await tellHeirs()
   // What they'd deleted and was still waiting goes for good too.
   await purgeAllOf(id)
+  if (onStripe) await deleteCustomer(onStripe.customer_id)
   return { ok: true }
 }
 

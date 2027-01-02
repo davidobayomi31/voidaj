@@ -30,7 +30,7 @@ export function findBanks(banks, text) {
   return rows.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name))
 }
 
-export function BankPicker({ banks, value, onChange }) {
+export function BankPicker({ banks, value, onChange, others = false }) {
   const id = useId()
   const [text, setText] = useState('')
   const [open, setOpen] = useState(false)
@@ -70,9 +70,9 @@ export function BankPicker({ banks, value, onChange }) {
           {all.length > MAX && <li className="bank-more" role="presentation" onMouseDown={(e) => e.preventDefault()}>Keep typing to see more</li>}
         </ul>
       ) : (
-        <p className="bank-none" role="status">No Nigerian bank matches “{text.trim()}”. Check the spelling, or try part of the name. Banks in Canada, the US and other countries can’t be paid yet.</p>
+        <p className="bank-none" role="status">No Nigerian bank matches “{text.trim()}”. Check the spelling, or try part of the name. {others ? 'For a Canadian or US bank, pick that country above.' : 'Banks in Canada, the US and other countries can’t be paid yet.'}</p>
       ))}
-      <span className="meta-dim settings-hint">Nigerian banks only for now. You only need this to get paid. To hire someone, add a card below.</span>
+      <span className="meta-dim settings-hint">{others ? '' : 'Nigerian banks only for now. '}You only need this to get paid. To hire someone, add a card below.</span>
     </div>
   )
 }

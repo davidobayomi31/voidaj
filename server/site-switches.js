@@ -34,7 +34,7 @@ export const SWITCHES = [
   { id: 'extras', group: 'money', label: 'Buying single extras', about: 'More room and single tools.', cant: 'Buying extras is paused', routes: ['post /api/slots/checkout', 'post /api/addons/checkout'] },
   { id: 'codes', group: 'money', label: 'Discount codes', about: 'Using a code. Everything can still be bought at its full price.', cant: 'Discount codes are paused', routes: [] },
   { id: 'renewals', group: 'money', label: 'Automatic renewals', about: 'Charging people who agreed to renew. While it’s off nobody is charged; a plan that runs out meanwhile simply ends.', cant: 'Automatic renewal is paused', routes: [] },
-  { id: 'payouts', group: 'money', label: 'Bank account changes', about: 'Adding or changing the account someone is paid into.', cant: 'Bank account changes are paused', routes: ['post /api/payments/payout', 'post /api/payments/payout/confirm'] },
+  { id: 'payouts', group: 'money', label: 'Bank account changes', about: 'Adding or changing the account someone is paid into.', cant: 'Bank account changes are paused', routes: ['post /api/payments/payout', 'post /api/payments/payout/confirm', 'post /api/payments/stripe/account'] },
 ]
 const SWITCH = Object.fromEntries(SWITCHES.map((s) => [s.id, s]))
 export const MODES = ['open', 'readonly', 'maintenance']
@@ -62,7 +62,7 @@ export async function offWords(id) {
 
 // What still works in each mode, whoever is asking: signing in, the admin
 // pages, money that's already on its way, and the site's own schedulers.
-const ALWAYS = /^\/(site|health|admin|cron|paystack\/webhook|resend\/webhook|payments\/verify|footer|email\/off|support|auth\/(me|login|logout|logout-others|forgot|reset|password|email-code|confirm-email|providers|google|apple))(\/|$)/
+const ALWAYS = /^\/(site|health|admin|cron|paystack\/webhook|stripe\/webhook|resend\/webhook|payments\/verify|payments\/stripe\/sync|footer|email\/off|support|auth\/(me|login|logout|logout-others|forgot|reset|password|email-code|confirm-email|providers|google|apple))(\/|$)/
 const READ_ONLY_OK = /^\/(push\/off|reports|track|notices\/read|notifications\/seen|posts\/seen|statuses\/[^/]+\/view|businesses\/[^/]+\/listings\/[^/]+\/view|me\/pause)$/
 
 export function siteGate(app) {
