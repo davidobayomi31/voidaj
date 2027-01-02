@@ -1,7 +1,7 @@
 // Presses everything, page by page. See robot.js.
 import { test as base } from '@playwright/test'
 import { quickAccount } from '../helpers.js'
-import { Robot, local, sql, world } from './robot.js'
+import { Robot, local, record, sql, world } from './robot.js'
 
 const test = base.extend({
   page: async ({ page }, use) => {
@@ -16,6 +16,7 @@ test.use({ contextOptions: { reducedMotion: 'reduce' } })
 test.skip(!local, 'only on a throwaway site')
 // Home has some 80 buttons, and Safari's engine is slow on GitHub.
 test.setTimeout(10 * 60_000)
+test.afterEach(({}, info) => record(info)) // eslint-disable-line no-empty-pattern
 
 const GROUPS = {
   'home and feed': () => [['/home', { frame: true }], '/post/:post', '/drafts', '/saved', '/favorites'],
