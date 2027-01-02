@@ -2491,7 +2491,7 @@ app.get('/api/hashtags', async (req, res) => {
   const start = String(req.query.q || '').replace(/^#/, '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 40).replace(/_/g, '\\_')
   const rows = await q.all(`SELECT m[1] AS tag, COUNT(*)::int AS count
     FROM posts p, LATERAL regexp_matches(LOWER(COALESCE(p.title, '') || ' ' || COALESCE(p.body, '')), '#([a-z0-9_]{2,40})', 'g') AS m
-    WHERE p.hidden = 0 AND COALESCE(p.audience, 'public') <> 'followers' AND NOT ${privateSql('p')} AND p.created_at > ? AND m[1] LIKE ? AND m[1] ~ '[a-z]'
+    WHERE p.hidden = 0 AND ${notBySample('p.author_id')} AND COALESCE(p.audience, 'public') <> 'followers' AND NOT ${privateSql('p')} AND p.created_at > ? AND m[1] LIKE ? AND m[1] ~ '[a-z]'
     GROUP BY m[1] ORDER BY count DESC, tag LIMIT 8`, now() - 30 * 24 * 3600 * 1000, `${start}%`)
   res.json({ tags: rows.map((r) => ({ tag: r.tag, count: Number(r.count) })) })
 })
@@ -2501,7 +2501,7 @@ app.get('/api/tags/:tag', async (req, res) => {
   const tag = String(req.params.tag || '').replace(/^#/, '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 40)
   if (!tag) return res.json({ tag, posts: [] })
   const [wanted, wantedArgs] = await wantedSql(req.userId)
-  const rows = await q.all(`SELECT p.* FROM posts p WHERE p.hidden = 0 AND (LOWER(p.body) ~ ? OR LOWER(p.title) ~ ?) AND ${visibleSql('p')}${wanted}
+  const rows = await q.all(`SELECT p.* FROM posts p WHERE p.hidden = 0 AND ${notBySample('p.author_id')} AND (LOWER(p.body) ~ ? OR LOWER(p.title) ~ ?) AND ${visibleSql('p')}${wanted}
     ORDER BY p.created_at DESC LIMIT 60`, `#${tag}([^a-z0-9_]|$)`, `#${tag}([^a-z0-9_]|$)`, ...viewerArgs(req.userId), ...wantedArgs)
   res.json({ tag, posts: await Promise.all(rows.map((p) => serializePost(p, req.userId))) })
 })
