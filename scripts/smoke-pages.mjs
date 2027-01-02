@@ -118,6 +118,10 @@ if (me?.onboarded) {
     for (const tab of ['foryou', 'nearby', 'following']) {
       await twice(`Feed, ${tab}, ${who}: once each, newest first`, async () => {
         const { status, body } = await get(r, `/api/feed?tab=${tab}&limit=60`)
+        // The live site turns away robots that aren't signed in (SCRAPER_UA in
+        // server/index.js), and this is one, so a 403 is right. What visitors
+        // see is checked on the test site (test/feed-pages.test.js).
+        if (who === 'signed out' && status === 403) return ''
         if (!Array.isArray(body?.posts)) return `got ${status}`
         return feedProblems(body.posts, { guest: who === 'signed out' })
       })
