@@ -4,9 +4,10 @@
 // and jobs woven in between.
 import { countryName } from '../countries.js'
 import { eventInCity, samePlace, eventsRow } from '../nearPlace.js'
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { seenSnapshot, watchSeen } from '../seenPosts.js'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { keepHome, keptHome, placeNow, returnTo, freshen } from '../homePlace.js'
+import { Link, Navigate, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { EVENTS, USERS, PURPOSE } from '../data/seed.js'
 import { placeLabel, findCity, countryView } from '../places.js'
 import { heroPhotos, visitorHeroPhotos } from '../heroPhotos.js'
@@ -363,8 +364,16 @@ export default function Home() {
     window.addEventListener('voidaj:hero-map', on)
     return () => window.removeEventListener('voidaj:hero-map', on)
   }, [])
-  const [tab, setTab] = useState('foryou')
-  const [feed, setFeed] = useState(null)
+  // Back from a post: the same posts, in the same place (Jan 2).
+  const visit = useLocation().key
+  const navType = useNavigationType()
+  const [back] = useState(() => (navType === 'POP' ? keptHome(visit, user?.id) : null))
+  const [tab, setTab] = useState(back?.tab || 'foryou')
+  const [feed, setFeed] = useState(back?.feed || null)
+  // Older posts, loaded as you reach the end. `next` is where they carry on.
+  const [older, setOlder] = useState(back?.older || [])
+  const [next, setNext] = useState(back?.next || null)
+  const [moreState, setMoreState] = useState('')
   const allAds = useAds()
   const [jobs, setJobs] = useState([])
   const [madeEvents, setMadeEvents] = useState([])
@@ -374,9 +383,10 @@ export default function Home() {
   // like Instagram and TikTok (Nuel, Dec 3). App.jsx sends the signal.
   const [fresh, setFresh] = useState(0)
   // What you'd already seen when this feed loaded: new posts go first, then
-  // "You're all caught up", then the rest (David, Dec 3, like Instagram).
-  const [seen, setSeen] = useState(() => seenSnapshot())
+  // a line, then the rest (David, Dec 3, like Instagram).
+  const [seen, setSeen] = useState(() => back?.seen || seenSnapshot())
   const feedBox = useRef(null)
+  const moreBox = useRef(null)
   useEffect(() => watchSeen(feedBox.current), [feed])
   useEffect(() => {
     const on = () => setFresh((n) => n + 1)
@@ -392,26 +402,79 @@ export default function Home() {
   const [retry, setRetry] = useState(0)
   const loadNo = useRef(0)
   const postedHere = useRef([])
+  const freshDone = useRef(0)
+  const returning = useRef(!!back)
+  const latest = useRef(null)
+  latest.current = { key: visit, userId: user?.id, tab, feed, older, next, seen }
+  useLayoutEffect(() => {
+    const stop = back ? returnTo(feedBox.current, back.place) : null
+    return () => { stop?.(); if (latest.current.feed) keepHome({ ...latest.current, place: placeNow(feedBox.current) }) }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // Not until we know who's signed in: loading once as a visitor and again as
   // you showed the feed, blanked it, and showed it again (Dec 28).
   useEffect(() => {
     if (loading) return
     const n = ++loadNo.current
+    // Tapping Home keeps the posts up while new ones load. Changing tab never
+    // does: they'd be the last tab's posts under this tab's name.
+    const refresh = fresh !== freshDone.current
+    freshDone.current = fresh
+    setMoreState('')
+    if (returning.current && !refresh && !retry && tab === back.tab && user?.id === back.userId) {
+      // The posts are already up. This only brings their counts up to date
+      // and takes out any that have gone. If it fails, they stay as they were.
+      const had = [...back.feed, ...back.older]
+      const oldest = Math.min(...had.map((p) => Number(p.createdAt)))
+      ;(async () => {
+        const got = []; let from = ''; let edge = Infinity
+        for (let i = 0; i < 5; i++) {
+          const d = await api.feed(tab, from, 60)
+          got.push(...d.posts); from = d.next
+          edge = from ? Number(from.split('_')[0]) : -Infinity
+          if (!from || edge < oldest) break
+        }
+        if (n !== loadNo.current) return
+        setFeed((f) => f && freshen(f, got, edge)); setOlder((o) => freshen(o, got, edge))
+      })().catch(() => {})
+      return
+    }
+    returning.current = false
     setSeen(seenSnapshot())
     setFeedError('')
-    if (!fresh) setFeed(null)
+    if (!refresh) { setFeed(null); setOlder([]); setNext(null) }
     api.feed(tab)
-      .then((list) => {
+      .then((d) => {
         if (n !== loadNo.current) return
-        const ids = new Set((list || []).map((p) => p.id))
+        const ids = new Set(d.posts.map((p) => p.id))
         const mine = postedHere.current.filter((p) => !ids.has(p.id))
-        setFeed([...mine, ...(list || [])])
+        setFeed([...mine, ...d.posts]); setOlder([]); setNext(d.next || null)
       })
       .catch((e) => {
         if (n !== loadNo.current) return
-        if (!fresh) { setFeed(null); setFeedError(e.message || 'Couldn’t load posts.') }
+        setFeedError(e.message || 'Couldn’t load posts.')
+        if (!refresh) setFeed(null)
       })
   }, [tab, user?.id, loading, fresh, retry])
+  // Home used to stop at 30 posts with nothing leading to the rest (Jan 2).
+  const loadOlder = () => {
+    if (!next || moreState === 'busy') return
+    const n = loadNo.current
+    setMoreState('busy')
+    api.feed(tab, next)
+      .then((d) => {
+        if (n !== loadNo.current) return
+        const { feed: f, older: o } = latest.current
+        const ids = new Set([...(f || []), ...o].map((p) => p.id))
+        setOlder([...o, ...d.posts.filter((p) => !ids.has(p.id))]); setNext(d.next || null); setMoreState('')
+      })
+      .catch(() => { if (n === loadNo.current) setMoreState('failed') })
+  }
+  useEffect(() => {
+    if (!next || moreState || !moreBox.current || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) loadOlder() }, { rootMargin: '900px' })
+    io.observe(moreBox.current)
+    return () => io.disconnect()
+  }, [next, moreState, feed === null]) // eslint-disable-line react-hooks/exhaustive-deps
   // Services aren't jobs, and the row says “Jobs near you” (Nuel, Dec 28).
   useEffect(() => { api.listJobs().then((l) => setJobs(l.filter((j) => j.kind !== 'service'))).catch(() => setJobs([])) }, [user?.id])
   useEffect(() => {
@@ -457,9 +520,9 @@ export default function Home() {
   const here = { ...row, events: row.events.slice(0, 8) }
   // The server picks Nearby's posts. This also keeps a post made here that
   // isn't local from showing on that tab.
-  const shown = feed && (tab === 'nearby'
-    ? feed.filter((p) => p.audience === 'city' || (p.community && findCommunity(p.community.id)?.scope !== 'global'))
-    : feed)
+  const fits = (p) => tab !== 'nearby' || p.audience === 'city' || (p.community && findCommunity(p.community.id)?.scope !== 'global')
+  const shown = feed && feed.filter(fits)
+  const shownOlder = older.filter(fits)
 
   // Events, people and jobs sit between posts rather than above them.
   // The rows that sit after post n. With only a few posts, the rows
@@ -479,24 +542,25 @@ export default function Home() {
         <div className="card-grid two">{jobs.slice(0, 2).map((j) => <JobCard key={j.id} job={j} />)}</div>
       </section>),
   ].filter(Boolean)
-  const caughtUp = (n) => (
-    <div key="caught-up" className="feed-caught-up" role="separator">
-      <span className="feed-caught-up-icon"><Icon name="check" size={18} /></span>
-      <b>You’re all caught up</b>
-      <em>{n ? `You’ve seen the ${n === 1 ? 'new post' : `${n} new posts`} since you were last here.` : 'No new posts since you were last here.'} Below: posts you’ve already seen.</em>
-    </div>
+  // A small squiggly line where posts you've already seen start (David, Jan 2).
+  const seenLine = (id, words) => (
+    <div key={`line-${id}`} className="feed-seen-line" role="separator" aria-label={words}><i aria-hidden="true" /><span>{words}</span><i aria-hidden="true" /></div>
   )
   const feedAds = feedAdsOf(allAds)
     // Paying members see half as many.
     const gap = user?.planGives?.fewerAds ? 16 : 8
-  const weave = (all) => {
+  const weave = (all, more) => {
     const unseen = all.filter((p) => !seen.has(p.id))
     const old = all.filter((p) => seen.has(p.id))
-    const list = [...unseen, ...old]
+    // Older posts stay below in their own order, so nothing above them moves
+    // as they load.
+    const list = [...unseen, ...old, ...more]
+    const was = (n) => seen.has(list[n].id)
     return [
       ...list.flatMap((p, n) => [
-        ...(old.length && n === unseen.length ? [caughtUp(unseen.length)] : []),
-        <FeedPost key={p.id} post={p} onDeleted={() => { postedHere.current = postedHere.current.filter((x) => x.id !== p.id) }} onLoomed={(np) => np.audience !== 'community' && setFeed((f) => [np, ...(f || [])])} />,
+        ...(was(n) && (n === 0 || !was(n - 1)) ? [seenLine(p.id, 'Posts you’ve already seen')] : []),
+        ...(n > 0 && !was(n) && was(n - 1) ? [seenLine(p.id, 'Older posts you haven’t seen')] : []),
+        <FeedPost key={`${p.id}:${p.rev || 0}`} post={p} onDeleted={() => { postedHere.current = postedHere.current.filter((x) => x.id !== p.id) }} onLoomed={(np) => np.audience !== 'community' && setFeed((f) => [np, ...(f || [])])} />,
         ...rowsAfter(n),
         // A sponsored post after the 4th post, then every 8th.
         ...(feedAds.length && n >= 3 && (n - 3) % gap === 0 ? [<SponsoredPost key={`sp-${n}`} ad={feedAds[((n - 3) / gap) % feedAds.length]} />] : []),
@@ -552,7 +616,7 @@ export default function Home() {
 
           <FeedComposer onPosted={(p) => { postedHere.current = [p, ...postedHere.current].slice(0, 10); setFeed((f) => [p, ...(f || []).filter((x) => x.id !== p.id)]) }} />
 
-          <div className="feed-list stagger" ref={feedBox}>
+          <div className={`feed-list${back ? '' : ' stagger'}`} ref={feedBox}>
             {shown === null && !feedError && [0, 1].map((n) => <div key={n} className="card feed-post skeleton" aria-hidden="true" />)}
             {shown === null && feedError && (
               <div className="card feed-empty feed-error" role="alert">
@@ -572,8 +636,14 @@ export default function Home() {
             {shown && shown.length === 0 && tab === 'following' && people.length > 0 && (
               <Row title="People to follow" to="/explore?type=people">{people.map((u) => <PersonTile key={u.id} person={u} />)}</Row>
             )}
-            {shown && weave(shown)}
+            {shown && weave(shown, shownOlder)}
           </div>
+          {shown && next && (
+            <div className="feed-more" ref={moreBox}>
+              {moreState === 'failed' && <span className="meta-dim" role="alert">Couldn’t load older posts.</span>}
+              <button type="button" className="btn small" disabled={moreState === 'busy'} onClick={loadOlder}>{moreState === 'busy' ? 'Loading older posts…' : moreState === 'failed' ? 'Try again' : 'Show older posts'}</button>
+            </div>
+          )}
         </div>
 
         {/* Wide screens: what's around you sits beside the feed — Nuel's

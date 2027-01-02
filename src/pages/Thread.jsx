@@ -16,6 +16,7 @@ import { PostActions } from '../components/PostActions.jsx'
 import { MediaView } from '../components/Media.jsx'
 import { MentionTextarea } from '../components/Mentions.jsx'
 import { Audience } from '../components/Feed.jsx'
+import { Poll } from '../components/Poll.jsx'
 import { PostDetails } from '../components/PostOptions.jsx'
 
 // Like and dislike on a take (Nuel, Nov 27: "People should be able to like
@@ -206,6 +207,7 @@ export default function Thread() {
             {post.title && <h1 className="thread-title">{post.title}</h1>}
             {post.body && <p className="thread-body"><RichText text={post.body} /></p>}
             {post.body && <LinkCard text={post.body} />}
+            {post.poll && <Poll key={post.id} postId={post.id} poll={post.poll} />}
             <PostDetails post={post} />
             <MediaView media={post.media} />
             {post.loomOf && !post.loomOf.missing && (

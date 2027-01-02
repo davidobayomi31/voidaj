@@ -1746,6 +1746,15 @@ async function hiddenPostIds(userId) {
   return new Set((await q.all('SELECT post_id FROM hidden_posts WHERE user_id = ?', userId)).map((r) => r.post_id))
 }
 
+// For a list of posts `p`: leaves out people this member blocked or muted and
+// posts they hid. Used in the query, so the list is full before it's cut.
+async function wantedSql(userId) {
+  const away = [...new Set([...await guard.blockedIds(userId), ...await quietIds(userId)])]
+  const skipped = [...await hiddenPostIds(userId)]
+  const marks = (list) => list.map(() => '?').join(', ')
+  return [`${away.length ? ` AND p.author_id NOT IN (${marks(away)})` : ''}${skipped.length ? ` AND p.id NOT IN (${marks(skipped)})` : ''}`, [...away, ...skipped]]
+}
+
 // Post actions (Nuel, Nov 22): the author can delete their own post or
 // comment; anyone can hide a post from their own view, and undo it.
 // Deleting uses the same switch moderators use, so it leaves every list.
@@ -1868,22 +1877,30 @@ pollRoutes(app)
 app.get('/api/feed', async (req, res) => {
   await publishDue()
   const tab = ['following', 'nearby'].includes(req.query.tab) ? req.query.tab : 'foryou'
-  const limit = Math.min(Number(req.query.limit) || 30, 60)
+  const limit = Math.min(Math.max(Math.floor(Number(req.query.limit)) || 30, 1), 60)
   const me = req.userId ? await getUserById(req.userId) : null
+  // `before` is the last post you have ("time_id"), for the older ones after it.
+  const [, beforeAt, beforeId] = /^(\d{1,15})_(.{1,80})$/.exec(String(req.query.before || '')) || []
+  const older = beforeId ? ' AND (p.created_at, p.id) < (?, ?)' : ''
+  const olderArgs = beforeId ? [Number(beforeAt), beforeId] : []
+  // One more than asked for is read, to know whether there are older ones.
+  let next = null
+  const page = (list) => {
+    if (list.length <= limit) return list
+    const last = list[limit - 1]
+    next = `${last.created_at}_${last.id}`
+    return list.slice(0, limit)
+  }
   // People you've blocked or muted, and posts you've hidden, are left out
   // before the newest are picked. Taken out afterwards, one busy person you'd
   // blocked could use up every place and leave the feed empty (Dec 28).
-  const away = [...new Set([...await guard.blockedIds(req.userId), ...await quietIds(req.userId)])]
-  const skipped = [...await hiddenPostIds(req.userId)]
-  const marks = (list) => list.map(() => '?').join(', ')
-  const wanted = `${away.length ? ` AND p.author_id NOT IN (${marks(away)})` : ''}${skipped.length ? ` AND p.id NOT IN (${marks(skipped)})` : ''}`
-  const wantedArgs = [...away, ...skipped]
+  const [wanted, wantedArgs] = await wantedSql(req.userId)
   let rows
   if (tab === 'following') {
-    if (!me) return res.json({ posts: [] })
-    rows = await q.all(`SELECT p.* FROM posts p WHERE p.hidden = 0 AND ${notBySample('p.author_id')}
-      AND (p.author_id IN (SELECT followee_id FROM follows WHERE follower_id = ?) OR (p.author_id = ? AND p.audience = 'followers')) AND ${openSql('p')}${wanted}
-      ORDER BY p.created_at DESC LIMIT ?`, req.userId, req.userId, ...openArgs(req.userId), ...wantedArgs, limit)
+    if (!me) return res.json({ posts: [], next })
+    rows = page(await q.all(`SELECT p.* FROM posts p WHERE p.hidden = 0 AND ${notBySample('p.author_id')}
+      AND (p.author_id IN (SELECT followee_id FROM follows WHERE follower_id = ?) OR (p.author_id = ? AND p.audience = 'followers')) AND ${openSql('p')}${wanted}${older}
+      ORDER BY p.created_at DESC, p.id DESC LIMIT ?`, req.userId, req.userId, ...openArgs(req.userId), ...wantedArgs, ...olderArgs, limit + 1))
   } else {
     const city = me?.city || ''
     // Members see their own communities' posts; guests see every community's.
@@ -1903,14 +1920,15 @@ app.get('/api/feed', async (req, res) => {
         OR (p.audience = 'followers' AND (p.author_id = ? OR EXISTS (SELECT 1 FROM follows ff WHERE ff.follower_id = ? AND ff.followee_id = p.author_id)))`
     const visible = `p.hidden = 0 AND (${from}) AND ${openSql('p')}${wanted}`
     const args = [city, ...(me ? [req.userId] : []), ...(tab === 'nearby' ? [] : [req.userId || '', req.userId || '']), ...openArgs(req.userId), ...wantedArgs]
-    const real = await q.all(`SELECT p.* FROM posts p LEFT JOIN users u ON u.id = p.author_id
-      WHERE ${visible} AND COALESCE(u.is_seed, 0) = 0 ORDER BY p.created_at DESC LIMIT ?`, ...args, limit)
-    // Sample posts are hidden unless SHOW_SAMPLES=on (server/samples.js).
-    const demo = !samplesShown() ? [] : await q.all(`SELECT p.* FROM posts p LEFT JOIN users u ON u.id = p.author_id
+    const real = page(await q.all(`SELECT p.* FROM posts p LEFT JOIN users u ON u.id = p.author_id
+      WHERE ${visible} AND COALESCE(u.is_seed, 0) = 0${older} ORDER BY p.created_at DESC, p.id DESC LIMIT ?`, ...args, ...olderArgs, limit + 1))
+    // Sample posts are hidden unless SHOW_SAMPLES=on (server/samples.js), and
+    // come after the last of the real ones.
+    const demo = !samplesShown() || next ? [] : await q.all(`SELECT p.* FROM posts p LEFT JOIN users u ON u.id = p.author_id
       WHERE ${visible} AND COALESCE(u.is_seed, 0) = 1 ORDER BY p.created_at DESC`, ...args)
     rows = [...real, ...demo]
   }
-  res.json({ posts: await Promise.all(rows.map((p) => serializePost(p, req.userId))) })
+  res.json({ posts: await Promise.all(rows.map((p) => serializePost(p, req.userId))), next })
 })
 
 // ── Notifications: what people did with you and your posts ──────────
@@ -2482,8 +2500,9 @@ app.get('/api/hashtags', async (req, res) => {
 app.get('/api/tags/:tag', async (req, res) => {
   const tag = String(req.params.tag || '').replace(/^#/, '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 40)
   if (!tag) return res.json({ tag, posts: [] })
-  const rows = await q.all(`SELECT * FROM posts WHERE hidden = 0 AND (LOWER(body) ~ ? OR LOWER(title) ~ ?) AND ${visibleSql()}
-    ORDER BY created_at DESC LIMIT 60`, `#${tag}([^a-z0-9_]|$)`, `#${tag}([^a-z0-9_]|$)`, ...viewerArgs(req.userId))
+  const [wanted, wantedArgs] = await wantedSql(req.userId)
+  const rows = await q.all(`SELECT p.* FROM posts p WHERE p.hidden = 0 AND (LOWER(p.body) ~ ? OR LOWER(p.title) ~ ?) AND ${visibleSql('p')}${wanted}
+    ORDER BY p.created_at DESC LIMIT 60`, `#${tag}([^a-z0-9_]|$)`, `#${tag}([^a-z0-9_]|$)`, ...viewerArgs(req.userId), ...wantedArgs)
   res.json({ tag, posts: await Promise.all(rows.map((p) => serializePost(p, req.userId))) })
 })
 
