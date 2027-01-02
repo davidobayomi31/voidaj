@@ -4,7 +4,8 @@
 // Every place that lists or opens posts goes through one of these, so such a
 // post never shows to anyone else: not by its link, in tags, notifications,
 // or an answer from the Companion. Posts in a community belong there, and
-// follow the community's rules instead. Blocks count everywhere.
+// follow the community's rules instead: one that approves its members is
+// private, so only they see what's posted in it. Blocks count everywhere.
 import q, { STAFF_SQL } from './db.js'
 import { batch } from './batch.js'
 
@@ -20,10 +21,33 @@ const unblockedSql = (p) => `(${apartSql(`${p}.author_id`)}
   OR EXISTS (SELECT 1 FROM memberships bm WHERE bm.user_id = ? AND bm.community_id = ${p}.community_id AND bm.role IN ${STAFF_SQL})
   OR EXISTS (SELECT 1 FROM users ba WHERE ba.id = ? AND ba.is_admin = 1))`
 
-// Blocks, and the author's own profile setting. Goes with openArgs().
-export const openSql = (p = 'posts') => `(${unblockedSql(p)} AND (${p}.community_id IS NOT NULL OR ${p}.author_id = ? OR NOT EXISTS (SELECT 1 FROM users pv WHERE pv.id = ${p}.author_id AND (
+// Posted in a private community, one that approves who joins it.
+export const privateSql = (p = 'posts') => `EXISTS (SELECT 1 FROM communities prv WHERE prv.id = ${p}.community_id AND prv.needs_approval = 1)`
+
+// What's in a private community is for its members. The person who wrote a
+// post and the VOIDAJ team can still open it. Takes the viewer's id three times.
+const insideSql = (p) => `(NOT ${privateSql(p)} OR ${p}.author_id = ?
+  OR EXISTS (SELECT 1 FROM memberships im WHERE im.user_id = ? AND im.community_id = ${p}.community_id)
+  OR EXISTS (SELECT 1 FROM users ia WHERE ia.id = ? AND ia.is_admin = 1))`
+
+// An event made in a private community is for its members too. Whoever made
+// it, its co-hosts, anyone holding a ticket and the VOIDAJ team can still open
+// it. `who` is a column, or a ? that takes eventArgs().
+export const eventOpenSql = (e = 'events', who = '?') => `(NOT ${privateSql(e)} OR ${e}.creator_id = ${who}
+  OR EXISTS (SELECT 1 FROM memberships em WHERE em.user_id = ${who} AND em.community_id = ${e}.community_id)
+  OR EXISTS (SELECT 1 FROM event_hosts eh WHERE eh.user_id = ${who} AND eh.event_id = ${e}.id)
+  OR EXISTS (SELECT 1 FROM event_tickets et WHERE et.user_id = ${who} AND et.event_id = ${e}.id)
+  OR EXISTS (SELECT 1 FROM users ea WHERE ea.id = ${who} AND ea.is_admin = 1))`
+export const eventArgs = (userId) => Array(5).fill(userId || '')
+// The private community that keeps this person from an event, if one does.
+export const closedEvent = (eventId, userId) => q.get(`SELECT c.id, c.name FROM events e JOIN communities c ON c.id = e.community_id
+  WHERE e.id = ? AND NOT ${eventOpenSql('e')}`, eventId, ...eventArgs(userId))
+
+// Blocks, private communities, and the author's own profile setting. Goes with
+// openArgs().
+export const openSql = (p = 'posts') => `(${unblockedSql(p)} AND ${insideSql(p)} AND (${p}.community_id IS NOT NULL OR ${p}.author_id = ? OR NOT EXISTS (SELECT 1 FROM users pv WHERE pv.id = ${p}.author_id AND (
   (pv.profile_scope = 'members' AND ? = '') OR (pv.profile_scope = 'connections' AND NOT EXISTS (SELECT 1 FROM connections pc WHERE pc.user_id = pv.id AND pc.other_id = ?))))))`
-export const openArgs = (userId) => Array(7).fill(userId || '')
+export const openArgs = (userId) => Array(10).fill(userId || '')
 
 // For SQL: `p` is the posts table's alias. Goes with viewerArgs().
 export const visibleSql = (p = 'posts') => `((COALESCE(${p}.audience, 'public') <> 'followers' OR ${p}.author_id = ?

@@ -925,12 +925,6 @@ const FAQ = [
 
 function Help() {
   const { setAssistantOpen } = useApp()
-  const [form, setForm] = useState({ kind: 'problem', body: '' })
-  const send = useSaver()
-  const submit = (e) => {
-    e.preventDefault()
-    send.run(async () => { await api.sendSupport({ ...form, page: document.referrer }); setForm({ kind: 'problem', body: '' }) }, 'Sent — thank you. The team reads every report.')
-  }
   return (
     <>
       <Block title="Help">

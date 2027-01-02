@@ -8,6 +8,7 @@
 //     Slack, Telegram…) with Open Graph tags, since they don't run the app.
 //     vercel.json sends only those robots there; people get the app.
 import q, { getUserById } from './db.js'
+import { privateSql, titlesFor } from './post-access.js'
 
 const clip = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s }
 const firstImage = (media) => { try { const m = JSON.parse(media || '[]').find((x) => x?.kind === 'image' || x?.poster); return m ? (m.kind === 'image' ? m.src : m.poster) : '' } catch { return '' } }
@@ -18,7 +19,7 @@ export async function previewFor(path) {
   const p = url.pathname
   let m
   if ((m = /^\/event\/([\w-]{1,80})$/.exec(p))) {
-    const e = await q.get('SELECT id, title, date, time, venue, description, cover, invite_only FROM events WHERE id = ? AND suspended_at IS NULL AND removed_at IS NULL', m[1]).catch(() => null)
+    const e = await q.get('SELECT id, title, date, time, venue, description, cover, invite_only FROM events WHERE id = ? AND suspended_at IS NULL AND removed_at IS NULL AND NOT ' + privateSql('events'), m[1]).catch(() => null)
     if (!e || Number(e.invite_only)) return null
     return { kind: 'event', path: p, title: e.title, sub: [e.date, e.time, e.venue].filter(Boolean).join(' · '), text: clip(e.description, 160), image: usable(e.cover), cta: 'See event' }
   }
@@ -39,11 +40,14 @@ export async function previewFor(path) {
     return { kind: 'profile', path: p, title: row.name, sub: [row.handle ? (String(row.handle).startsWith('@') ? row.handle : '@' + row.handle) : '', row.city].filter(Boolean).join(' · '), text: clip(row.title || row.bio, 160), image: usable(row.photo), cta: 'See profile' }
   }
   if ((m = /^\/post\/([\w-]{1,80})$/.exec(p))) {
-    const post = await q.get("SELECT id, title, body, media, author_id, audience FROM posts WHERE id = ? AND COALESCE(hidden, 0) = 0 AND COALESCE(audience, 'public') IN ('public', 'city')", m[1]).catch(() => null)
+    // A preview is what anyone with the link gets, so never a private
+    // community's post, nor its words in the title of a loom of it.
+    const post = await q.get(`SELECT id, title, body, media, author_id, audience, loom_of FROM posts WHERE id = ? AND COALESCE(hidden, 0) = 0 AND COALESCE(audience, 'public') IN ('public', 'city') AND NOT ${privateSql()}`, m[1]).catch(() => null)
     if (!post) return null
     const who = await getUserById(post.author_id)
     if (who?.profile_scope) return null
-    return { kind: 'post', path: p, title: clip(post.title || post.body, 90) || 'A post on VOIDAJ', sub: who ? `by ${who.name}` : '', text: clip(post.title ? post.body : '', 160), image: usable(firstImage(post.media)), cta: 'See post' }
+    const title = (await titlesFor([post.loom_of], ''))(post.title, post.loom_of)
+    return { kind: 'post', path: p, title: clip(title || post.body, 90) || 'A post on VOIDAJ', sub: who ? `by ${who.name}` : '', text: clip(title ? post.body : '', 160), image: usable(firstImage(post.media)), cta: 'See post' }
   }
   return null
 }

@@ -44,7 +44,7 @@ import { noteGate, noteRoutes } from './site-notes.js'
 import { alertRoutes, alertsReady, cleanAlerts, push, pushAll, mutedHere } from './alerts.js'
 import { handoverRoutes, handOnAtErase } from './handover.js'
 import { privacyRoutes, allows, refusal, canSeeProfile, tagRefused, quietIds, muteOf } from './privacy.js'
-import { apartSql, loomTitle, titlesFor, openSql, openArgs, canSeePost, visibleSql, viewerArgs, NOT_FOLLOWERS_ONLY } from './post-access.js'
+import { apartSql, loomTitle, titlesFor, openSql, openArgs, canSeePost, visibleSql, viewerArgs, NOT_FOLLOWERS_ONLY, privateSql, closedEvent, eventOpenSql, eventArgs } from './post-access.js'
 import { stateOf } from './regions.js'
 import { idCheckRoutes, deleteChecksFor } from './id-checks.js'
 import { serviceRoutes } from './services.js'
@@ -57,7 +57,7 @@ import { buildAnalytics } from './analytics.js'
 import { textAllowed } from './content-filter.js'
 import { seedIfEmpty, seedExtras, keepDemoStatuses } from './seed.js'
 import { samplesShown, realUser, notBySample, realCommunity } from './samples.js'
-import { hashPassword, checkPassword, issueSession, clearSession, attachUser, requireAuth } from './auth.js'
+import { hashPassword, checkPassword, issueSession, rememberSignIn, clearSession, attachUser, requireAuth } from './auth.js'
 import { companionReply } from './companion.js'
 import * as social from './social.js'
 import { businessRoutes, businessContext, countEnquiry } from './business.js'
@@ -183,6 +183,18 @@ app.use('/api/events/:id', async (req, res, next) => {
   const e = await q.get('SELECT 1 FROM events WHERE id = ? AND (suspended_at IS NOT NULL OR removed_at IS NOT NULL)', req.params.id)
   if (!e) return next()
   err(res, 403, 'This event is paused or has been taken down by the VOIDAJ team.')
+})
+// An event in a private community is for its members, on every route under it
+// (server/post-access.js). The pages that read one get an empty answer.
+app.use('/api/events/:id', async (req, res, next) => {
+  const closed = await closedEvent(req.params.id, req.userId)
+  if (!closed) return next()
+  if (req.method === 'GET') {
+    if (req.path === '/people') return res.json({ event: null, membersOnly: { id: closed.id, name: closed.name }, organizers: [], going: [], hiddenGoing: 0, totals: null })
+    if (req.path === '/tickets') return res.json({ paid: false, types: [], mine: [] })
+    if (req.path === '/announcements') return res.json({ announcements: [], canSee: false, total: 0 })
+  }
+  err(res, 403, `Only members of ${closed.name} can see this event.`)
 })
 
 // Things the team has stopped this person from doing (server/enforcement.js).
@@ -321,6 +333,7 @@ app.post('/api/auth/register', async (req, res) => {
   // A block still running on this email address comes along.
   await carryBlocks(id, email)
   issueSession(res, id)
+  rememberSignIn(res, 'email')
   await recordLogin(req, id)
   res.json({ user: await selfUser(await getUserById(id)) })
 })
@@ -410,6 +423,7 @@ app.post('/api/auth/login', async (req, res) => {
   // Signing in is how a paused account comes back.
   const { row: me, back } = await comeBack(row)
   issueSession(res, me.id, me.token_version)
+  rememberSignIn(res, 'email')
   await recordLogin(req, me.id)
   res.json({ user: await selfUser(me), back })
 })
@@ -458,6 +472,7 @@ app.post('/api/auth/reset', async (req, res) => {
   const { row: fresh, back } = await comeBack(await getUserById(row.id))
   await guard.loginSucceeded(req, row.id)
   issueSession(res, fresh.id, fresh.token_version)
+  rememberSignIn(res, 'email')
   await recordLogin(req, fresh.id)
   res.json({ user: await selfUser(fresh), back })
 })
@@ -535,6 +550,7 @@ for (const provider of ['google', 'apple']) {
         : await social.appleProfile(req, String(input.code || ''), input.user)
       const { row, back } = await comeBack(await socialSignIn(req, provider, profile))
       issueSession(res, row.id, row.token_version)
+      rememberSignIn(res, provider)
       await recordLogin(req, row.id)
       res.redirect(`${base}${row.onboarded ? `/home${back ? `?back=${back}` : ''}` : '/welcome'}`)
     } catch (e) {
@@ -997,13 +1013,15 @@ const SEEDLESS = (col) => `${col} NOT IN (SELECT id FROM users WHERE COALESCE(is
 app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req, res) => {
   const n = async (sql, ...args) => Number((await q.get(sql, ...args))?.n || 0)
   const week = Date.now() - 7 * 24 * 3600 * 1000
-  const [ids, ads, disputes, flags, reports, handovers, posts, postsWeek, events, communities, businesses, jobs] = await Promise.all([
+  const [ids, ads, disputes, flags, reports, handovers, tickets, posts, postsWeek, events, communities, businesses, jobs] = await Promise.all([
     n("SELECT COUNT(*) AS n FROM id_checks WHERE status = 'pending'"),
     n("SELECT COUNT(*) AS n FROM ads WHERE status = 'pending'"),
     n("SELECT COUNT(*) AS n FROM job_disputes WHERE status = 'open'"),
     n('SELECT COUNT(*) AS n FROM risk_flags WHERE cleared_at IS NULL'),
     n("SELECT COUNT(*) AS n FROM reports WHERE status = 'open' AND community_id = 'site'"),
     n("SELECT COUNT(*) AS n FROM handovers WHERE status = 'review'"),
+    // "Report a problem" and appeals not yet marked fixed.
+    n("SELECT COUNT(*) AS n FROM support_requests WHERE COALESCE(status, 'open') = 'open'"),
     // Real content only: sample accounts' posts, events, businesses and jobs,
     // and the built-in communities, are left out (always, whatever
     // SHOW_SAMPLES says), like the user counts on the dashboards.
@@ -1015,7 +1033,7 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req, res) => {
     n(`SELECT COUNT(*) AS n FROM jobs WHERE status = 'open' AND ${SEEDLESS('poster_id')}`),
   ])
   res.json({
-    waiting: { ids, ads, disputes: disputes + flags, reports, handovers },
+    waiting: { ids, ads, disputes: disputes + flags, reports, handovers, tickets },
     content: { posts, postsWeek, events, communities, businesses, jobs },
   })
 })
@@ -1314,11 +1332,11 @@ app.get('/api/events', async (req, res) => {
   const today = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10) // a day's grace, for people behind UTC
   // Events past their "keep up" time are taken down from the lists.
   const rows = community
-    ? await q.all(`SELECT * FROM events WHERE community_id = ? AND suspended_at IS NULL AND ${HOST_HERE} AND (expires_at IS NULL OR expires_at > ?) ORDER BY date, created_at`, community, now())
+    ? await q.all(`SELECT * FROM events WHERE community_id = ? AND suspended_at IS NULL AND ${HOST_HERE} AND (expires_at IS NULL OR expires_at > ?) AND ${eventOpenSql()} ORDER BY date, created_at`, community, now(), ...eventArgs(req.userId))
     // What's coming up first, then the latest that have passed. The 50 oldest
     // were picked before, so after 50 events new ones would never have shown.
-    : (await q.all(`SELECT * FROM events WHERE (expires_at IS NULL OR expires_at > ?) AND ${OPEN_EVENT}
-        ORDER BY (date < ?), CASE WHEN date < ? THEN NULL ELSE date END, date DESC, created_at LIMIT 200`, now(), today, today))
+    : (await q.all(`SELECT * FROM events WHERE (expires_at IS NULL OR expires_at > ?) AND ${OPEN_EVENT} AND ${eventOpenSql()}
+        ORDER BY (date < ?), CASE WHEN date < ? THEN NULL ELSE date END, date DESC, created_at LIMIT 200`, now(), ...eventArgs(req.userId), today, today))
       .sort((a, b) => a.date.localeCompare(b.date) || Number(a.created_at) - Number(b.created_at))
   res.json({ events: rows.map(serializeEvent) })
 })
@@ -1333,7 +1351,7 @@ app.get('/api/events/map', async (req, res) => {
   })
   const today = new Date().toISOString().slice(0, 10)
   const rows = await q.all(`SELECT * FROM events WHERE lat IS NOT NULL AND date >= ? AND COALESCE(invite_only, 0) = 0 AND ${OPEN_EVENT}
-    AND (expires_at IS NULL OR expires_at > ?) ORDER BY date LIMIT 200`, today, now())
+    AND (expires_at IS NULL OR expires_at > ?) AND ${eventOpenSql()} ORDER BY date LIMIT 200`, today, now(), ...eventArgs(req.userId))
   res.json({ events: rows.map(serializeEvent) })
 })
 
@@ -1652,7 +1670,7 @@ app.get('/api/users/:id', async (req, res) => {
     q.get(`SELECT COUNT(*)::int AS n FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ? AND u.deleted_at IS NULL AND ${realUser('u')}`, id),
     q.get(`SELECT COUNT(*)::int AS n FROM follows f JOIN users u ON u.id = f.followee_id WHERE f.follower_id = ? AND u.deleted_at IS NULL AND ${realUser('u')}`, id),
     q.all('SELECT p.id, p.title, p.body, p.loom_of, p.audience, p.created_at, c.name AS community FROM posts p LEFT JOIN communities c ON c.id = p.community_id WHERE p.author_id = ? AND p.hidden = 0 AND ' + visibleSql('p') + ' ORDER BY p.created_at DESC', id, ...viewerArgs(req.userId)),
-    q.all('SELECT e.id, e.title, e.community_id, e.created_at FROM events e WHERE e.creator_id = ? ORDER BY e.created_at DESC', id),
+    q.all(`SELECT e.id, e.title, e.community_id, e.created_at FROM events e WHERE e.creator_id = ? AND ${eventOpenSql('e')} ORDER BY e.created_at DESC`, id, ...eventArgs(req.userId)),
     q.all("SELECT id, title, created_at FROM jobs WHERE poster_id = ? ORDER BY created_at DESC", id),
     q.get("SELECT COUNT(*)::int AS n FROM job_interests WHERE user_id = ? AND status = 'hired'", id),
   ])
@@ -2389,7 +2407,7 @@ app.get('/api/hashtags', async (req, res) => {
   const start = String(req.query.q || '').replace(/^#/, '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 40).replace(/_/g, '\\_')
   const rows = await q.all(`SELECT m[1] AS tag, COUNT(*)::int AS count
     FROM posts p, LATERAL regexp_matches(LOWER(COALESCE(p.title, '') || ' ' || COALESCE(p.body, '')), '#([a-z0-9_]{2,40})', 'g') AS m
-    WHERE p.hidden = 0 AND COALESCE(p.audience, 'public') <> 'followers' AND p.created_at > ? AND m[1] LIKE ? AND m[1] ~ '[a-z]'
+    WHERE p.hidden = 0 AND COALESCE(p.audience, 'public') <> 'followers' AND NOT ${privateSql('p')} AND p.created_at > ? AND m[1] LIKE ? AND m[1] ~ '[a-z]'
     GROUP BY m[1] ORDER BY count DESC, tag LIMIT 8`, now() - 30 * 24 * 3600 * 1000, `${start}%`)
   res.json({ tags: rows.map((r) => ({ tag: r.tag, count: Number(r.count) })) })
 })

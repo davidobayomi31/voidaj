@@ -13,13 +13,13 @@ afterAll(() => q.run("DELETE FROM site_settings WHERE id = 'footer'"))
 describe('footer', () => {
   it('starts with six sections, and hides what has nowhere to go or isn’t for you', async () => {
     const out = (await request(app).get('/api/footer')).body
-    expect(out.sections.map((s) => s.title)).toEqual(['Company', 'Discover', 'Support', 'Trust & Safety', 'Legal', 'Access & Payments'])
-    expect(labels(out)).toContain('Join or sign in')
-    for (const no of ['System status', 'Careers', 'My tickets']) expect(labels(out)).not.toContain(no)
+    expect(out.sections.map((s) => s.title)).toEqual(['Company', 'Discover', 'Help & Support', 'Trust & Safety', 'Legal', 'Access & Payments'])
+    expect(labels(out)).toContain('Join or Sign In')
+    for (const no of ['System Status', 'Careers', 'Our Vision', 'Cookie Preferences', 'Event Ticketing']) expect(labels(out)).not.toContain(no)
     expect(out.text).toMatchObject({ cac: '', trademark: '' }) // never made up
     const mine = (await (await signUp()).agent.get('/api/footer')).body
-    expect(labels(mine)).toContain('My tickets')
-    expect(labels(mine)).not.toContain('Join or sign in')
+    expect(labels(mine)).toContain('Event Ticketing')
+    expect(labels(mine)).not.toContain('Join or Sign In')
   })
 
   it('founders change it, anyone else can’t, and it can be put back', async () => {
@@ -32,7 +32,7 @@ describe('footer', () => {
     const next = { ...footer, text: { ...footer.text, cac: ' 1234567 ' }, sections: [...rest.map((s) => (s.id === 'legal' ? { ...s, on: false } : s)), { ...company, title: 'Our company' }, { title: 'New', on: true, links: [{ label: 'Blog', to: 'https://example.com/blog', on: true, who: 'nobody' }] }] }
     expect((await put(boss, { footer: next })).status).toBe(200)
     const out = (await request(app).get('/api/footer')).body
-    expect(out.sections.map((s) => s.title)).toEqual(['Discover', 'Support', 'Trust & Safety', 'Access & Payments', 'Our company', 'New'])
+    expect(out.sections.map((s) => s.title)).toEqual(['Discover', 'Help & Support', 'Trust & Safety', 'Access & Payments', 'Our company', 'New'])
     expect(out.text.cac).toBe('1234567')
     expect(out.sections.at(-1).links[0]).toMatchObject({ to: 'https://example.com/blog', who: 'all' })
     await put(boss, { reset: true })

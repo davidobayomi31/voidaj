@@ -190,7 +190,7 @@ const VISITOR_TILES = [
 // panel of what's on. Signed-out visitors get the brand line, a rotating set
 // of photos and the way in; members get a greeting and their city.
 // (David, Nov 10: "follow the images sent as examples".)
-function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
+function Hero({ user, city: homeCity, home, onHome, counts, me }) {
   const city = homeCity || 'your city'
   const photos = user ? heroPhotos(homeCity, user.country) : visitorHeroPhotos()
   // Members get their city's street map behind the hero; the arrow clears the
@@ -236,8 +236,11 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
     if (!place) return
     api.eventsMap().then((evs) => setMapEvents([...evs, ...EVENTS.filter((e) => e.lat != null)])).catch(() => {})
   }, [place?.name]) // eslint-disable-line react-hooks/exhaustive-deps
-  const hour = new Date().getHours()
-  const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
+  // The day and the time of day, never their name (Nuel, Dec 31).
+  const today = new Date()
+  const hour = today.getHours()
+  const weekday = today.toLocaleDateString('en-GB', { weekday: 'long' })
+  const dayPart = hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening'
   return (
     <section ref={heroRef} className={`hero-x hero-x-clear${place ? ' hero-x-mapped' : ''}${place && clear ? ' hero-x-see' : ''}`}>
       {place
@@ -261,7 +264,7 @@ function Hero({ user, first, city: homeCity, home, onHome, counts, me }) {
         </span>
         {home && <button type="button" className="hero-x-home" onClick={onHome}><span className="hero-x-home-arrow"><Icon name="arrow" size={13} /></span> Back to {home}</button>}
         {user
-          ? <h1 className={String(first || '').length > 10 ? 'long' : undefined}>{greet}, <em>{first}</em>.</h1>
+          ? <h1>{weekday} <em>{dayPart}</em>.</h1>
           : <h1>A new space for <em>people</em>, communities &amp; opportunities.</h1>}
         <p>{user ? `Here’s what’s happening around ${city} today.` : PURPOSE}</p>
         <div className="hero-x-actions">
@@ -429,7 +432,6 @@ export default function Home() {
     ...communities.filter((c) => c.scope === 'global' && c.cover),
     ...communities.filter((c) => c.scope !== 'global' && c.cover && !CITY_WORDS.test(c.name)),
   ].slice(0, 4)
-  const first = profile.name?.split(' ')[0]
   // A place picked on Explore → Places (Lagos, Ibadan, Abuja…) shows here
   // until the member goes back to their own city (Nuel, Nov 27: "Places is
   // not working properly" — Home used to ignore the choice).
@@ -508,7 +510,13 @@ export default function Home() {
     <div className="page home2 home3">
       <SiteNote place="home" />
       <AskHere place="home" />
-      <Hero user={user} first={first} city={city} home={away ? profile.city : null} onHome={() => setPlace(null)} me={user ? <YourSpace inHero /> : null} counts={{
+      {/* At the top of Home, so it's easy to find (David, Jan 2). */}
+      <Link to="/report" state={{ from: '/home' }} className="report-strip">
+        <Icon name="flag" size={15} />
+        <span>Something not working?</span>
+        <b>Report a problem</b>
+      </Link>
+      <Hero user={user} city={city} home={away ? profile.city : null} onHome={() => setPlace(null)} me={user ? <YourSpace inHero /> : null} counts={{
         scope, setScope, country: countryName(countryCode),
         events: allEvents.filter((e) => (scope === 'country' ? e.format !== 'online' && inScope(e) : eventInCity(e, city, countryCode))).length,
         jobs: jobs.filter(inScope).length,

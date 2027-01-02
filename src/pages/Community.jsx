@@ -82,11 +82,11 @@ export default function Community() {
   useEffect(() => { setPaused(''); if (loaded && !known) api.getCommunity(id).catch((e) => { if (e.status === 403) setPaused(e.message) }) }, [id, known, loaded])
   useSeo(community ? { title: community.name, description: community.tagline || community.description, noindex: isSampleId(community.id) || !!creator?.sample } : {})
 
-  useEffect(() => { if (known) api.listPosts({ community: id }).then(setPosts).catch(() => setPosts([])) }, [id, known])
+  useEffect(() => { if (known) api.listPosts({ community: id }).then(setPosts).catch(() => setPosts([])) }, [id, known, profile.communities.length])
   useEffect(() => { if (known) api.communityMembers(id).then(setPeople).catch(() => setPeople({ members: [], limited: false })) }, [id, known, profile.communities.length])
   useEffect(() => { if (known) api.getCommunityLive(id).then((d) => setLive(d.stream)).catch(() => {}) }, [id, known])
   useEffect(() => { if (known) api.getCommunity(id).then(setMeta).catch(() => {}) }, [id, known])
-  useEffect(() => { api.listEvents({ community: id }).then(setMadeEvents).catch(() => setMadeEvents([])) }, [id])
+  useEffect(() => { api.listEvents({ community: id }).then(setMadeEvents).catch(() => setMadeEvents([])) }, [id, profile.communities.length])
   useEffect(() => {
     if (meta?.createdBy) api.getUser(meta.createdBy).then(setCreator).catch(() => {})
   }, [meta?.createdBy])
@@ -118,6 +118,8 @@ export default function Community() {
   const tabs = [['feed', 'Feed'], ['chat', 'Chat'], ['live', 'Live'], ['events', 'Events'], ['media', 'Media'], ['about', 'About'], ...(tab === 'members' ? [['members', 'Members']] : []), ...(isMod ? [['manage', 'Manage']] : [])]
 
   const canPost = joined && (!meta?.staffPosts || isMod)
+  // A private community's posts are for its members (server/post-access.js).
+  const locked = !!meta?.needsApproval && !joined && !user?.isAdmin
   // On a phone this is the About tab; on a computer it sits beside the posts.
   const about = (
     <div className="cm-about-cards">
@@ -285,7 +287,7 @@ export default function Community() {
                   <select value={order} onChange={(e) => setOrder(e.target.value)} aria-label="Order"><option value="latest">Latest</option><option value="top">Most popular</option></select>
                 </div>
               )}
-              {posts.length === 0 ? <p className="meta-dim empty-note">No posts yet. Start the first one.</p> : feed.length === 0 && <p className="meta-dim empty-note">Nothing like that here yet.</p>}
+              {posts.length === 0 ? <p className="meta-dim empty-note">{locked ? 'Only members can see the posts here.' : 'No posts yet. Start the first one.'}</p> : feed.length === 0 && <p className="meta-dim empty-note">Nothing like that here yet.</p>}
               {feed.map((p) => <FeedPost key={p.id} post={p} role={roleFor(p.author.id)} />)}
             </div>
           )}
@@ -298,7 +300,7 @@ export default function Community() {
                 </Link>
               ))}
             </div>
-          ) : <p className="meta-dim empty-note">Photos and videos from posts show up here.</p>)}
+          ) : <p className="meta-dim empty-note">{locked ? 'Only members can see the photos and videos here.' : 'Photos and videos from posts show up here.'}</p>)}
 
           {tab === 'about' && about}
 
@@ -314,7 +316,7 @@ export default function Community() {
               )}
               <div className="card-grid two">
                 {events.length ? events.map((e) => <EventCard key={e.id} event={e} />)
-                  : <p className="meta-dim">No upcoming events yet — be the first to plan one.</p>}
+                  : <p className="meta-dim">{locked ? 'Only members can see the events here.' : 'No upcoming events yet — be the first to plan one.'}</p>}
               </div>
             </div>
           )}
@@ -513,7 +515,7 @@ function OwnerTools({ community, role, meta, setMeta }) {
         )}
       </div>
       {!meta?.needsApproval && !requests?.length
-        ? <p className="meta-dim">Anyone can join right now.{canSwitch ? ' Tick “Approve new members” to check people first.' : ''}</p>
+        ? <p className="meta-dim">Anyone can join right now.{canSwitch ? ' Tick “Approve new members” to check people first and show posts to members only.' : ''}</p>
         : requests === null ? <p className="meta-dim">Loading…</p>
         : requests.length === 0 ? <p className="meta-dim">No one is waiting.</p>
         : (
