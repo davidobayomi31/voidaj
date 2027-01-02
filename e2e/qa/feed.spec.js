@@ -139,7 +139,7 @@ test('a long feed: each post once, newest first, and your place in it is kept', 
   await page.goBack(); await ready(page)
   await knownBug(info, 'Back from a post loses your place in the feed', () => expect(some).toBeInViewport({ timeout: 8000 }))
   await knownBug(info, 'Home stops at 30 posts, and nothing leads to the older ones', async () => {
-    for (let i = 0; i < 20 && !(await card(page, `n03 ${u}`).count()); i++) { await page.mouse.wheel(0, 6000); await page.waitForTimeout(150) }
+    for (let i = 0; i < 20 && !(await card(page, `n03 ${u}`).count()); i++) { await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight)); await page.waitForTimeout(150) }
     await expect(card(page, `n03 ${u}`)).toHaveCount(1, { timeout: 3000 })
   })
   await o.ctx.close()
