@@ -6,10 +6,10 @@
 // communities, city (unless their location is hidden) and, for jobs, the
 // kinds of work you said you do. Each suggestion carries a plain reason, so
 // it never feels like a black box ("You both like music and photography").
+import { eventOpenSql, eventArgs } from './post-access.js'
 import { realUser, realCommunity, notBySample } from './samples.js'
-import q, { publicUser, serializeCommunity, serializeEvent, serializeJob, parseJson } from './db.js'
+import q, { readSettings, publicUser, serializeCommunity, serializeEvent, serializeJob, parseJson } from './db.js'
 import { requireAuth } from './auth.js'
-import * as guard from './guard.js'
 
 const norm = (v) => String(v ?? '').trim().toLowerCase()
 const list = (v) => parseJson(v).map(norm).filter(Boolean)
@@ -21,12 +21,12 @@ export async function matchPeople(me, { limit = 24 } = {}) {
   const myCommunities = new Set((await q.all('SELECT community_id FROM memberships WHERE user_id = ?', me.id)).map((r) => r.community_id))
   const myCity = norm(me.city)
   const [blocked, following, rows, memberships] = await Promise.all([
-    guard.blockedIds(me.id),
+    q.all('SELECT blocked_id AS id FROM user_blocks WHERE blocker_id = ? UNION SELECT blocker_id FROM user_blocks WHERE blocked_id = ?', me.id, me.id),
     q.all('SELECT followee_id FROM follows WHERE follower_id = ?', me.id),
     q.all(`SELECT * FROM users u WHERE deleted_at IS NULL AND id <> ? AND ${realUser('u')} ORDER BY last_seen_at DESC NULLS LAST LIMIT 600`, me.id),
     q.all('SELECT user_id, community_id FROM memberships'),
   ])
-  const skip = new Set([...blocked, ...following.map((r) => r.followee_id)])
+  const skip = new Set([...blocked.map((r) => r.id), ...following.map((r) => r.followee_id)])
   const byUser = new Map()
   for (const m of memberships) {
     if (!myCommunities.has(m.community_id)) continue
@@ -34,7 +34,7 @@ export async function matchPeople(me, { limit = 24 } = {}) {
   }
   const out = []
   for (const r of rows) {
-    if (skip.has(r.id) || (await guard.eitherBlocked(me.id, r.id))) continue
+    if (skip.has(r.id) || r.profile_scope === 'connections' || !readSettings(r).show.suggested) continue
     const sharedInterests = [...new Set(list(r.interests))].filter((x) => myInterests.has(x))
     const sharedCommunities = byUser.get(r.id) || 0
     const sameCity = !!myCity && r.privacy !== 'hidden' && norm(r.city) === myCity
@@ -49,14 +49,18 @@ export async function matchPeople(me, { limit = 24 } = {}) {
   return out.sort((a, b) => b.score - a.score).slice(0, limit).map((x) => x.person)
 }
 
-export function suggestionRoutes(app) {
-  app.get('/api/people/matches', requireAuth, async (req, res) => {
-    const limit = Math.min(Number(req.query.limit) || 24, 60)
-    res.json({ people: await matchPeople(req.userRow, { limit }) })
-  })
+// About seven in ten fit what someone likes; the rest are something new, so
+// a page never becomes only more of the same (Nuel, Dec 26).
+export function mix(ranked, others, most = 6) {
+  const fresh = Math.min(others.length, most - Math.round(most * 0.7))
+  if (!ranked.length) return []
+  return [...ranked.slice(0, most - fresh), ...others.slice(0, fresh).map((x) => ({ ...x, why: 'Something different' }))]
+}
 
+export function suggestionRoutes(app) {
   app.get('/api/suggestions', requireAuth, async (req, res) => {
     const me = req.userRow
+    if (!readSettings(me).show.personal) return res.json({ off: true, people: [], communities: [], events: [], jobs: [] })
     const now = Date.now()
     const myInterests = new Set(list(me.interests))
     const myCity = norm(me.city)
@@ -66,26 +70,28 @@ export function suggestionRoutes(app) {
       matchPeople(me, { limit: 6 }),
       q.all('SELECT community_id FROM memberships WHERE user_id = ?', me.id),
       q.all(`SELECT * FROM communities c WHERE (c.expires_at IS NULL OR c.expires_at > ?) AND c.suspended_at IS NULL AND ${realCommunity('c')}`, now),
-      q.all('SELECT * FROM events WHERE (expires_at IS NULL OR expires_at > ?) AND suspended_at IS NULL ORDER BY date LIMIT 200', now),
-      q.all(`SELECT * FROM jobs WHERE status = 'open' AND poster_id <> ? AND ${notBySample('poster_id')} ORDER BY created_at DESC LIMIT 200`, me.id),
+      q.all('SELECT * FROM events WHERE (expires_at IS NULL OR expires_at > ?) AND suspended_at IS NULL AND COALESCE(creator_id, \'\') NOT IN (SELECT id FROM users WHERE deleted_at IS NOT NULL OR suspended_at IS NOT NULL) AND ' + eventOpenSql() + ' ORDER BY date LIMIT 200', now, ...eventArgs(me.id)),
+      q.all(`SELECT * FROM jobs WHERE status = 'open' AND COALESCE(kind, 'job') <> 'service' AND poster_id <> ? AND ${notBySample('poster_id')} ORDER BY created_at DESC LIMIT 200`, me.id),
     ])
     const inCommunity = new Set(joined.map((r) => r.community_id))
     const today = new Date().toISOString().slice(0, 10)
 
-    const communities = comms.filter((c) => !inCommunity.has(c.id)).map((c) => {
+    const allComms = comms.filter((c) => !inCommunity.has(c.id)).map((c) => {
       const shared = list(c.tags).filter((t) => myInterests.has(t))
       const sameCity = !!myCity && norm(c.city) === myCity
       const why = [shared.length ? `Matches ${sentence(shown(shared))}` : '', sameCity ? `In ${c.city}` : ''].filter(Boolean).join(' · ')
       return { row: c, score: shared.length * 3 + (sameCity ? 2 : 0), why }
-    }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 6)
+    }).sort((a, b) => b.score - a.score || (Number(b.row.member_count) || 0) - (Number(a.row.member_count) || 0))
+    const communities = mix(allComms.filter((x) => x.score > 0), allComms.filter((x) => !x.score))
 
-    const events = evs.filter((e) => e.date >= today && e.creator_id !== me.id).map((e) => {
+    const allEvents = evs.filter((e) => e.date >= today && e.creator_id !== me.id).map((e) => {
       const sameCity = !!myCity && norm(e.city) === myCity
       const cat = norm(e.category)
       const likes = !!cat && [...myInterests].some((i) => i.includes(cat) || cat.includes(i))
       const why = [likes ? `Fits your interest in ${e.category}` : '', sameCity ? `In ${e.city}` : ''].filter(Boolean).join(' · ')
       return { row: e, score: (likes ? 3 : 0) + (sameCity ? 2 : 0), why }
-    }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score || a.row.date.localeCompare(b.row.date)).slice(0, 6)
+    }).sort((a, b) => b.score - a.score || a.row.date.localeCompare(b.row.date))
+    const events = mix(allEvents.filter((x) => x.score > 0), allEvents.filter((x) => !x.score && x.row.format === 'online'))
 
     const jobMatches = jobs.map((j) => {
       const skill = mySkills.includes(norm(j.category))

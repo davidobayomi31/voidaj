@@ -82,7 +82,7 @@ export default function BusinessNew() {
     } catch (err) { setError(err.message); setBusy(false) }
   }
   const remove = async () => {
-    if (!window.confirm(`Delete ${form.name}? Its listings, followers and reviews go with it. This can’t be undone.`)) return
+    if (!window.confirm(`Delete ${form.name}? Its listings, followers and reviews go with it. You can get it back for a while in Settings → Data. Promotions you paid for aren’t refunded.`)) return
     await api.deleteBusiness(id)
     navigate('/businesses', { replace: true })
   }

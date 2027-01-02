@@ -110,7 +110,7 @@ describe('city names', () => {
     const a = await signUp(`Dot${tag()} Person`)
     const h = `ada.${tag()}`
     expect((await a.agent.patch('/api/auth/me').send({ handle: h })).status).toBe(200)
-    expect((await request(app).get(`/api/handles/${h}`)).body.user.handle).toBe(`@${h}`)
+    expect((await a.agent.get('/api/auth/me')).body.user.handle).toBe(`@${h}`)
     for (const bad of ['.ada', 'ada.', 'a..da', '...']) {
       expect((await a.agent.patch('/api/auth/me').send({ handle: bad })).status).toBe(400)
     }

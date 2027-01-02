@@ -8,6 +8,8 @@ import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon } from '../components/Icons.jsx'
 import { BusinessCard, BusinessLogo, Verified, useBusinessMeta } from '../components/BusinessBits.jsx'
+import { SiteNote } from '../components/Notes.jsx'
+import { AskHere } from '../components/Asks.jsx'
 
 export default function Businesses() {
   const { user, place } = useApp()
@@ -48,6 +50,8 @@ export default function Businesses() {
         </div>
         {user && <Link to="/business/new" className="btn primary"><Icon name="plus" size={15} /> Create business</Link>}
       </header>
+      <SiteNote place="businesses" />
+      <AskHere place="businesses" />
 
       {user && (
         <div className="seg float-bar biz-views" role="tablist" aria-label="Businesses">

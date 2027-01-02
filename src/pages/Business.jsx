@@ -17,7 +17,7 @@ import { RatingScale } from '../components/Rating.jsx'
 import { CoverPicker } from '../components/CoverPicker.jsx'
 import { BusinessLogo, ListingCard, LISTING_KIND, LISTING_STATUS, Verified, naira } from '../components/BusinessBits.jsx'
 import AdBusiness from './AdBusiness.jsx'
-import { countryName, currencyOf } from '../countries.js'
+import { countryName, currencyOf, withCurrency } from '../countries.js'
 import { usePaid, PaidNote } from '../components/Plans.jsx'
 import { Overlay } from '../components/Overlay.jsx'
 import { BusinessTools } from '../components/BusinessTools.jsx'
@@ -202,8 +202,10 @@ function BusinessPage({ id }) {
 
   const open = biz.listings.find((l) => l.id === params.get('listing'))
   const openListing = (l) => setParams(l ? { listing: l.id } : {}, { replace: !l })
-  const kinds = [...new Set([...(biz.listingKinds || []), ...biz.listings.map((l) => l.kind)])]
+  const kinds = [...new Set([...(biz.listingKinds || []), ...biz.listings.map((l) => l.kind), ...(biz.services?.length ? ['service'] : [])])]
   const shown = kind === 'all' ? biz.listings : biz.listings.filter((l) => l.kind === kind)
+  // Services the owner posted under Jobs & Services. They open there.
+  const services = kind === 'all' || kind === 'service' ? biz.services || [] : []
   const follow = async () => {
     if (!user) return navigate('/auth')
     const r = await api.followBusiness(biz.id, !biz.isFollowing)
@@ -236,14 +238,14 @@ function BusinessPage({ id }) {
               {/* An admin can take a business down (Nuel, Dec 3). */}
               {user?.isAdmin && (
                 <button className="btn danger" onClick={async () => {
-                  if (!window.confirm(`Take down ${biz.name}? Its page, listings and reviews are removed for everyone.`)) return
+                  if (!window.confirm(`Take down ${biz.name}? Its page, listings and reviews are removed for everyone. For a while you can put it back from Safety → Deleted.`)) return
                   try { await api.deleteBusiness(biz.id); navigate('/businesses', { replace: true }) } catch (e) { window.alert(e.message) }
                 }}><Icon name="trash" size={15} /> Take down</button>
               )}
             </div>
           )}
           <div className="pf2-stats biz-stats">
-            <div><b>{biz.listings.length}</b><span>Listings</span></div>
+            <div><b>{biz.listings.length + (biz.services?.length || 0)}</b><span>Listings</span></div>
             <div><b>{biz.followers}</b><span>Followers</span></div>
             <div><b>{biz.rating.count ? `${biz.rating.avg}/5` : '—'}</b><span>Reviews</span></div>
           </div>
@@ -272,7 +274,7 @@ function BusinessPage({ id }) {
                   <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}><Icon name={LISTING_KIND[k].icon} size={18} /><span>{LISTING_KIND[k].plural}</span></button>
                 ))}
               </div>
-              {shown.length === 0 ? (
+              {shown.length + services.length === 0 ? (
                 <section className="card feed-empty">
                   <Icon name="image" size={28} />
                   <strong>{biz.canManage ? 'Showcase what you offer' : 'Nothing listed here yet'}</strong>
@@ -282,6 +284,7 @@ function BusinessPage({ id }) {
               ) : (
                 <div className="lst-grid stagger">
                   {shown.map((l) => <ListingCard key={l.id} listing={l} onOpen={() => openListing(l)} />)}
+                  {services.map((s) => <ListingCard key={s.id} to={`/jobs?job=${s.id}`} listing={{ kind: 'service', title: s.title, area: s.area, priceText: withCurrency(s.budget, s.currency) || 'Ask for a price' }} />)}
                 </div>
               )}
             </>

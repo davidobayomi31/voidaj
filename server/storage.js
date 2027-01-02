@@ -226,7 +226,8 @@ export async function startUpload({ type, size, folder, ownerId, fallback = fals
   // (Nuel, Dec 20: "Couldn't save that file" on ads and profile photos).
   if (r2Ready() && !fallback) {
     const key = newKey(folder, type)
-    return { mode: 'direct', uploadUrl: r2Link('PUT', key, 600, { 'content-type': type }), src: r2Prefix() + key, type }
+    // The size is signed too, so the bucket refuses a file bigger than it said.
+    return { mode: 'direct', uploadUrl: r2Link('PUT', key, 600, { 'content-type': type, 'content-length': size }), src: r2Prefix() + key, type }
   }
   if (storageReady() && !fallback) {
     const key = newKey(folder, type)
@@ -269,9 +270,6 @@ export async function finishUpload(id, ownerId) {
 // Unfinished uploads older than a day are removed (from the daily cron).
 export const sweepUploads = () => q.run('DELETE FROM images WHERE complete = 0 AND created_at < ?', Date.now() - 24 * 3600 * 1000).catch(() => {})
 
-// Reads a stored file back: { type, size } (and data, unless only a range
-// is wanted: then use loadRange).
-export const loadImage = (id) => q.get('SELECT type, data FROM images WHERE id = ? AND COALESCE(complete, 1) = 1', id)
 export const imageInfo = (id) => q.get('SELECT type, length(data) AS size FROM images WHERE id = ? AND COALESCE(complete, 1) = 1', id)
 export async function loadRange(id, start, length) {
   const row = await q.get('SELECT substring(data FROM ? FOR ?) AS part FROM images WHERE id = ?', start + 1, length, id)

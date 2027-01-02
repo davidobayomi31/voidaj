@@ -76,3 +76,25 @@ describe('AI companion', () => {
     expect(res.body.source).toBe('rules')
   })
 })
+
+describe('the daily limit', () => {
+  it('answers 20 questions a day from one member, even sent all at once, and not a 21st', async () => {
+    const was = process.env.RATE_LIMITS
+    const asker = await signUp('Many Questions')
+    const other = await signUp('Few Questions')
+    process.env.RATE_LIMITS = 'on'
+    try {
+      fake.fail = false
+      fake.reply = { message: 'Here you go', communities: [], people: [], posts: [] }
+      const ask = (who) => who.agent.post('/api/companion').send({ message: 'Who is nearby?' })
+      const answers = await Promise.all(Array.from({ length: 30 }, () => ask(asker)))
+      expect(answers.filter((r) => r.status === 200).length).toBeLessThanOrEqual(20)
+      let last = await ask(asker)
+      for (let i = 0; i < 20 && last.status === 200; i++) last = await ask(asker)
+      expect(last.status).toBe(429)
+      expect(last.body.error).toContain('20 questions')
+      expect((await ask(other)).status).toBe(200)
+    } finally { if (was === undefined) delete process.env.RATE_LIMITS; else process.env.RATE_LIMITS = was }
+  })
+})
+

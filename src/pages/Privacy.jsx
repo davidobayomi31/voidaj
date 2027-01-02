@@ -12,7 +12,7 @@ import { LegalPage, Section } from '../components/LegalPage.jsx'
 
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy policy" updated="23 December 2026">
+    <LegalPage title="Privacy policy" updated="2 January 2027">
       <p>
         This explains what VOIDAJ collects, who can see it, who else it reaches, and
         what you can do about it. It describes how the service actually behaves today,
@@ -73,6 +73,9 @@ export default function Privacy() {
           To stop fraud, we also keep a fingerprint of a saved card (from Paystack, not the
           card number) and a scrambled code made from a payout account number, so we can
           tell when the same card or bank account is used on more than one VOIDAJ account.
+          When you add a bank account for payouts, we also keep the legal name you give for
+          it and the name your bank has on the account, to check the account is yours. Your
+          legal name isn’t shown on your profile; only you and the VOIDAJ team can see it.
           When something looks wrong, such as the same person on both sides of a job, the
           VOIDAJ team is shown a note to look at.
         </p>
@@ -153,31 +156,35 @@ export default function Privacy() {
       </Section>
 
       <Section id="cookies" title="Cookies">
-        <p>VOIDAJ sets two cookies, both necessary to sign you in. There are no advertising or tracking cookies, which is why there is no cookie banner.</p>
+        <p>VOIDAJ’s cookies are all for signing in. There are no advertising or tracking cookies, which is why there is no cookie banner.</p>
         <ul>
           <li><strong>is_token</strong> — keeps you signed in for 30 days. Not readable by scripts.</li>
           <li><strong>vj_oauth_state</strong> — a ten-minute security check during Google or Apple sign-in, deleted as soon as you come back.</li>
+          <li><strong>voidaj_last_signin</strong> — which button you signed in with last (email, Google or Apple), so it can be marked “Last used”. Kept for a year.</li>
+          <li><strong>voidaj_admin2</strong> — VOIDAJ’s own admins only: remembers a device that has confirmed the emailed admin code.</li>
         </ul>
         <p>Your browser also stores small preferences locally: the theme you picked (light, dark or system), whether you closed the adverts panel, and — briefly, while you sign up — that you ticked the age box and the invite code you entered, which are cleared once your account exists.</p>
       </Section>
 
-      <Section title="What you can do">
+      <Section id="rights" title="What you can do">
         <ul>
           <li><strong>See and change it</strong> — your profile and settings are editable at any time.</li>
           <li><strong>Control who sees you</strong> — Settings → Privacy sets your location visibility and who may message you. Settings → Profile can keep you out of the people-for-hire directory.</li>
           <li><strong>Take a copy</strong> — Settings → Data gives you everything we hold, as a file.</li>
           <li><strong>Block someone</strong> — from their profile. They can't message you and you won't see their posts.</li>
-          <li><strong>Delete your account</strong> — Settings → Data.</li>
+          <li><strong>Pause or delete your account</strong> — Settings → Data. A paused account is hidden until you sign in again.</li>
         </ul>
       </Section>
 
       <Section title="What deleting your account actually does">
         <p>We'd rather tell you precisely than say “we delete everything”, because we don't.</p>
+        <p>Your account is hidden straight away and kept for up to 30 days in case you change your mind: signing in brings it back. You can also choose to delete it at once. When it's deleted:</p>
         <p><strong>Removed completely:</strong> your email, password, any linked Google or Apple account, your name, handle, biography, phone number, date of birth, location, photos, interests, skills, settings, and your private messages — including the copy held by the person you were talking to. Your memberships, connections, votes and sign-in history go too.</p>
-        <p><strong>Kept:</strong> your posts and comments, which stay in the threads they belong to, credited to “Former member” and no longer linked to you. This is so other people's conversations don't fall apart. Communities you owned pass to another member rather than closing.</p>
-        <p><strong>Also kept:</strong> images you uploaded remain in storage and reachable by their direct link, as described above. The record of paid jobs you were on is kept for a year, as described above, and a note the team made about possible fraud stays with them.</p>
+        <p><strong>Kept:</strong> your comments, which stay in the threads they belong to, credited to “Former member”. Your posts are taken down for everyone. This is so other people's conversations don't fall apart. Communities you owned pass to another member rather than closing.</p>
+        <p><strong>Also kept:</strong> images you uploaded remain in storage and reachable by their direct link, as described above. The record of paid jobs you were on is kept for a year, as described above, and a note the team made about possible fraud stays with them. If the team has limited what your account can do, we keep a scrambled copy of your email address until that ends, so the limit isn’t escaped by starting again.</p>
+        <p><strong>Things you delete one by one:</strong> posts, comments, communities, business pages and extra profiles are hidden straight away and wait in Settings → Data for up to 30 days, so you can get them back or clear them sooner. Something that has been reported is kept, hidden, until the report has been looked at.</p>
         <p>While you’re on a paid job that isn’t finished or paid, you can’t delete your account: finish it, cancel it, or wait for the team to decide a problem report first. Photos you added to jobs are deleted with your account.</p>
-        <p>If you want a post or comment removed as well, delete it before you delete your account, or write to us and we'll do it.</p>
+        <p>If you want a comment removed as well, delete it before you delete your account, or write to us and we'll do it.</p>
       </Section>
 
       <Section title="How your data is protected">

@@ -4,6 +4,7 @@
 // second, and it asks for an identifying User-Agent) and keep the answer on
 // the event. Online events and venues it can't find stay off the map; we
 // never guess a spot, so a pin always means "it's here".
+import { waitUntil } from '@vercel/functions'
 import q from './db.js'
 import { findCountry } from './countries.js'
 
@@ -20,6 +21,15 @@ export async function lookup(text) {
   if (!res.ok) return null
   const [hit] = await res.json()
   return hit ? { lat: Number(hit.lat), lon: Number(hit.lon), name: String(hit.display_name || '').split(',').slice(0, 2).join(',').slice(0, 80), box: (hit.boundingbox || []).map(Number) } : null
+}
+
+// The geocoder takes a second or more for each place, so nobody waits for it:
+// the answer goes out first and the places are looked up after. One round at
+// a time, however many people open a map together.
+const running = new Map()
+export function placeLater(name, work) {
+  if (!running.has(name)) running.set(name, work().catch((e) => console.error('[places]', e.message)).finally(() => running.delete(name)))
+  waitUntil(running.get(name))
 }
 
 // What to search for: the venue, then just its last part ("Yaba"), each

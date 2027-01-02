@@ -1,7 +1,8 @@
 // Explore — one search across everything on VOIDAJ: people, places,
-// communities, events, jobs and posts. Before you search it looks like
-// Nuel's mockup: Trending Now, Suggested for You and Popular Posts as
-// photo cards. Each search result uses the card its own section uses.
+// communities, events, jobs and posts. Before you search it opens on Nuel's
+// Dec 31 picture (components/ExploreHub.jsx), with the rows of people,
+// businesses, news and posts underneath. Each search result uses the card
+// its own section uses.
 import { postInCity, samePlace } from '../nearPlace.js'
 import { findCity } from '../places.js'
 import { useEffect, useMemo, useState } from 'react'
@@ -20,7 +21,9 @@ import { BusinessCard } from '../components/BusinessBits.jsx'
 import { SearchFilters } from '../components/SearchFilters.jsx'
 import { filterResults, inUse, readFilters } from '../searchFilters.js'
 import PageTip from '../components/PageTip.jsx'
+import { AskHere } from '../components/Asks.jsx'
 import { Slider } from '../components/Slider.jsx'
+import { ExploreHub, HubPage, hubPage } from '../components/ExploreHub.jsx'
 
 const KINDS = [
   { id: 'all', label: 'All' },
@@ -103,7 +106,7 @@ function HotThisWeek({ posts }) {
       <div className="xp-hot-card">
         <Link key={p.id} to={`/post/${p.id}`}>
           {firstPhoto(p)
-            ? <span className="xp-hot-photo"><img src={firstPhoto(p)} alt="" /></span>
+            ? <span className="xp-hot-photo"><img className="xp-hot-blur" src={firstPhoto(p)} alt="" aria-hidden="true" /><img src={firstPhoto(p)} alt="" /></span>
             : <span className="xp-hot-photo none" aria-hidden="true"><Icon name="flame" size={44} /></span>}
           <span className="xp-hot-text">
             <span className="xp-hot-label"><Icon name="flame" size={14} /> {thisWeek ? 'Hot this week' : 'Hot right now'}</span>
@@ -167,18 +170,10 @@ function Discover({ posts, events, jobs, communities, people, businesses }) {
   const navigate = useNavigate()
   const photoPosts = posts.filter(firstPhoto).sort((a, b) => heat(b) - heat(a))
   const interests = profile.interests ?? []
-  // Popular Posts shows the most-liked photo posts; Trending gets the
-  // rest, so the same picture never shows twice on the page. Anything
-  // without a photo is left out of these photo rows.
+  // Popular Posts shows the most-liked photo posts.
   const popular = photoPosts.slice(0, photoPosts.length >= 12 ? 12 : Math.min(6, photoPosts.length))
   const used = new Set(popular.map(firstPhoto))
   const unique = (items) => items.filter((t) => t.img && !used.has(t.img) && used.add(t.img))
-  const trending = unique([
-    ...events.filter((e) => e.cover).slice(0, 3).map((e) => ({ key: e.id, to: `/event/${e.id}`, img: e.cover, title: e.title, sub: e.venue })),
-    ...photoPosts.filter((p) => !popular.includes(p)).map((p) => ({ key: p.id, to: `/post/${p.id}`, img: firstPhoto(p), title: (p.title || p.body).slice(0, 40), sub: p.author.name })),
-    ...[...communities].filter((c) => c.cover).sort((a, b) => (b.memberCount ?? 0) - (a.memberCount ?? 0)).slice(0, 3)
-      .map((c) => ({ key: c.id, to: `/community/${c.id}`, img: c.cover, title: c.name, sub: `${c.memberCount >= 1000 ? `${(c.memberCount / 1000).toFixed(1)}k` : c.memberCount} ${c.memberCount === 1 ? 'member' : 'members'}` })),
-  ]).slice(0, 8)
   const suggested = unique([
     { key: 'photo', to: '/explore?type=people&q=photo', img: '/images/communities/lagos-lens-collective.jpg', title: 'Photographers', sub: 'Near you' },
     { key: 'jobs', to: '/jobs', img: '/images/jobs/plumbing.jpg', title: 'Jobs', sub: `${jobs.length} open` },
@@ -230,17 +225,13 @@ function Discover({ posts, events, jobs, communities, people, businesses }) {
           {tabs.length === 1 ? <div className="row-head"><h2>{tabs[0][1]}</h2></div> : <div className="seg small" role="group" aria-label="Show">
             {tabs.map(([id, label]) => <button key={id} type="button" aria-pressed={shownPick === id} className={shownPick === id ? 'on' : ''} onClick={() => setPick(id)}>{label}</button>)}
           </div>}
-          <div className="rail xp-rail">{picks[shownPick].map(({ key, ...t }) => <PhotoCard key={key} {...t} img={t.img ?? null} />)}</div>
+          <Slider key={shownPick} className="photo-cards" label={tabs.find(([id]) => id === shownPick)[1]}>{picks[shownPick].map(({ key, ...t }) => <PhotoCard key={key} {...t} img={t.img ?? null} />)}</Slider>
         </section>
       )}
-      <section className="section">
-        <div className="row-head"><h2><span className="xp-head-tile trend"><Icon name="zap" size={15} /></span> Trending Now</h2><Link to="/events">See all <Icon name="arrow" size={13} /></Link></div>
-        <div className="rail xp-rail">{trending.map(({ key, ...t }) => <PhotoCard key={key} {...t} />)}</div>
-      </section>
       <CityNews posts={posts} city={city} country={profile.country} />
       <section className="section">
         <div className="row-head"><h2><span className="xp-head-tile pick"><Icon name="sparkle" size={15} /></span> Suggested for You</h2></div>
-        <div className="rail xp-rail">{suggested.map(({ key, ...t }) => <PhotoCard key={key} {...t} />)}</div>
+        <Slider className="photo-cards" label="Suggested for You">{suggested.map(({ key, ...t }) => <PhotoCard key={key} {...t} />)}</Slider>
       </section>
       <Row icon="users" tone="pick" title="People you might like" to="/explore?type=people" items={likeYou}>{(u) => <PersonCard key={u.id} user={u} />}</Row>
       <Row icon="user-plus" tone="place" title="New members" to="/explore?type=people" items={newest}>{(u) => <PersonCard key={u.id} user={u} />}</Row>
@@ -251,12 +242,12 @@ function Discover({ posts, events, jobs, communities, people, businesses }) {
       <Row icon="briefcase" tone="trend" title="Remote and freelance work" to="/jobs" items={remote}>{(j) => <JobCard key={j.id} job={j} />}</Row>
       <section className="section">
         <div className="row-head"><h2><span className="xp-head-tile place"><Icon name="map-pin" size={15} /></span> Places</h2></div>
-        <div className="rail xp-rail">
+        <Slider className="photo-cards" label="Places">
           {CITIES.map((c) => (
             <PhotoCard key={c.id} onClick={() => { setPlace(c.name); navigate('/home') }} img={c.photo ?? null}
               icon="map-pin" tone={c.live ? 'blue' : 'teal'} title={c.name} sub={c.live ? 'Live now' : 'Look around'} place={c.name} />
           ))}
-        </div>
+        </Slider>
       </section>
       <section className="section">
         <div className="row-head"><h2><span className="xp-head-tile pop"><Icon name="heart" size={15} /></span> Popular Posts</h2><Link to="/explore?type=posts">See all <Icon name="arrow" size={13} /></Link></div>
@@ -292,7 +283,7 @@ function PlaceCard({ city }) {
 }
 
 export default function Explore() {
-  const { user, profile } = useApp()
+  const { user, profile, place } = useApp()
   const [params, setParams] = useSearchParams()
   const query = params.get('q') || ''
   const kind = KINDS.some((k) => k.id === params.get('type')) ? params.get('type') : 'all'
@@ -303,7 +294,7 @@ export default function Explore() {
   const [madeEvents, setMadeEvents] = useState([])
 
   useEffect(() => {
-    api.listPosts().then(setPosts).catch(() => {})
+    api.newestPosts().then(setPosts).catch(() => {})
     api.listJobs().then(setJobs).catch(() => {})
     api.listBusinesses().then((b) => setBusinesses(b || [])).catch(() => {})
     api.listEvents().then(setMadeEvents).catch(() => {})
@@ -340,7 +331,7 @@ export default function Explore() {
     jobs: jobs.filter((j) => matches(q, j.title, j.description, j.area, j.city, j.category)),
     posts: posts.filter((p) => matches(q, p.title, p.body, p.author?.name)),
     places: CITIES.filter((c) => matches(q, c.name)),
-    businesses: businesses.filter((b) => matches(q, b.name, b.category, b.tagline, b.description, b.city, b.area)),
+    businesses: businesses.filter((b) => matches(q, b.name, b.category, b.tagline, b.description, b.city, b.area, b.offers)),
   }), [q, people, communities, madeEvents, jobs, posts, today, businesses])
   const results = useMemo(() => (filtering ? filterResults(found, filters, kind, profile.country) : found), [found, filtering, filters, kind, profile.country])
 
@@ -357,42 +348,63 @@ export default function Explore() {
   const shown = kind === 'all' ? KINDS.slice(1) : KINDS.filter((k) => k.id === kind)
   const total = shown.reduce((n, k) => n + results[k.id].length, 0)
 
-  const discovering = !q && kind === 'all' && !filtering
+  // A tile or a "See All" opens its own page inside Explore.
+  const page = !q && kind === 'all' && !filtering ? hubPage(params) : null
+  const discovering = !q && kind === 'all' && !filtering && !page
+  const typed = place || profile.city || ''
+  const city = findCity(typed, profile.country)?.name || typed
+  const hub = {
+    posts, jobs, businesses, communities, events: results.events, people: results.people,
+    isNear: (x) => samePlace(x.city, city, profile.country),
+  }
+
+  if (page) {
+    return (
+      <div className="page explore-page explore2">
+        <HubPage page={page} {...hub} />
+      </div>
+    )
+  }
 
   return (
     <div className="page explore-page explore2">
-      <PageTip id="explore" title="Explore everything">Search people, businesses, events, jobs and communities. Use the tabs to narrow it down.</PageTip>
+      <PageTip id="explore" title="Explore everything">Search people, businesses, events, jobs and communities, or tap a tile to browse.</PageTip>
       <header className="page-head">
         <h1>Explore</h1>
-        <p className="meta-dim">People, places, events, jobs and more.</p>
-        <Link to="/map" className="btn ghost small xp-biz-link"><Icon name="map" size={14} /> Map</Link>
-        {SHORTCUTS[kind] && (
+        <p className="meta-dim">Discover people, communities, events, opportunities and more on VOIDAJ.</p>
+        {!discovering && <Link to="/map" className="btn ghost small xp-biz-link"><Icon name="map" size={14} /> Map</Link>}
+        {!discovering && SHORTCUTS[kind] && (
           <Link to={SHORTCUTS[kind].to} className="btn ghost small xp-biz-link xp-biz-phone">
             <Icon name={SHORTCUTS[kind].icon} size={14} /> {SHORTCUTS[kind].label}
           </Link>
         )}
       </header>
 
-      <div className="explore-search">
-        <Icon name="search" size={18} />
-        <input
-          type="search" value={query} onChange={(e) => onQuery(e.target.value)} autoFocus
-          placeholder="Search people, places, events, jobs…" aria-label="Search VOIDAJ"
-        />
-        {query && <button className="icon-btn subtle" onClick={() => onQuery('')} aria-label="Clear search"><Icon name="x" size={15} /></button>}
+      <div className="xh-searchline">
+        <div className="explore-search">
+          <Icon name="search" size={18} />
+          <input
+            type="search" value={query} onChange={(e) => onQuery(e.target.value)}
+            placeholder="Search VOIDAJ…" aria-label="Search VOIDAJ"
+          />
+          {query && <button className="icon-btn subtle" onClick={() => onQuery('')} aria-label="Clear search"><Icon name="x" size={15} /></button>}
+        </div>
+        <SearchFilters value={filters} kind={kind} onChange={setFilter} onClear={clearFilters} />
       </div>
+      {!discovering && (
+        <div className="filter-row" role="tablist" aria-label="What to show">
+          {KINDS.map((k) => (
+            <button key={k.id} role="tab" aria-selected={kind === k.id} className={kind === k.id ? 'on' : ''} onClick={() => setKind(k.id)}>
+              {k.icon && <Icon name={k.icon} size={13} />} {k.label}
+              {(q || filtering) && k.id !== 'all' && <span className="filter-count">{results[k.id].length}</span>}
+            </button>
+          ))}
+        </div>
+      )}
 
-      <SearchFilters value={filters} kind={kind} onChange={setFilter} onClear={clearFilters} />
-
-      <div className="filter-row" role="tablist" aria-label="What to show">
-        {KINDS.map((k) => (
-          <button key={k.id} role="tab" aria-selected={kind === k.id} className={kind === k.id ? 'on' : ''} onClick={() => setKind(k.id)}>
-            {k.icon && <Icon name={k.icon} size={13} />} {k.label}
-            {(q || filtering) && k.id !== 'all' && <span className="filter-count">{results[k.id].length}</span>}
-          </button>
-        ))}
-      </div>
-
+      {discovering && <ExploreHub city={city} country={profile.country} {...hub} />}
+      {/* The one question sits under the tiles, so they stay by the search. */}
+      <AskHere place="explore" />
       {discovering && <Discover posts={posts} events={results.events} jobs={jobs} communities={communities} people={results.people} businesses={businesses} />}
 
       {!discovering && total === 0 && (

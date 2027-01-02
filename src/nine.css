@@ -1,0 +1,134 @@
+/* The nine requests from Dec 28 (Nuel, Dec 24 to 27) */
+
+/* Site switches (site.jsx, AdminSite.jsx) */
+.site-bar { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); font-size: 15px; }
+.site-bar > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .site-bar > svg { flex: none; } .site-bar.urgent { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+.site-closed { display: grid; justify-items: center; align-content: center; gap: 14px; min-height: 70vh; max-width: 460px; margin: 0 auto; padding: 32px 20px; text-align: center; } .site-closed h1 { margin: 10px 0 0; } .site-closed p { margin: 0; overflow-wrap: anywhere; }
+.site-switch { display: grid; gap: 8px; } .site-say { overflow-wrap: anywhere; }
+.site-words { width: 100%; min-height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }
+@media (max-width: 699px) { .site-bar { margin-inline: 14px; } }
+
+/* Privacy (Settings.jsx) */
+.privacy-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--border); } .privacy-row:last-of-type { border-bottom: 0; }
+.privacy-row > span { display: grid; gap: 2px; min-width: 0; } .privacy-row em { font-style: normal; font-size: 13px; color: var(--text-dim); }
+.privacy-row select { flex: none; min-height: 40px; max-width: 150px; padding: 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }
+
+/* Handing over (HandOver.jsx) */
+.handover-sheet .settings-form { display: grid; gap: 14px; } .handover-sheet h4 { margin: 18px 0 6px; } .handover-sheet .settings-field { display: grid; gap: 6px; }
+.handover-check { display: flex; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; font-size: 14px; } .handover-check svg { flex: none; margin-top: 2px; }
+.handover-card { margin-bottom: 14px; padding: 18px; } .handover-card p, .handover-card h3 { margin: 6px 0 12px; overflow-wrap: anywhere; } .handover-note { color: var(--text-dim); }
+.handover-decide { padding: 14px 0; border-top: 1px solid var(--border); } .handover-decide p { margin: 0 0 6px; } .handover-decide ul { margin: 0 0 10px; padding-left: 20px; }
+
+/* Notifications (Alerts.jsx) */
+.alerts-sub { margin: 18px 0 8px; } .alerts-again { flex-wrap: wrap; justify-content: flex-start; }
+.alerts-pause { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; } .alerts-pause > span { margin-right: 4px; }
+.alerts-hours { display: flex; flex-wrap: wrap; gap: 14px; padding: 4px 0 14px; } .alerts-hours label { display: flex; align-items: center; gap: 8px; }
+.alerts-hours input { min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }
+.alerts-kinds { list-style: none; margin: 12px 0; padding: 0; } .alerts-kinds li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 12px 0; border-top: 1px solid var(--border); }
+.alerts-kinds li > span { flex: 1 1 220px; display: grid; min-width: 0; } .alerts-kinds em { font-style: normal; font-size: 13px; color: var(--text-dim); }
+@media (max-width: 640px) { .alerts-kinds li > span { flex-basis: 100%; } }
+
+/* Notices (Notes.jsx) */
+.site-note { display: flex; gap: 9px; margin: 12px 0; font-size: 13.5px; line-height: 1.45; color: var(--text-dim); } .site-note > svg { flex: none; margin-top: 2px; }
+.site-note > div { min-width: 0; } .site-note p { margin: 0; overflow-wrap: anywhere; } .site-note b { display: block; color: var(--text); }
+.site-note.important, .site-note.agree { padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); } .site-note.agree .check-row { margin-top: 8px; }
+.site-note.dm-money-note { margin: 4px 0 0; font-size: 12px; } .dm-origin-bar + .site-note.dm-money-note { margin: 8px 16px 0; }
+.note-list { list-style: none; margin: 14px 0 0; padding: 0; } .note-list > li { padding: 14px 0; border-top: 1px solid var(--border); } .note-list > li.off > p { opacity: 0.55; } .note-list > li p { margin: 4px 0 8px; overflow-wrap: anywhere; }
+.note-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .note-row > span { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; } .note-row .settings-toggle { padding: 0; border: 0; flex: none; }
+.note-form { margin: 14px 0; } .note-people { list-style: none; margin: 10px 0 0; padding: 0; font-size: 13.5px; } .note-people li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; } .note-people em { font-style: normal; color: var(--text-dim); }
+.fd-panel > .btn.primary.small { align-self: flex-start; justify-self: start; }
+
+/* Questions (Asks.jsx) */
+.ask-here { padding: 16px 18px; margin: 14px 0; } .ask-here h3 { margin: 0 0 12px; font-size: 16px; } .ask-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; } .ask-foot .meta-dim { font-size: 12.5px; }
+.ask-mine { padding: 12px 0; border-top: 1px solid var(--border); } .ask-mine:first-child { border-top: 0; padding-top: 0; } .ask-mine > b { display: block; margin-bottom: 8px; }
+.ask-opts { display: grid; gap: 10px; } .ask-opts > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .ask-opts input { flex: 1 1 180px; min-width: 0; } .ask-opts select { flex: 0 1 170px; min-width: 0; } .ask-tags { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+.ask-opts input, .ask-new input { min-height: 42px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 16px; } .ask-more { justify-self: start; align-self: flex-start; }
+.ask-stats { list-style: none; margin: 6px 0 12px; padding: 0; display: grid; gap: 6px; font-size: 13.5px; } .ask-stats li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(60px, 30%) 34px; gap: 10px; align-items: center; } .ask-stats b { text-align: right; }
+.ask-stats i { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--text) var(--p), var(--border) var(--p)); }
+.ask-new { display: flex; gap: 8px; margin-top: 14px; } .ask-new input { flex: 0 1 260px; min-width: 0; }
+/* A picked choice lost its words in the dark theme: white on white. */
+.settings-tags .settings-tag.on, .ask-tags .settings-tag.on { background: var(--ink); border-color: var(--ink); color: var(--on-brand); }
+
+/* Group emails (AdminMailings.jsx) */
+.mail-actions { flex-wrap: wrap; } .mail-look { display: grid; gap: 10px; } .mail-look p { display: grid; gap: 2px; margin: 0; overflow-wrap: anywhere; } .mail-look iframe { width: 100%; height: 460px; border: 1px solid var(--border); border-radius: 12px; background: #f4f4f6; }
+.mail-checks { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; } .mail-checks li { display: flex; align-items: center; gap: 8px; }
+
+/* VOIDAJ Journey (Journey.jsx, AdminJourney.jsx) */
+.jn-tabs { max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; } .jn-tabs::-webkit-scrollbar { display: none; } .jn-tabs button { flex: 1 0 auto; white-space: nowrap; }
+.jn-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: #8B5CF6; color: #fff; font-style: normal; font-size: 11px; font-weight: 700; }
+.jn-inside { display: flex; flex-direction: column; gap: 14px; } .jn-now { padding: 18px; display: grid; gap: 12px; } .jn-now p { margin: 0; }
+.jn-levels { list-style: none; margin: 6px 0; padding: 0; } .jn-levels li { position: relative; display: flex; gap: 14px; padding-bottom: 20px; } .jn-levels li:not(:last-child)::before { content: ''; position: absolute; left: 17px; top: 36px; bottom: 0; width: 2px; background: var(--border); } .jn-levels li.done:not(:last-child)::before { background: #8B5CF6; }
+.jn-dot { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--border); border-radius: 50%; background: var(--surface); color: var(--text-dim); font-weight: 700; } .jn-levels li.done .jn-dot { background: #8B5CF6; border-color: #8B5CF6; color: #fff; }
+.jn-levels li.now .jn-dot { background: linear-gradient(135deg, #3B82F6, #8B5CF6); border-color: transparent; color: #fff; } .jn-levels li > div { min-width: 0; padding-top: 6px; } .jn-levels p { margin: 3px 0 0; font-size: 14px; } .jn-levels b + i { margin-left: 8px; } .jn-gives { display: flex; gap: 6px; } .jn-gives svg { flex: none; margin-top: 3px; }
+.jn-group { margin: 6px 0; } .jn-group h2 { margin: 0 2px 10px; font-size: 16px; } .jn-list, .jn-past, .jn-people, .jn-edit { list-style: none; margin: 0; padding: 0; } .jn-list { display: grid; gap: 10px; }
+.jn-list > li { display: flex; align-items: center; gap: 14px; padding: 14px 16px; } .jn-list > li > div { flex: 1; min-width: 0; } .jn-list p { margin: 3px 0 0; font-size: 13.5px; } .jn-list .lv-bar { margin: 8px 0 4px; height: 6px; } .jn-list > li > :is(.btn, svg) { flex: none; } .jn-list > li.locked > svg { color: var(--text-dim); }
+.jn-icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: var(--surface-2); }
+.jn-frame { flex: none; display: block; width: 32px; height: 32px; margin: 6px; border-radius: 50%; background: var(--surface-2); } .jn-frames { display: flex; flex-wrap: wrap; gap: 10px; } .jn-frames button { display: grid; justify-items: center; gap: 4px; min-width: 76px; padding: 8px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; } .jn-frames button.on { border-color: var(--text); }
+:is(.avatar, .jn-frame):is(.ring-ocean, .ring-violet, .ring-sunset, .ring-emerald, .ring-aurora, .ring-starlight) { box-shadow: 0 0 0 2px var(--bg, #fff), 0 0 0 4px var(--ring), 0 0 12px -2px var(--ring); }
+.ring-ocean { --ring: #2F8CFF; } .ring-violet { --ring: #8B5CF6; } .ring-sunset { --ring: #FF7A45; } .ring-emerald { --ring: #10B981; } .ring-aurora { --ring: #22D3C5; } .ring-starlight { --ring: #F472B6; }
+.jn-past li { display: grid; gap: 2px; padding: 10px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; } .jn-people li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 0; border-top: 1px solid var(--border); } .jn-people a { display: flex; align-items: center; gap: 10px; min-width: 0; color: inherit; } .jn-people a > span { display: grid; min-width: 0; } .jn-people em { font-style: normal; font-size: 13px; color: var(--text-dim); } .jn-people i { flex: none; }
+.jn-totals { list-style: none; margin: 14px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; } .jn-totals li { display: grid; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; font-size: 13px; color: var(--text-dim); } .jn-totals b { font-size: 20px; color: var(--text); }
+.jn-admin h3 { margin: 22px 0 8px; font-size: 15px; } .jn-admin > .seg { margin: 8px 0 14px; } .jn-edit li { padding: 14px 0; border-top: 1px solid var(--border); } .jn-edit p { margin: 6px 0 0; } .jn-give { flex-wrap: wrap; } .jn-give select { flex: 0 1 220px; min-width: 0; }
+.jn-list > li.card { flex-direction: row; } .jn-list > li > div { text-align: left; } .jn-inside .unlock-ladder .card { width: 100%; }
+.jn-admin .jn-tabs button { padding: 8px 12px; } .jn-admin .note-list > li > .btn { display: flex; width: max-content; margin-top: 4px; }
+@media (max-width: 640px) { .jn-list > li.card:has(> .btn) { flex-wrap: wrap; } .jn-list > li.card > .btn { margin-left: 58px; } .jn-edit .settings-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .jn-edit .settings-row > :first-child { grid-column: 1 / -1; } }
+.jn-edit li > .settings-field { margin-top: 10px; }
+
+/* The last look before paying, and automatic renewal. */
+.buy-sheet { display: grid; gap: 12px; max-width: 440px; } .buy-sheet h3, .buy-sheet p { margin: 0; }
+.buy-choice { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; } .buy-choice legend { padding: 0; margin-bottom: 8px; font-size: 13px; color: var(--text-dim); }
+.buy-sheet .check-row { align-items: flex-start; font-size: 14.5px; line-height: 1.4; } .buy-sheet .check-row input { flex: none; margin-top: 3px; }
+.buy-code { display: flex; gap: 8px; } .buy-code input { flex: 1; min-width: 0; text-transform: uppercase; } .buy-code input::placeholder { text-transform: none; }
+.buy-code-on { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.buy-sum { margin: 0; display: grid; gap: 6px; } .buy-sum div { display: flex; justify-content: space-between; gap: 12px; color: var(--text-dim); } .buy-sum dd { margin: 0; }
+.buy-sum .total { padding-top: 8px; border-top: 1px solid var(--border); color: var(--text); font-weight: 650; font-size: 17px; }
+.buy-renew em { display: block; margin-top: 3px; font-style: normal; font-size: 13px; color: var(--text-dim); }
+.settings-body .plan-renew, .plan-renew { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 16px; } .plan-renew > span { flex: 1 1 200px; min-width: 0; }
+.plan-renew em { display: block; margin-top: 2px; font-style: normal; font-size: 13px; color: var(--text-dim); }
+.admin-codes .buy-choice { grid-auto-flow: row; } .admin-codes form.price-row { align-items: end; }
+.buy-sheet .modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+/* A box is as wide as its column, whatever the font makes it want to be. */
+.admin-codes .price-in { grid-template-columns: minmax(0, 1fr); } .admin-codes .price-in > input, .admin-codes .price-in > select { width: 100%; min-width: 0; box-sizing: border-box; }
+
+/* People's own long words and links wrap instead of pushing buttons off the
+   card or under each other (found by the QA robot, Dec 28). */
+.job-sheet, .lst-detail, .adm-manage-list li > span, .job-offer-item > span { overflow-wrap: anywhere; min-width: 0; }
+/* An event's title and its time ran together on one line in Suggestions. */
+.event-head > div:last-child { min-width: 0; overflow-wrap: anywhere; }
+.event-head .card-title { display: block; }
+/* A long link in a description made its card wider than the phone, and the
+   Save button went off the screen (QA robot, Dec 28). */
+.card { overflow-wrap: break-word; }
+.card-grid > *, .stack > * { min-width: 0; }
+/* A pop-up taller than the screen scrolls. Once the camera opened in "Get
+   verified", the consent box, Send and Close were below the edge of a phone
+   with no way to reach them (QA robot, Dec 28). "safe" keeps its top on
+   screen too. */
+.modal-backdrop { overflow: hidden auto; overscroll-behavior: contain; align-items: safe center; }
+/* The same for a service, a hand-over and a group chat's name. */
+.svc-sheet, .handover-sheet { overflow-wrap: anywhere; }
+.svc-sheet > *, .handover-sheet > * { min-width: 0; max-width: 100%; }
+.svc-sheet [class*="price"] { white-space: normal; }
+
+.gp-open.dm-pane-who strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.community-card .card-actions { flex-wrap: wrap; } /* three across on a profile, Save stuck out */
+/* Room for letters a little wider than a Mac draws them, as on some real
+   phones (QA robot, Dec 28): buttons under a pop-up go onto a second line,
+   and About and the profile counts stay as wide as the screen. */
+.modal-card .composer-foot { flex-wrap: wrap; gap: 8px; }
+.cm-about-cards { grid-template-columns: minmax(0, 1fr); }
+.connection-row > div:last-child { min-width: 0; overflow-wrap: anywhere; }
+.pf2-counts { flex-wrap: wrap; }
+.pf2-counts .pf2-stats.three { grid-template-columns: repeat(3, auto); }
+.pf2-conn-count { flex: 0 1 auto; }
+/* TODAY sat under the Interested button: it goes beside the date. */
+.ev-photo .ev-live { left: 72px; right: auto; }
+/* A long business name made its row wider than the profile, and on an iPhone
+   the whole top of the profile then slid sideways (QA robot, Dec 28). */
+.pf-business { grid-template-columns: minmax(0, 1fr); width: min(320px, calc(100% - 36px)); }
+.pf2-hero { overflow: clip; }
+.poll button > b { flex: none; white-space: nowrap; } /* "100" and "%" were on two lines */
+.community-card-title { flex: 1; min-width: 0; overflow-wrap: anywhere; } .community-card-title .meta-row { flex-wrap: wrap; }
+
+/* The badge on someone's photo in the chat list (Nuel, Dec 28). */
+.dm-face-wrap { position: relative; flex: none; display: inline-flex; }

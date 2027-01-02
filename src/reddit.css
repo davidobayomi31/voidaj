@@ -62,7 +62,6 @@
 }
 .card .card, :root[data-mode="dark"] .card .card { background: var(--rd-pill); box-shadow: none; }
 .card, .welcome-card { border-radius: 16px; }
-.city-tile { border: 1px solid var(--gl-rim); box-shadow: var(--gl-spec), var(--gl-shadow); }
 
 /* Floating sections: a deeper shadow, and a small lift on hover. */
 .city-map-card, .welcome-card, .home-search, .shortcut, .city-tile, .feed-composer, .ev-card, .card-link,
@@ -112,11 +111,6 @@
   .topbar-search input::placeholder { color: var(--text-dim); }
   /* Explore's own bar would be a second search; the header one drives it. */
   .explore2 .explore-search { display: none; }
-  .topbar-create {
-    display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 999px;
-    color: var(--text); font-weight: 600; font-size: 14px;
-  }
-  .topbar-create:hover { background: var(--rd-hover); }
   .topbar .bar-icon { width: 38px; height: 38px; border-radius: 50%; }
   .topbar .bar-icon:hover { background: var(--rd-hover); }
   .assistant-drawer { top: calc(var(--rd-top) + 12px); }
@@ -165,10 +159,6 @@
   -webkit-backdrop-filter: none; backdrop-filter: none; padding: 14px 8px 6px; transition: background 0.15s;
 }
 .feed-post:hover { background: var(--rd-hover); }
-.fp-actions { border-top: 0; gap: 8px; padding-top: 2px; }
-.fp-act { height: 34px; padding: 0 14px; border-radius: 999px; background: var(--gl-fill); border: 1px solid var(--gl-rim); box-shadow: var(--gl-spec); color: var(--text); font-weight: 600; font-size: 13px; }
-.fp-act:hover { background: var(--rd-hover); }
-.fp-act.liked { color: #EC4899; }
 
 /* Tabs and chips float: pills hovering above the content. */
 .float-bar.chip-row, .float-bar.seg, .jobs-views-row.float-bar, .feed-tabs, .pf2-tabs,
@@ -206,40 +196,8 @@
   body.has-ads-rail .main { padding-right: 24px; }
   .ads-rail-label, .ads-rail-head { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); font-weight: 600; padding-bottom: 8px; }
   .ads-stack { gap: 0; }
-  .ads-rail .ad-card, :root[data-mode="dark"] .ads-rail .ad-card {
-    background: transparent; border: 0; border-top: 1px solid var(--gl-rim); border-radius: 0; padding: 14px 0; box-shadow: none;
-    -webkit-backdrop-filter: none; backdrop-filter: none;
-  }
-  .ads-rail .ad-card:hover { background: transparent; }
   .ads-rail-foot { border-top: 1px solid var(--border-soft); }
 }
-
-/* ── My City map: always a dark glass screen, in either mode ── */
-.city-map-card, .city-map-card:hover, :root[data-mode="dark"] .city-map-card { background: #0A0A0D; border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), var(--gl-float); }
-.cm-canvas { background: #07070E; }
-.cm::after {
-  background:
-    linear-gradient(180deg, rgba(8, 8, 14, 0.5), rgba(8, 8, 14, 0) 80px),
-    linear-gradient(0deg, rgba(8, 8, 14, 0.55), rgba(8, 8, 14, 0) 120px);
-}
-.cm-all, .cm .maplibregl-ctrl-group, .cm .maplibregl-ctrl.maplibregl-ctrl-attrib, .cm-pin-pill, .city-map-card .city-place.glass {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.025) 40%, rgba(255, 255, 255, 0)), rgba(20, 20, 25, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  -webkit-backdrop-filter: blur(16px) saturate(140%); backdrop-filter: blur(16px) saturate(140%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(0, 0, 0, 0.35), 0 16px 32px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.4);
-  color: #EEF1F3;
-}
-.cm .maplibregl-ctrl-group button + button { border-top-color: rgba(255, 255, 255, 0.1); }
-.cm-all:hover, .cm-pin:hover .cm-pin-pill { background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04)), rgba(28, 28, 34, 0.65); }
-.city-place strong { color: #fff; }
-.city-place span { color: #A9AEB8; }
-.city-place-hint { background: rgba(255, 255, 255, 0.1); border-color: transparent; color: #EEF1F3 !important; }
-.cm-pin-dot { background: #EEF1F3; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.14), 0 2px 6px rgba(0, 0, 0, 0.7); }
-.cm-pin-face { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25); }
-.cm-pin-pill em { background: rgba(255, 255, 255, 0.14); box-shadow: none; }
-.cm-pin.on .cm-pin-pill { background: linear-gradient(180deg, #FFFFFF 0%, #EDEDF2 46%, #D9D9E2 50%, #E8E8EF 100%); color: #0B0B10; border-color: rgba(255, 255, 255, 0.8); box-shadow: inset 0 1px 0 #fff, 0 10px 22px rgba(0, 0, 0, 0.6); }
-.cm-pin.on .cm-pin-pill em { background: #0B0B10; color: #fff; }
-.cm-pin.on .cm-pin-dot { background: #fff; box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.22), 0 2px 6px rgba(0, 0, 0, 0.7); }
 
 @media (prefers-reduced-motion: reduce) { .feed-post { transition: none; } .shortcut:hover, .city-tile:hover, .card-link:hover, .ev-card:hover { transform: none; } }
 @media (prefers-reduced-transparency: reduce) {
@@ -277,16 +235,6 @@
 :root[data-mode="dark"] .chip-row button.on, :root[data-mode="dark"] .seg button.on, :root[data-mode="dark"] .filter-row button.on,
 :root[data-mode="dark"] .feed-tabs button.on, :root[data-mode="dark"] .pf2-tabs button.on { border-color: transparent; }
 :root[data-mode="dark"] .fp-act, :root[data-mode="dark"] .btn.ghost, :root[data-mode="dark"] .btn.brand-outline, :root[data-mode="dark"] .topbar-search { box-shadow: none; }
-/* The map's glass is dimmed the same way. */
-.cm-all, .cm .maplibregl-ctrl-group, .cm .maplibregl-ctrl.maplibregl-ctrl-attrib, .cm-pin-pill, .city-map-card .city-place.glass {
-  border-color: rgba(255, 255, 255, 0.09);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 14px 28px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.4);
-}
-.city-map-card, .city-map-card:hover, :root[data-mode="dark"] .city-map-card { border-color: rgba(255, 255, 255, 0.09); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), var(--gl-float); }
-
-/* Home: the city card spans the row now that the Jobs / Events / My City tiles
-   are gone (they are all in the side list). */
-.home3 .home-top { grid-template-columns: minmax(0, 1fr); }
 
 /* The Home search wrapper is just a holder: the pill inside is the panel. */
 .home-search, :root[data-mode="dark"] .home-search {
@@ -304,15 +252,6 @@
 /* Status rings run the full width of the page, above the two columns. */
 .home3 > .stories { margin: 0 -6px; }
 .home3 > .stories .stories-track { padding: 4px 6px 6px; }
-
-/* Home: statuses and quick icons on the left, your card on the right. */
-.home-strip { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.home-strip-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.home-strip .stories { margin: 0 -6px; }
-.home-strip .stories-track { padding: 4px 6px 6px; }
-@media (min-width: 1240px) {
-  .home-strip.has-card { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 28%, 380px); gap: 24px; align-items: start; }
-}
 
 /* Status rings: the brand blue-to-purple, not white. Seen ones stay grey. */
 .story-ring:not(.seen):not(.none), :root[data-mode="dark"] .story-ring:not(.seen):not(.none) {

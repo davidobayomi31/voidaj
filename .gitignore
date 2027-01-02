@@ -27,3 +27,4 @@ test-results/
 /BUILD-BREAKDOWN-*.md
 /*.pdf
 /*.mov
+qa-results/

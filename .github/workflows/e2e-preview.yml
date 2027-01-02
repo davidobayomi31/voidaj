@@ -7,7 +7,8 @@
 # If previews sit behind Vercel's login (Vercel → Settings → Deployment
 # Protection), also add VERCEL_AUTOMATION_BYPASS_SECRET, made under
 # "Protection Bypass for Automation". Without it this job says so and stops
-# without failing.
+# without failing: the checks then show as skipped, not passed. (Until Dec 28
+# they showed a green tick for having checked nothing.)
 name: Preview browser checks
 
 on:
@@ -17,20 +18,18 @@ permissions:
   contents: read
 
 jobs:
-  preview:
-    name: Preview browser checks
+  reach:
+    name: Can the tests reach the preview?
     if: github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Preview'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
+    outputs:
+      ok: ${{ steps.reach.outputs.ok }}
     env:
       E2E_BASE_URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
-      E2E_EMAIL: ${{ secrets.VOIDAJ_SMOKE_EMAIL }}
-      E2E_PASSWORD: ${{ secrets.VOIDAJ_SMOKE_PASSWORD }}
       VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
-      CI: 'true'
     steps:
-      - name: Can the tests reach the preview?
-        id: reach
+      - id: reach
         run: |
           echo "Preview: $E2E_BASE_URL"
           code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 \
@@ -44,25 +43,29 @@ jobs:
           else
             echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
+  preview:
+    name: Preview browser checks
+    needs: reach
+    if: needs.reach.outputs.ok == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      E2E_BASE_URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+      E2E_EMAIL: ${{ secrets.VOIDAJ_SMOKE_EMAIL }}
+      E2E_PASSWORD: ${{ secrets.VOIDAJ_SMOKE_PASSWORD }}
+      VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+      CI: 'true'
+    steps:
       - uses: actions/checkout@v4
-        if: steps.reach.outputs.ok == 'true'
         with:
           ref: ${{ github.event.deployment.sha }}
       - uses: actions/setup-node@v4
-        if: steps.reach.outputs.ok == 'true'
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
-      - if: steps.reach.outputs.ok == 'true'
-        run: npm ci
-      - if: steps.reach.outputs.ok == 'true'
-        run: npx playwright install --with-deps chromium webkit
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      # The report isn't uploaded: this run signs in to a real account. The
+      # log above names whatever failed.
       - name: Run the @live browser tests against the preview
-        if: steps.reach.outputs.ok == 'true'
         run: npx playwright test
-      - if: ${{ !cancelled() && steps.reach.outputs.ok == 'true' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report-preview
-          path: playwright-report/
-          retention-days: 14

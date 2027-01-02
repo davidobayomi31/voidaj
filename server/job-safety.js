@@ -78,13 +78,38 @@ export const accountHash = (bankCode, accountNumber) =>
 
 // Two names that share at least two words ("Ada Okafor" and "OKAFOR ADA
 // CHIOMA") are treated as the same person. One shared surname isn't enough:
-// family members hire each other.
-const nameWords = (s) => new Set(String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z\s]/g, ' ').split(/\s+/).filter((w) => w.length >= 3))
+// family members hire each other. Accents go first, so "Ọláyinká" stays one
+// word and matches a bank's "OLAYINKA".
+const nameWords = (s) => new Set(String(s || '').toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z\s]/g, ' ').split(/\s+/).filter((w) => w.length >= 3))
 export function sameName(a, b) {
   const x = nameWords(a)
   let shared = 0
   for (const w of nameWords(b)) if (x.has(w)) shared++
   return shared >= 2
+}
+
+// The name a member typed as their legal name, tidied: spaces squeezed, at
+// most 100 characters. It needs a first name and a surname.
+export const cleanLegalName = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 100)
+export const legalNameOk = (s) => cleanLegalName(s).split(' ').filter((w) => /\p{L}/u.test(w)).length >= 2
+
+// Is the name the bank has on an account the member's own? Case, spacing,
+// accents and the order of the names don't matter, and a bank that adds a
+// middle name still matches. Against the legal name the member gave, two of
+// its names have to be on the account (or its only one, if it's short).
+// Without a legal name there's only the display name, often a nickname, so
+// one shared name is enough to stop a flag.
+export function bankNameMatches(accountName, { legalName, displayName } = {}) {
+  const bank = nameWords(accountName)
+  if (!bank.size) return true
+  const legal = nameWords(legalName)
+  if (legal.size) {
+    let shared = 0
+    for (const w of legal) if (bank.has(w)) shared++
+    return shared >= Math.min(2, legal.size)
+  }
+  for (const w of nameWords(displayName)) if (bank.has(w)) return true
+  return false
 }
 
 // ── Records ──────────────────────────────────────────────────────────
@@ -124,8 +149,10 @@ export async function hireCheck({ job, poster, workerId, amount, upfront, confir
     getUserById(workerId), cardOf(poster.id), cardOf(workerId), payoutOf(workerId), payoutOf(poster.id),
   ])
   // One person on both sides: the worker's bank account is in the poster's
-  // name, it's the poster's own bank account, or it's the same card.
-  const samePerson = (workerPayout && sameName(workerPayout.account_name, poster.name))
+  // name (their profile name, or the legal name they gave for their own
+  // payouts), it's the poster's own bank account, or it's the same card.
+  const samePerson = (workerPayout && (sameName(workerPayout.account_name, poster.name)
+      || (posterPayout?.legal_name && sameName(workerPayout.account_name, posterPayout.legal_name))))
     || (workerPayout?.account_hash && posterPayout?.account_hash && workerPayout.account_hash === posterPayout.account_hash)
     || (posterCard?.signature && workerCard?.signature && posterCard.signature === workerCard.signature)
   if (samePerson) {
@@ -204,7 +231,7 @@ export function revealed(reviews, job) {
 }
 
 // ── Routes ───────────────────────────────────────────────────────────
-export function jobSafetyRoutes(app, { loadJob, roleIn, flowFor, payments }) {
+export function jobSafetyRoutes(app, { loadJob, roleIn, flowFor, payments, adminOnly }) {
   const { paymentFor, parseAmount, feeFor, money, isPayable } = payments
   const respond = async (req, res, jobId) => res.json(await flowFor(await q.get('SELECT * FROM jobs WHERE id = ?', jobId), req.userId))
 
@@ -212,10 +239,14 @@ export function jobSafetyRoutes(app, { loadJob, roleIn, flowFor, payments }) {
   app.get('/api/job-photos/:id', requireAuth, async (req, res) => {
     const p = await q.get('SELECT p.*, j.poster_id, j.worker_id FROM job_photos p JOIN jobs j ON j.id = p.job_id WHERE p.id = ?', String(req.params.id).slice(0, 80))
     if (!p || ![p.poster_id, p.worker_id].includes(req.userId) && !req.userRow?.is_admin) return err(res, 404, 'Photo not found.')
+    if (![p.poster_id, p.worker_id].includes(req.userId)) return adminOnly(req, res, () => sendPhoto(res, p))
+    sendPhoto(res, p)
+  })
+  const sendPhoto = (res, p) => {
     const m = /^data:(image\/[a-z]+);base64,(.+)$/.exec(p.src)
     if (!m) return err(res, 404, 'Photo not found.')
     res.set('Content-Type', m[1]).set('Cache-Control', 'private, max-age=3600').send(Buffer.from(m[2], 'base64'))
-  })
+  }
 
   // A new price, proposed by either side once someone is hired. Takes
   // effect only when the other accepts.
@@ -292,8 +323,10 @@ export function jobSafetyRoutes(app, { loadJob, roleIn, flowFor, payments }) {
     if (job.poster_id !== req.userId) return err(res, 403, 'Only the person who hired can report a no-show.')
     if (job.status !== 'in_progress') return err(res, 400, 'You can report a no-show once the worker has accepted the job.')
     if (await q.get("SELECT 1 FROM job_photos WHERE job_id = ? AND purpose = 'proof'", job.id)) return err(res, 400, 'The worker has sent photos of the work. Report a problem instead.')
+    // Only while it's still in progress: the worker may be marking it done now.
+    const { changes } = await q.run("UPDATE jobs SET status = ?, status_at = ? WHERE id = ? AND status = 'in_progress'", 'cancelled', now(), job.id)
+    if (!changes) return err(res, 400, 'This job has just moved on. Refresh to see where it is.')
     await q.run('INSERT INTO job_no_shows (job_id, user_id, reported_by, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (job_id) DO NOTHING', job.id, job.worker_id, req.userId, now())
-    await q.run('UPDATE jobs SET status = ?, status_at = ? WHERE id = ?', 'cancelled', now(), job.id)
     await payments.cancelJobPayment(job.id)
     await logEvent(req, job.id, 'no_show')
     respond(req, res, job.id)
@@ -316,7 +349,8 @@ export function jobSafetyRoutes(app, { loadJob, roleIn, flowFor, payments }) {
   })
 
   // ── The team ───────────────────────────────────────────────────────
-  const admin = (req, res, next) => (req.userRow?.is_admin ? next() : err(res, 403, 'Admins only.'))
+  // After the emailed code, like the rest of the admin pages.
+  const admin = adminOnly
 
   app.get('/api/admin/flags', requireAuth, admin, async (_req, res) => {
     const rows = await q.all('SELECT * FROM risk_flags WHERE cleared_at IS NULL ORDER BY created_at DESC LIMIT 100')
@@ -355,11 +389,6 @@ export function jobSafetyRoutes(app, { loadJob, roleIn, flowFor, payments }) {
       records: { poster: await recordFor(job.poster_id), worker: job.worker_id ? await recordFor(job.worker_id) : null },
     }
   }
-  app.get('/api/admin/jobs/:id/record', requireAuth, admin, async (req, res) => {
-    const r = await jobRecord(String(req.params.id).slice(0, 80))
-    if (!r) return err(res, 404, 'Job not found.')
-    res.json(r)
-  })
   app.get('/api/admin/disputes/:id', requireAuth, admin, async (req, res) => {
     const d = await q.get('SELECT * FROM job_disputes WHERE id = ?', req.params.id)
     if (!d) return err(res, 404, 'Dispute not found.')

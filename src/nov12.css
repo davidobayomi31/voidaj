@@ -48,7 +48,6 @@
 
 /* Age, asked first. */
 .auth-age em { display: block; font-style: normal; font-size: 12px; color: var(--text-dim); margin-top: 4px; }
-.auth-age em.auth-age-no { color: #DC2626; }
 .age-gate { z-index: 300; }
 .age-gate-card { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; max-width: 380px; padding: 28px 24px; }
 .age-gate-card h2 { margin: 0; }
@@ -56,7 +55,6 @@
 .age-gate-card .btn.primary { width: 100%; }
 
 /* Ads: a panel floating beside the page that can be closed (Nuel, Nov 11). */
-.ads-rail-tools { display: inline-flex; align-items: center; gap: 2px; }
 .ads-close { display: inline-grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: var(--text-dim); cursor: pointer; }
 .ads-close:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
 .ads-reopen { display: none; }
@@ -81,9 +79,6 @@
 
 /* ── ID verification (src/components/IdVerify.jsx, Admin → ID checks) ── */
 .idv-form { display: flex; flex-direction: column; gap: 12px; width: 100%; }
-.idv-photos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-@media (max-width: 520px) { .idv-photos { grid-template-columns: 1fr; } }
-.idv-photo { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .idv-drop { width: 100%; aspect-ratio: 4 / 3; border: 1.5px dashed var(--border, rgba(127,127,127,.4)); border-radius: 14px;
   background: var(--surface-2, transparent); color: var(--text-dim); display: grid; place-items: center; overflow: hidden; cursor: pointer; padding: 10px; }
 .idv-drop.has { border-style: solid; padding: 0; }
@@ -156,6 +151,8 @@
 .svc-sheet h2 { margin: 0; }
 .svc-close { position: absolute; right: 12px; top: 12px; z-index: 2; background: rgba(0,0,0,.4); color: #fff; }
 .svc-gallery img { width: 100%; max-height: 340px; object-fit: cover; border-radius: 14px; display: block; }
+/* One shape for every photo, so the page doesn't jump as they take turns. */
+.svc-gallery > img { aspect-ratio: 4 / 3; }
 .svc-thumbs { display: flex; gap: 6px; margin-top: 6px; overflow-x: auto; overflow-y: hidden; }
 .svc-thumbs button { border: 2px solid transparent; padding: 0; border-radius: 9px; overflow: hidden; width: 64px; height: 48px; flex: none; cursor: pointer; background: none; }
 .svc-thumbs button.on { border-color: var(--brand); }
@@ -260,19 +257,6 @@
 .job-form .fc-audience button:not(.on) .icon, .job-form .job-timing button:not(.on) svg { color: #7c4dff; }
 .job-form .composer-title:focus, .job-form .job-input:focus { border-color: #7c4dff; box-shadow: 0 0 0 3px rgba(124,77,255,.18); }
 
-/* ── Camera: big enough to frame a shot (Nuel, Nov 26: "Should this not be a
-   bit bigger?"). Laptops get a wide window that always fits the screen;
-   phones get the whole screen, like the camera app. ── */
-.camera-backdrop .camera-card { max-width: min(860px, 94vw); max-height: calc(100dvh - 40px); overflow-y: auto; display: flex; flex-direction: column; }
-.camera-backdrop .camera-view { max-height: min(62vh, 640px); min-height: 240px; }
-@media (max-width: 640px) {
-  .camera-backdrop { padding: 0; }
-  .camera-backdrop .camera-card { max-width: none; width: 100%; height: 100dvh; max-height: none; border-radius: 0; padding: 14px 14px calc(14px + env(safe-area-inset-bottom)); }
-  .camera-backdrop .camera-live { flex: 1; min-height: 0; display: flex; }
-  .camera-backdrop .camera-live .camera-view, .camera-backdrop .camera-card > .camera-view { flex: 1; height: 100%; max-height: none; min-height: 0; object-fit: cover; }
-  .camera-backdrop .camera-card > img.camera-view, .camera-backdrop .camera-card > video.camera-view { object-fit: contain; }
-}
-
 /* ── Post cards: the same rounded corners in dark mode as in light (Nuel,
    Nov 27: "In dark mode the edges are still straight… it's different from
    light mode"). An older dark-mode rule for flat rows (reddit.css, glass.css)
@@ -297,7 +281,6 @@
 .hero-x-mapped .hero-x-body, .hero-x-mapped .hero-x-side { transition: opacity .35s var(--ease-out), transform .45s var(--ease-out); }
 .hero-x-see .hero-x-shade { opacity: 0; pointer-events: none; }
 .hero-x-see .hero-x-body, .hero-x-see .hero-x-side { opacity: 0; transform: translateY(18px); pointer-events: none; }
-.hm-dot { width: 18px; height: 18px; border-radius: 50%; background: #2563EB; border: 3px solid #fff; box-shadow: 0 0 0 0 rgba(37, 99, 235, .5), 0 2px 8px rgba(0,0,0,.35); animation: hm-pulse 2.2s infinite; }
 @keyframes hm-pulse { 70% { box-shadow: 0 0 0 16px rgba(37, 99, 235, 0), 0 2px 8px rgba(0,0,0,.35); } 100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0), 0 2px 8px rgba(0,0,0,.35); } }
 .hero-x-reveal {
   position: absolute; z-index: 3; top: 14px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px;

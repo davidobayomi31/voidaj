@@ -13,6 +13,9 @@ import { categoryOf, tagOf } from '../categories.js'
 import { CategoryChips, CategoryTag } from '../components/Categories.jsx'
 import { ReachChips, useReach } from '../components/Reach.jsx'
 import { eventTimeLabel, inReach } from '../countries.js'
+import { SiteNote } from '../components/Notes.jsx'
+import { Slider } from '../components/Slider.jsx'
+import { AskHere } from '../components/Asks.jsx'
 
 // Going, Interested, or waiting for a place, as one label for a button.
 export const rsvpLabel = (st) => (st === 'waitlist' ? 'Waitlist' : st === 'going' ? 'Going' : st === 'requested' ? 'Requested' : 'Join')
@@ -27,7 +30,7 @@ const dayOf = (d) => new Date(d + 'T00:00:00')
 function EventBig({ event, status, count, onJoin, onInterested, focused }) {
   const c = findCommunity(event.communityId)
   const d = dayOf(event.date)
-  const soon = (d - new Date()) / 86400000
+  const today = d.toDateString() === new Date().toDateString()
   const cover = event.cover ?? c?.cover
   const going = status === 'going' || status === 'waitlist' || status === 'requested'
   const full = event.capacity && count >= event.capacity
@@ -37,7 +40,7 @@ function EventBig({ event, status, count, onJoin, onInterested, focused }) {
       <Link to={`/event/${event.id}`} className="ev-photo" aria-label={event.title}>
         {cover ? <EventPhoto src={cover} fit={event.cover && event.coverFit} lazy /> : <span className="ev-photo-fallback"><Icon name="calendar" size={36} /></span>}
         <span className="ev-date"><b>{d.toLocaleDateString('en-GB', { day: 'numeric' })}</b>{d.toLocaleDateString('en-GB', { month: 'short' })}</span>
-        {soon >= -0.5 && soon < 1 && <span className="ev-live">TODAY</span>}
+        {today && <span className="ev-live">TODAY</span>}
       </Link>
       <button className={`ev-interest${status === 'interested' ? ' on' : ''}`} onClick={onInterested} aria-pressed={status === 'interested'} aria-label="Interested" title={status === 'interested' ? 'Interested' : 'Mark as interested'}><Icon name="star" size={16} /></button>
       <div className="ev-body">
@@ -86,7 +89,7 @@ function EventRow({ icon, tone, title, events, count, friends }) {
   return (
     <section className="section ev-row">
       <div className="row-head"><h2><span className={`xp-head-tile ${tone}`}><Icon name={icon} size={15} /></span> {title}</h2></div>
-      <div className="rail xp-rail">{events.map((e) => <EventMini key={e.id} event={e} count={count(e)} friends={friends?.[e.id]} />)}</div>
+      <Slider className="ev-cards" label={title}>{events.map((e) => <EventMini key={e.id} event={e} count={count(e)} friends={friends?.[e.id]} />)}</Slider>
     </section>
   )
 }
@@ -181,6 +184,8 @@ export default function Events() {
         <h1>Events</h1>
         <p className="meta-dim">Discover, create and manage events.</p>
       </header>
+      <SiteNote place="events" />
+      <AskHere place="events" />
       <div className="seg float-bar" role="tablist">
         {TABS.map((t) => <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)}>{t.label}{t.id === 'mine' && rsvps.mine.length > 0 ? ` (${rsvps.mine.length})` : ''}</button>)}
       </div>

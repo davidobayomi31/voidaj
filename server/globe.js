@@ -5,6 +5,7 @@
 // puts a pin on a dotted globe you drag and tap.
 // /api/globe is the signed-out view: cities where VOIDAJ members are,
 // counts only, and only cities with at least 3 members.
+import { eventOpenSql, eventArgs } from './post-access.js'
 import q, { publicUser } from './db.js'
 import { requireAuth } from './auth.js'
 
@@ -17,8 +18,8 @@ export default function globeRoutes(app) {
     const me = await q.get('SELECT city, country FROM users WHERE id = ?', req.userId)
     const events = await q.all(`SELECT DISTINCT e.id, e.title, e.cover, e.city, e.country, e.lat, e.lon, e.date, e.format
       FROM events e LEFT JOIN event_rsvps r ON r.event_id = e.id AND r.user_id = ?
-      WHERE (r.user_id IS NOT NULL OR e.creator_id = ?) AND e.date >= ? AND e.date < ?`,
-      req.userId, req.userId, `${year}-01-01`, `${year + 1}-01-01`)
+      WHERE (r.user_id IS NOT NULL OR e.creator_id = ?) AND e.date >= ? AND e.date < ? AND ${eventOpenSql('e')}`,
+      req.userId, req.userId, `${year}-01-01`, `${year + 1}-01-01`, ...eventArgs(req.userId))
     const communities = await q.all(`SELECT c.id, c.name, c.cover, c.city, c.country, c.scope, m.created_at FROM memberships m
       JOIN communities c ON c.id = m.community_id WHERE m.user_id = ? AND m.created_at >= ? AND m.created_at < ?`, req.userId, from, to)
     const people = await q.all(`SELECT u.*, cn.created_at AS connected_at FROM connections cn JOIN users u ON u.id = cn.other_id

@@ -41,7 +41,7 @@ export function TwoStepGate({ children }) {
     <div className="page"><div className="card two-step">
       <Icon name="shield" size={28} />
       <h2>Confirm it’s you</h2>
-      <p className="meta-dim">The admin dashboard needs a 6-digit code from your email each time you sign in (it lasts 12 hours).</p>
+      <p className="meta-dim">The admin dashboard needs a 6-digit code from your email the first time on each device. After that this device is remembered.</p>
       {!sent ? (
         <button type="button" className="btn primary" onClick={send} disabled={busy}>{busy ? 'Sending…' : 'Email me a code'}</button>
       ) : (
@@ -192,20 +192,24 @@ export function AdminLimits() {
 }
 
 // ── Members: Report a problem, with photos or a voice note ──
-export function ReportProblem({ start = 'problem' }) {
+export function ReportProblem({ start = 'problem', page = '' }) {
   const [form, setForm] = useState({ kind: start, body: '' })
   const [media, setMedia] = useState([])
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState('')
   const [error, setError] = useState('')
   const [mine, setMine] = useState([])
+  const [replyTo, setReplyTo] = useState('')
   const { user } = useApp()
   useEffect(() => { if (user) api.myTickets().then(setMine).catch(() => {}) }, [user, done])
   const submit = async (e) => {
     e.preventDefault(); setBusy(true); setError(''); setDone('')
     try {
-      await api.sendSupport({ ...form, media, page: document.referrer })
-      setForm({ kind: 'problem', body: '' }); setMedia([]); setDone('Sent. Thank you: the team reads every report, and you’ll get a notification when it’s fixed.')
+      // Signed out there's no account to answer, so the address goes with it.
+      const body = !user && replyTo.trim() ? `Reply to: ${replyTo.trim()}\n\n${form.body}` : form.body
+      await api.sendSupport({ ...form, body, media, page })
+      setForm({ kind: 'problem', body: '' }); setMedia([])
+      setDone(`Sent. Thank you: the team reads every report${user ? ', and you’ll get a notification when it’s fixed.' : '.'}`)
     } catch (x) { setError(x.message) }
     setBusy(false)
   }
@@ -223,11 +227,16 @@ export function ReportProblem({ start = 'problem' }) {
           </select>
         </label>
         <label className="settings-field"><span className="settings-label">Details</span>
-          <textarea rows={4} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} placeholder="What happened, and what did you expect? You can add a screenshot or a voice note instead." />
+          <textarea rows={4} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} placeholder={user ? 'What happened, and what did you expect? You can add a screenshot or a voice note instead.' : 'What happened, and what did you expect?'} />
         </label>
-        <MediaTray media={media} setMedia={setMedia} />
+        {!user && (
+          <label className="settings-field"><span className="settings-label">Your email, if you want an answer</span>
+            <input type="email" className="job-input" value={replyTo} onChange={(e) => setReplyTo(e.target.value)} placeholder="you@example.com" autoComplete="email" />
+          </label>
+        )}
+        {user && <MediaTray media={media} setMedia={setMedia} />}
         <div className="settings-actions">
-          <MediaButtons media={media} setMedia={setMedia} max={3} allowVideo={false} />
+          {user && <MediaButtons media={media} setMedia={setMedia} max={3} allowVideo={false} />}
           <button className="btn primary small" disabled={busy || (form.body.trim().length < 5 && !media.length)}>{busy ? 'Sending…' : 'Send'}</button>
         </div>
         {done && <p className="settings-note ok">{done}</p>}

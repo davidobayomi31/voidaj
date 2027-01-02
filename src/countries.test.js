@@ -37,6 +37,13 @@ describe('money', () => {
     expect(withCurrency('1250000', 'NGN')).toBe('₦1,250,000')
     expect(withCurrency('₦8,000/run', 'NGN')).toBe('₦8,000/run')
     expect(withCurrency('', 'USD')).toBe('')
+    // A short amount, a range or a rate is still money.
+    expect(withCurrency('5k', 'NGN')).toBe('₦5k')
+    expect(withCurrency('5000/day', 'NGN')).toBe('₦5000/day')
+    expect(withCurrency('2,000 - 5,000', 'NGN')).toBe('₦2,000 - 5,000')
+    expect(withCurrency('10k per visit', 'NGN')).toBe('₦10k per visit')
+    // Words and other currencies are left as typed.
+    for (const typed of ['3 days of work', 'from 10k', 'NGN 5000', '$40/hour', '2 bags of rice']) expect(withCurrency(typed, 'NGN')).toBe(typed)
     expect(currencySymbol('KES')).toBeTruthy()
   })
 })

@@ -6,7 +6,7 @@ import crypto from 'crypto'
 import path from 'path'
 import fs from 'fs'
 import { fileURLToPath } from 'url'
-import q, { SEEN_DM, SEEN_GROUP, lastLine,
+import q, { SEEN_DM, SEEN_GROUP, TAKE_SHOWN, lastLine,
   init, selfUser, publicUser, ACTIVE_WINDOW_MS, getUserByEmail, getUserByLogin, getUserById,
   serializeCommunity, serializePost, threadForPost,
   bumpedFirst, serializeJob, serializeChat, serializeChatMessage, serializeDm,
@@ -25,9 +25,10 @@ import { applyNoticeFilter, cleanNoticeFilter } from '../src/noticeKinds.js'
 import { mapRoutes } from './map.js'
 import { footerRoutes } from './footer.js'
 import { paySafetyRoutes } from './pay-safety.js'
+import { siteGate, siteRoutes, switchedOff, offWords } from './site-switches.js'
 import { eventInsightRoutes } from './event-insights.js'
-import { eventRoutes, eventRole, joinEventCircle, findByHandle } from './events-extra.js'
-import { geocodeEvent } from './geocode.js'
+import { eventRoutes, eventRole, joinEventCircle, findByHandle, lockPlaces, isFull, fillPlaces, leaveEventCircle, removeFromEvents } from './events-extra.js'
+import { geocodeEvent, placeLater } from './geocode.js'
 import { jobFlowRoutes } from './jobs-flow.js'
 import { noticeEmail } from './email-templates.js'
 import { paymentRoutes } from './payments.js'
@@ -35,7 +36,14 @@ import { pricingRoutes, adSettings } from './pricing.js'
 import { entitlementsFor, needsRoom, can, catalogue, LOOKS, DECOR } from './plans.js'
 import { ticketRoutes, cleanTicketTypes, saveTicketTypes, hasTicket } from './tickets.js'
 import { chatExtraRoutes, withExtras, replyTarget, prefsFor, prefView } from './chat-extras.js'
-import { canSeePost, visibleSql, viewerArgs, NOT_FOLLOWERS_ONLY } from './post-access.js'
+import { mailingRoutes } from './mailings.js'
+import { askRoutes } from './asks.js'
+import { journeyRoutes } from './journey.js'
+import { noteGate, noteRoutes } from './site-notes.js'
+import { alertRoutes, alertsReady, cleanAlerts, push, pushAll, mutedHere } from './alerts.js'
+import { handoverRoutes, handOnAtErase } from './handover.js'
+import { privacyRoutes, allows, refusal, canSeeProfile, tagRefused, quietIds, muteOf } from './privacy.js'
+import { apartSql, loomTitle, titlesFor, openSql, openArgs, canSeePost, visibleSql, viewerArgs, NOT_FOLLOWERS_ONLY, privateSql, closedEvent, eventOpenSql, eventArgs } from './post-access.js'
 import { stateOf } from './regions.js'
 import { idCheckRoutes, deleteChecksFor } from './id-checks.js'
 import { serviceRoutes } from './services.js'
@@ -48,10 +56,13 @@ import { buildAnalytics } from './analytics.js'
 import { textAllowed } from './content-filter.js'
 import { seedIfEmpty, seedExtras, keepDemoStatuses } from './seed.js'
 import { samplesShown, realUser, notBySample, realCommunity } from './samples.js'
-import { hashPassword, checkPassword, issueSession, clearSession, attachUser, requireAuth } from './auth.js'
+import { hashPassword, checkPassword, issueSession, rememberSignIn, clearSession, attachUser, requireAuth } from './auth.js'
 import { companionReply } from './companion.js'
 import * as social from './social.js'
 import { businessRoutes, businessContext, countEnquiry } from './business.js'
+import { accountCareRoutes, comeBack, isBarred, deleteOwn, deleteCommunity, deleteProfile, ticketsSoldIn, purgeAllOf } from './account-care.js'
+import { enforcementGate, enforcementRoutes, suspendedWords, keepBlocks, carryBlocks } from './enforcement.js'
+import { emailChoiceRoutes, wantsEmail, offLink, offHeaders } from './email-choices.js'
 import { founderRoutes, trackingMiddleware, audit, isFounder } from './founder.js'
 import { adminSafetyRoutes, isBannedEmail } from './admin-safety.js'
 import { previewRoutes } from './previews.js'
@@ -72,7 +83,7 @@ app.use(requestLogger)
 app.use(express.json({
   limit: '25mb',
   // Paystack signs the exact bytes it sent, so the webhook needs them as-is.
-  verify: (req, _res, buf) => { if (req.originalUrl?.startsWith('/api/paystack/webhook')) req.rawBody = buf },
+  verify: (req, _res, buf) => { if (/^\/api\/(paystack|resend)\/webhook/.test(req.originalUrl || '')) req.rawBody = buf },
 }))
 app.use(cookieParser())
 
@@ -137,19 +148,24 @@ app.use('/api', (req, res, next) => {
 })
 
 // Admins named in ADMIN_EMAILS (comma-separated) get /admin without
-// anyone editing the database. Only once the address is proven theirs:
-// a confirmed email code, or a Google/Apple sign-in with that address.
-// Otherwise someone could sign up with the CEO's address first.
+// anyone editing the database. Only once that address is confirmed: by its
+// emailed code, or by Google or Apple handing over the same address (which
+// marks it confirmed, see socialSignIn below).
 const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)
 app.use(async (req, _res, next) => {
   const row = req.userRow
-  if (row && !row.is_admin && row.email && ADMIN_EMAILS.includes(String(row.email).toLowerCase())
-    && (row.email_confirmed_at || row.google_sub || row.apple_sub)) {
+  if (row && !row.is_admin && row.email && ADMIN_EMAILS.includes(String(row.email).toLowerCase()) && row.email_confirmed_at) {
     row.is_admin = 1
     await q.run('UPDATE users SET is_admin = 1 WHERE id = ?', row.id).catch(() => {})
   }
   next()
 })
+
+// Parts of the site founders have switched off, and read-only and
+// maintenance mode (server/site-switches.js).
+siteGate(app)
+alertsReady(app)
+noteGate(app)
 
 // Communities and events the VOIDAJ team has suspended (Nuel, Dec 27). One
 // gate for every route under them: only admins get through until it's lifted.
@@ -167,6 +183,21 @@ app.use('/api/events/:id', async (req, res, next) => {
   if (!e) return next()
   err(res, 403, 'This event is paused or has been taken down by the VOIDAJ team.')
 })
+// An event in a private community is for its members, on every route under it
+// (server/post-access.js). The pages that read one get an empty answer.
+app.use('/api/events/:id', async (req, res, next) => {
+  const closed = await closedEvent(req.params.id, req.userId)
+  if (!closed) return next()
+  if (req.method === 'GET') {
+    if (req.path === '/people') return res.json({ event: null, membersOnly: { id: closed.id, name: closed.name }, organizers: [], going: [], hiddenGoing: 0, totals: null })
+    if (req.path === '/tickets') return res.json({ paid: false, types: [], mine: [] })
+    if (req.path === '/announcements') return res.json({ announcements: [], canSee: false, total: 0 })
+  }
+  err(res, 403, `Only members of ${closed.name} can see this event.`)
+})
+
+// Things the team has stopped this person from doing (server/enforcement.js).
+enforcementGate(app)
 
 // Presence. Any signed-in request counts as being around; the write is
 // skipped if we already noted them in the last minute.
@@ -298,7 +329,10 @@ app.post('/api/auth/register', async (req, res) => {
     // A code to confirm the email address (server/guard.js).
     await guard.sendEmailCode(await getUserById(id))
   }
+  // A block still running on this email address comes along.
+  await carryBlocks(id, email)
   issueSession(res, id)
+  rememberSignIn(res, 'email')
   await recordLogin(req, id)
   res.json({ user: await selfUser(await getUserById(id)) })
 })
@@ -364,12 +398,6 @@ app.put('/api/me/age', requireAuth, async (req, res) => {
   res.json({ user: await selfUser(await getUserById(req.userId)) })
 })
 
-// The people you've brought to VOIDAJ, for the invite card on My Badges.
-app.get('/api/me/referrals', requireAuth, async (req, res) => {
-  const rows = await q.all('SELECT * FROM users WHERE referred_by = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 50', req.userId)
-  res.json({ count: rows.length, people: rows.map(publicUser) })
-})
-
 app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body || {}
   const row = await getUserByLogin(email || '')
@@ -389,11 +417,14 @@ app.post('/api/auth/login', async (req, res) => {
     }
     return err(res, 401, 'Wrong email, username or password.')
   }
-  if (row.suspended_at) return err(res, 403, 'This account is suspended. If you think this is a mistake, ask us to look again.', { code: 'suspended' })
+  if (isBarred(row)) return err(res, 403, await suspendedWords(row), { code: 'suspended' })
   await guard.loginSucceeded(req, who)
-  issueSession(res, row.id, row.token_version)
-  await recordLogin(req, row.id)
-  res.json({ user: await selfUser(row) })
+  // Signing in is how a paused account comes back.
+  const { row: me, back } = await comeBack(row)
+  issueSession(res, me.id, me.token_version)
+  rememberSignIn(res, 'email')
+  await recordLogin(req, me.id)
+  res.json({ user: await selfUser(me), back })
 })
 
 // Forgot password (Nuel, Dec 3: "If someone forgot password?"). Step one
@@ -402,6 +433,11 @@ app.post('/api/auth/login', async (req, res) => {
 // new password, signs out every other session and signs this one in. Works
 // with an email or a username, like signing in; the code only ever goes to
 // the account's own email.
+//
+// An account that signs in with Google or Apple, and whose email was never
+// confirmed, gets no code: we can't say that inbox is theirs, and they have
+// their own way in.
+const canReset = (row) => !!row && !row.is_seed && !row.deleted_at && !isBarred(row) && !(!row.email_confirmed_at && (row.google_sub || row.apple_sub))
 const FORGOT = { perPerson: { max: 6, windowMs: 15 * 60 * 1000 }, perAddress: { max: 60, windowMs: 15 * 60 * 1000 } }
 app.post('/api/auth/forgot', async (req, res) => {
   const typed = String(req.body?.email || '').trim().toLowerCase().slice(0, 200)
@@ -414,7 +450,7 @@ app.post('/api/auth/forgot', async (req, res) => {
   await guard.record(mine)
   await guard.record(address)
   let dev = null
-  if (row && !row.is_seed && !row.deleted_at && !row.suspended_at) {
+  if (canReset(row)) {
     const r = await guard.sendResetCode(row)
     if (!r.sent && process.env.NODE_ENV !== 'production') dev = r.code
   }
@@ -425,16 +461,19 @@ app.post('/api/auth/reset', async (req, res) => {
   const { email, code, password } = req.body || {}
   if (!password || password.length < 6) return err(res, 400, 'Password must be at least 6 characters.')
   const row = await getUserByLogin(email)
-  if (!row || row.is_seed || row.deleted_at || row.suspended_at) return err(res, 400, 'That code isn’t right. Check the email and try again.')
+  if (!canReset(row)) return err(res, 400, 'That code isn’t right. Check the email and try again.')
   const check = await guard.checkResetCode(row, code)
   if (check.error) return err(res, 400, check.error)
-  await q.run(`UPDATE users SET password_hash = ?, reset_code = NULL, reset_code_expires = NULL, reset_code_tries = 0,
+  await q.run(`UPDATE users SET password_hash = ?,
     email_confirmed_at = COALESCE(email_confirmed_at, ?), token_version = COALESCE(token_version, 0) + 1 WHERE id = ?`, hashPassword(password), now(), row.id)
-  const fresh = await getUserById(row.id)
+  // A new address asked for before the reset has to be asked for again.
+  await guard.dropEmailChange(row.id)
+  const { row: fresh, back } = await comeBack(await getUserById(row.id))
   await guard.loginSucceeded(req, row.id)
   issueSession(res, fresh.id, fresh.token_version)
+  rememberSignIn(res, 'email')
   await recordLogin(req, fresh.id)
-  res.json({ user: await selfUser(fresh) })
+  res.json({ user: await selfUser(fresh), back })
 })
 
 app.post('/api/auth/logout', async (req, res) => { clearSession(res); res.json({ ok: true }) })
@@ -444,18 +483,28 @@ app.post('/api/auth/logout', async (req, res) => { clearSession(res); res.json({
 app.get('/api/auth/providers', (_req, res) => res.json(social.providers()))
 
 // Find the member this Google or Apple account belongs to: first by the
-// provider's own id, then by a verified email (an existing email account
-// gets the provider linked to it), and otherwise make a new account.
+// provider's own id, then by email (an account that has confirmed the same
+// address gets the provider linked to it), and otherwise make a new account.
+// An address nobody confirmed doesn't tie an account to its owner.
 async function socialSignIn(req, provider, profile) {
   const col = provider === 'google' ? 'google_sub' : 'apple_sub'
   let row = await q.get(`SELECT * FROM users WHERE ${col} = ?`, profile.sub)
   if (!row && profile.email) {
     row = await getUserByEmail(profile.email)
-    if (row && !row.is_seed && !row.deleted_at) await q.run(`UPDATE users SET ${col} = ? WHERE id = ?`, profile.sub, row.id)
+    if (row && !row.is_seed && !row.deleted_at && !row.email_confirmed_at && !isBarred(row)) {
+      // With only a password, they confirm the address first and then this works.
+      if (!row.google_sub && !row.apple_sub) throw new Error('There’s an account with this email that isn’t confirmed yet. Sign in with its password, or tap “Forgot password?” to confirm it’s your email. After that you can sign in this way too.')
+      // Another Google or Apple account asked for this address and never
+      // confirmed it. That account keeps its own way in, without the address.
+      await q.run('UPDATE users SET email = NULL WHERE id = ? AND email = ? AND email_confirmed_at IS NULL', row.id, profile.email)
+      row = null
+    }
+    if (row?.email_confirmed_at && !row.is_seed && !row.deleted_at) await q.run(`UPDATE users SET ${col} = ? WHERE id = ?`, profile.sub, row.id)
   }
   if (row && (row.is_seed || row.deleted_at)) throw new Error('That account can’t be used to sign in.')
-  if (row?.suspended_at) throw new Error('This account is suspended. If you think this is a mistake, email hello@voidaj.com.')
+  if (isBarred(row)) throw new Error(`${(await suspendedWords(row)).replace('ask us to look again', 'email hello@voidaj.com')}`)
   if (!row && await isBannedEmail(q, profile.email)) throw new Error('This email can’t be used on VOIDAJ.')
+  if (!row && await switchedOff('signups')) throw new Error(await offWords('signups'))
   if (!row) {
     const id = uid('u')
     const name = (profile.name || profile.email?.split('@')[0] || 'New member').trim().slice(0, 80)
@@ -468,6 +517,7 @@ async function socialSignIn(req, provider, profile) {
       } catch (e) { if (!isHandleClash(e) || attempt >= 4) throw e }
     }
     row = await getUserById(id)
+    await carryBlocks(id, profile.email)
   }
   // Google and Apple only hand over an email they've confirmed themselves.
   if (profile.email && !row.email_confirmed_at && row.email === profile.email) {
@@ -497,10 +547,11 @@ for (const provider of ['google', 'apple']) {
       const profile = provider === 'google'
         ? await social.googleProfile(req, String(input.code || ''))
         : await social.appleProfile(req, String(input.code || ''), input.user)
-      const row = await socialSignIn(req, provider, profile)
+      const { row, back } = await comeBack(await socialSignIn(req, provider, profile))
       issueSession(res, row.id, row.token_version)
+      rememberSignIn(res, provider)
       await recordLogin(req, row.id)
-      res.redirect(`${base}${row.onboarded ? '/home' : '/welcome'}`)
+      res.redirect(`${base}${row.onboarded ? `/home${back ? `?back=${back}` : ''}` : '/welcome'}`)
     } catch (e) {
       fail(e.message || `${label} sign-in didn’t finish.`)
     }
@@ -517,16 +568,18 @@ app.get('/api/auth/me', async (req, res) => {
 
 // Confirm your email with the 6-digit code (server/guard.js).
 app.post('/api/auth/confirm-email', requireAuth, async (req, res) => {
-  const result = await guard.checkEmailCode(req.userRow, req.body?.code)
+  const change = await guard.pendingEmail(req.userId)
+  const result = change ? await guard.finishEmailChange(req.userRow, change, req.body?.code) : await guard.checkEmailCode(req.userRow, req.body?.code)
   if (result.error) return err(res, 400, result.error)
   res.json({ user: await selfUser(await getUserById(req.userId)) })
 })
 app.post('/api/auth/email-code', requireAuth, async (req, res) => {
-  if (req.userRow.email_confirmed_at) return res.json({ ok: true, confirmed: true })
+  const change = await guard.pendingEmail(req.userId)
+  if (!change && req.userRow.email_confirmed_at) return res.json({ ok: true, confirmed: true })
   const key = `emailcode:${req.userId}`
   if (await guard.over(key, guard.LIMITS.emailCode)) return err(res, 429, 'We’ve sent a few codes already. Please wait a while before asking for another.')
   if (guard.limitsOn()) await guard.record(key)
-  const { sent } = await guard.sendEmailCode(req.userRow)
+  const { sent } = change ? await guard.startEmailChange(req.userRow, change.email) : await guard.sendEmailCode(req.userRow)
   res.json({ ok: true, sent })
 })
 
@@ -550,18 +603,27 @@ async function recordLogin(req, userId) {
 // Colour themes (src/dec24.css). 'mono' is the usual black and white.
 const ACCENTS = ['mono', 'blue', 'violet', 'green', 'orange', 'rose']
 // Only known preference keys, with the right types, are ever stored.
-function cleanSettings(input, current) {
+// `picked` is what they've chosen about emails themselves; the rest stays on
+// the usual setting, so it follows the job switch (readSettings).
+function cleanSettings(input, current, picked = {}) {
   if (!input || typeof input !== 'object') return null
   const next = { ...current, notify: { ...current.notify } }
   if (MESSAGE_LEVELS.includes(input.messages)) next.messages = input.messages
-  for (const k of ['reduceMotion', 'largeText', 'workPrivate', 'activityPublic']) if (typeof input[k] === 'boolean') next[k] = input[k]
+  for (const k of ['reduceMotion', 'largeText', 'workPrivate', 'activityPublic', 'journeyNews']) if (typeof input[k] === 'boolean') next[k] = input[k]
   if (['system', 'light', 'dark'].includes(input.theme)) next.theme = input.theme
   if (ACCENTS.includes(input.accent)) next.accent = input.accent
   if (typeof input.language === 'string' && /^[a-z]{2}$/.test(input.language)) next.language = input.language
+  next.who = { ...current.who }
+  for (const k of Object.keys(DEFAULT_SETTINGS.who)) if ((k === 'profile' ? ['everyone', 'members', 'connections'] : MESSAGE_LEVELS).includes(input.who?.[k])) next.who[k] = input.who[k]
+  next.show = { ...current.show }
+  for (const k of Object.keys(DEFAULT_SETTINGS.show)) if (typeof input.show?.[k] === 'boolean') next.show[k] = input.show[k]
   for (const k of Object.keys(DEFAULT_SETTINGS.notify)) {
     if (typeof input.notify?.[k] === 'boolean') next.notify[k] = input.notify[k]
   }
+  next.email = { ...picked }
+  for (const k of Object.keys(DEFAULT_SETTINGS.email)) if (typeof input.email?.[k] === 'boolean') next.email[k] = input.email[k]
   if (input.noticeFilter) next.noticeFilter = cleanNoticeFilter(input.noticeFilter)
+  cleanAlerts(input, next)
   return next
 }
 
@@ -600,9 +662,11 @@ app.patch('/api/auth/me', requireAuth, async (req, res) => {
   const b = req.body || {}
   const cur = req.userRow
   if (b.privacy != null && !PRIVACY_LEVELS.includes(b.privacy)) return err(res, 400, 'Unknown privacy setting.')
+  if (['name', 'title', 'area', 'bio', 'worksAt'].some((k) => b[k] != null && typeof b[k] !== 'string')) return err(res, 400, 'Type that in as words.')
   const portfolio = cleanPortfolio(b.portfolio)
   const socials = cleanSocials(b.socials)
-  const arr = (v, fallbackJson) => JSON.stringify(Array.isArray(v) ? v : JSON.parse(fallbackJson))
+  // Interests, goals and skills: short lines of text, and not endless.
+  const arr = (v, fallbackJson) => JSON.stringify(Array.isArray(v) ? v.filter((x) => typeof x === 'string').map((x) => x.slice(0, 80)).slice(0, 50) : JSON.parse(fallbackJson))
 
   // Usernames are how people find and mention you, so they must be unique.
   let handle = cur.handle
@@ -634,7 +698,7 @@ app.patch('/api/auth/me', requireAuth, async (req, res) => {
     phone = normalisePhone(b.phone, cleanCountry(b.phoneCountry) || country)
     if (phone === null) return err(res, 400, 'Enter a valid phone number.')
   }
-  const settings = cleanSettings(b.settings, readSettings(cur))
+  const settings = cleanSettings(b.settings, readSettings(cur), parseJson(cur.settings, {})?.email)
   const city = b.city != null ? (tidyCity(b.city) || cur.city) : cur.city
   let photo = cur.photo || ''
   let cover = cur.cover || ''
@@ -647,6 +711,7 @@ app.patch('/api/auth/me', requireAuth, async (req, res) => {
   await q.run(`UPDATE users SET handle=?, phone=?, settings=?, city=?, country=?, socials=? WHERE id=?`,
     handle, phone, JSON.stringify(settings ?? readSettings(cur)), city, country,
     socials ? JSON.stringify(socials) : (cur.socials || '[]'), cur.id)
+  if (settings) await q.run('UPDATE users SET profile_scope = ?, summary_every = ? WHERE id = ?', settings.who.profile === 'everyone' ? '' : settings.who.profile, !settings.summary || settings.summary === 'off' ? '' : settings.summary, cur.id)
   if (handle !== cur.handle) await recordHandle({ userId: cur.id, handle, oldHandle: cur.handle, action: 'changed', actorId: cur.id })
   await q.run(`UPDATE users SET portfolio=?, name=?, title=?, area=?, bio=?, privacy=?, interests=?, goals=?, skills=?, job_skills=?, onboarded=? WHERE id=?`,
       portfolio ? JSON.stringify(portfolio) : (cur.portfolio || '[]'),
@@ -683,19 +748,21 @@ export function cleanGender(v) {
 }
 
 // ── Settings: account, security, data (VOIDAJ-Blueprint.md §10) ─────
-// Changing how you sign in always asks for the current password.
+// Changing how you sign in always asks for the current password. A new
+// address takes over once the code sent to it is typed in (confirm-email).
 app.post('/api/auth/email', requireAuth, async (req, res) => {
-  const { email, password } = req.body || {}
+  const { password } = req.body || {}
+  const email = String(req.body?.email || '').trim().toLowerCase()
   if (req.userRow.password_hash && !checkPassword(password || '', req.userRow.password_hash)) return err(res, 401, 'That password isn’t right.')
   if (!email || !/^\S+@\S+\.\S+$/.test(email)) return err(res, 400, 'Enter a valid email address.')
   const other = await getUserByEmail(email)
   if (other && other.id !== req.userId) return err(res, 409, 'Another account already uses that email.')
-  const changed = email.toLowerCase() !== req.userRow.email
-  await q.run('UPDATE users SET email = ? WHERE id = ?', email.toLowerCase(), req.userId)
-  // A new address has to be confirmed like the first one.
-  if (changed) {
-    await q.run('UPDATE users SET email_confirmed_at = NULL WHERE id = ?', req.userId)
-    await guard.sendEmailCode(await getUserById(req.userId))
+  if (email === req.userRow.email) await guard.dropEmailChange(req.userId) // keeping the one they have
+  else {
+    const key = `emailcode:${req.userId}`
+    if (await guard.over(key, guard.LIMITS.emailCode)) return err(res, 429, 'We’ve sent a few codes already. Please wait a while before asking for another.')
+    if (guard.limitsOn()) await guard.record(key)
+    await guard.startEmailChange(req.userRow, email)
   }
   res.json({ user: await selfUser(await getUserById(req.userId)) })
 })
@@ -727,10 +794,10 @@ app.post('/api/auth/logout-others', requireAuth, async (req, res) => {
 // Everything Voidaj holds about you, as one JSON file.
 app.get('/api/me/export', requireAuth, async (req, res) => {
   const id = req.userId
-  const [memberships, connections, posts, comments, messages, jobs, applications, voices, events, ratings, logins] = await Promise.all([
+  const [memberships, connections, posts, comments, messages, jobs, applications, voices, events, ratings, logins, muted, handovers, businesses, agreements, answers, devices, achievements, rewards, renewals, codes, gifts] = await Promise.all([
     q.all('SELECT community_id, role, created_at FROM memberships WHERE user_id = ?', id),
     q.all('SELECT other_id, created_at FROM connections WHERE user_id = ?', id),
-    q.all('SELECT id, community_id, title, body, created_at FROM posts WHERE author_id = ?', id),
+    q.all('SELECT id, community_id, title, body, loom_of, created_at FROM posts WHERE author_id = ?', id),
     q.all('SELECT id, post_id, body, created_at FROM comments WHERE author_id = ?', id),
     q.all('SELECT from_id, to_id, body, created_at FROM dm_messages WHERE from_id = ? OR to_id = ? ORDER BY created_at', id, id),
     q.all('SELECT * FROM jobs WHERE poster_id = ?', id),
@@ -739,10 +806,25 @@ app.get('/api/me/export', requireAuth, async (req, res) => {
     q.all('SELECT * FROM events WHERE creator_id = ?', id),
     q.all('SELECT community_id, stars, review FROM ratings WHERE user_id = ?', id),
     q.all('SELECT at, user_agent, ip FROM login_events WHERE user_id = ? ORDER BY at DESC', id),
+    q.all('SELECT other_id, kind, created_at FROM user_mutes WHERE user_id = ?', id),
+    q.all('SELECT kind, item_id, title, from_id, to_id, status, created_at, closed_at FROM handovers WHERE from_id = ? OR to_id = ?', id, id),
+    q.all('SELECT * FROM businesses WHERE owner_id = ?', id),
+    q.all('SELECT note_id, version, words, at FROM note_acks WHERE user_id = ?', id),
+    q.all('SELECT question_id, picked, at FROM ask_answers WHERE user_id = ?', id),
+    q.all('SELECT agent, created_at FROM push_subs WHERE user_id = ?', id),
+    q.all('SELECT achievement_id, points, at, revoked_at, reason FROM journey_earned WHERE user_id = ?', id),
+    q.all('SELECT name, type, status, source, at, claimed_at, until, used_on, reason FROM journey_grants WHERE user_id = ?', id),
+    q.all('SELECT plan, period, amount, currency, brand, last4, status, words, agreed_at FROM plan_renewals WHERE user_id = ?', id),
+    q.all('SELECT c.code, u.off, u.status, u.at FROM code_uses u JOIN discount_codes c ON c.id = u.code_id WHERE u.user_id = ?', id),
+    q.all('SELECT plan, days, reason, at FROM plan_gifts WHERE user_id = ?', id),
   ])
-  const { password_hash, token_version, google_sub, apple_sub, ...account } = req.userRow
+  const titled = await titlesFor(posts.map((p) => p.loom_of), id)
+  for (const p of posts) p.title = titled(p.title, p.loom_of)
+  // Sign-in secrets (the password, session number, linked accounts and any
+  // emailed code) aren't part of the copy.
+  const account = Object.fromEntries(Object.entries(req.userRow).filter(([k]) => !/^(password|token)_|_sub$|_code($|_)/.test(k)))
   res.setHeader('Content-Disposition', `attachment; filename="voidaj-data-${new Date().toISOString().slice(0, 10)}.json"`)
-  res.json({ exportedAt: new Date().toISOString(), account, memberships, connections, posts, comments, messages, jobs, applications, voices, events, ratings, logins })
+  res.json({ exportedAt: new Date().toISOString(), account, memberships, connections, posts, comments, messages, jobs, applications, voices, events, ratings, logins, muted, handovers, businesses, agreements, answers, devices, achievements, rewards, renewals, codes, gifts })
 })
 
 // Deleting an account removes the person: their sign-in, profile, private
@@ -768,7 +850,7 @@ async function removeOwnedContent(id) {
   await q.run('DELETE FROM ads WHERE owner_id = ?', id)
 }
 
-async function eraseAccount(id) {
+async function eraseAccount(id, { onlyCheck = false } = {}) {
   // Deleting the account isn't a way out of a paid job: not while someone is
   // waiting to be paid by you, you're waiting to be paid, or a job you're on
   // is still going or being looked at by the team (server/job-safety.js).
@@ -779,8 +861,18 @@ async function eraseAccount(id) {
   // Nor from people who've paid for tickets to an event still to come.
   if (await q.get(`SELECT 1 FROM purchases p JOIN events e ON e.id = p.item_id WHERE p.kind = 'ticket' AND p.status = 'paid' AND e.creator_id = ? AND e.date >= ? LIMIT 1`,
     id, new Date().toISOString().slice(0, 10))) return { owes: true, tickets: true }
+  if (onlyCheck) return {}
+  const { email } = await getUserById(id)
   const owned = await q.all("SELECT community_id FROM memberships WHERE user_id = ? AND role = 'owner'", id)
+  // Their places at events still to come are given up, unless they paid for
+  // a ticket. Who went to a past event stays as its history.
+  const theirs = `user_id = ? AND event_id NOT IN (SELECT id FROM events WHERE date < ?)
+    AND NOT EXISTS (SELECT 1 FROM event_tickets k WHERE k.event_id = event_rsvps.event_id AND k.user_id = event_rsvps.user_id)`
+  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  const places = await q.all(`SELECT event_id FROM event_rsvps WHERE ${theirs} AND status = 'going'`, id, yesterday)
+  let tellHeirs
   await transaction(async (t) => {
+    tellHeirs = await handOnAtErase(t, id)
     // A community shouldn't lose its owner: hand it to the most senior,
     // longest-standing person left.
     for (const { community_id: cid } of owned) {
@@ -788,6 +880,7 @@ async function eraseAccount(id) {
         ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'moderator' THEN 1 ELSE 2 END, created_at LIMIT 1`, cid, id)
       if (heir) {
         await t.run("UPDATE memberships SET role = 'owner', role_set_at = ? WHERE community_id = ? AND user_id = ?", now(), cid, heir.user_id)
+        await t.run('UPDATE communities SET created_by = ? WHERE id = ? AND created_by = ?', heir.user_id, cid, id)
         await t.run(`INSERT INTO mod_log (id, community_id, actor_id, action, target_user_id, summary, created_at)
           VALUES (?, ?, ?, 'owner.left', ?, '', ?)`, uid('log'), cid, id, heir.user_id, now())
       }
@@ -808,10 +901,19 @@ async function eraseAccount(id) {
       'DELETE FROM message_hidden WHERE user_id = ?',
       'DELETE FROM ratings WHERE user_id = ?',
       'DELETE FROM login_events WHERE user_id = ?',
+      'DELETE FROM email_changes WHERE user_id = ?',
+      'DELETE FROM user_mutes WHERE user_id = ? OR other_id = ?',
+      'DELETE FROM push_subs WHERE user_id = ?',
+      'DELETE FROM note_acks WHERE user_id = ?',
+      'DELETE FROM ask_answers WHERE user_id = ?',
+      'DELETE FROM mailing_sends WHERE user_id = ?',
+      'DELETE FROM invite_checks WHERE user_id = ?', 'DELETE FROM journey_earned WHERE user_id = ?', 'DELETE FROM journey_grants WHERE user_id = ?',
       // The saved card token and payout details (server/payments.js).
-      'DELETE FROM payment_cards WHERE user_id = ?',
+      'DELETE FROM payment_cards WHERE user_id = ?', 'DELETE FROM plan_renewals WHERE user_id = ?', 'UPDATE code_uses SET card = NULL WHERE user_id = ?', "UPDATE plan_gifts SET reason = '' WHERE user_id = ?",
       'DELETE FROM payout_accounts WHERE user_id = ?',
       'DELETE FROM payout_changes WHERE user_id = ?',
+      // The team's note on a payout check has their legal name in it.
+      "UPDATE risk_flags SET detail = '' WHERE user_id = ? AND kind = 'name_mismatch'",
       // Photos of work and evidence they added to jobs (server/job-safety.js).
       'DELETE FROM job_photos WHERE user_id = ?',
       // What they put up for others to see goes with them (Nuel, Dec 20:
@@ -825,9 +927,12 @@ async function eraseAccount(id) {
       'DELETE FROM statuses WHERE user_id = ?',
       'UPDATE posts SET hidden = 1 WHERE author_id = ?',
     ]) await t.run(sql, ...Array((sql.match(/\?/g) || []).length).fill(id))
+    await t.run(`DELETE FROM event_rsvps WHERE ${theirs}`, id, yesterday)
+    await t.run('DELETE FROM event_hosts WHERE user_id = ?', id)
     await t.run("UPDATE jobs SET status = 'closed' WHERE poster_id = ?", id)
     await t.run('DELETE FROM service_photos WHERE job_id IN (SELECT id FROM jobs WHERE poster_id = ?)', id)
     await deleteChecksFor(t, id)
+    await keepBlocks(t, id, email)
     // Nothing personal survives on the row. birth_date, city, country, the
     // photos and who invited them used to be left behind; keeping someone's
     // date of birth after they have deleted their account isn't defensible.
@@ -836,9 +941,13 @@ async function eraseAccount(id) {
       photo = '', cover = '', referred_by = NULL, last_seen_at = NULL, verified_at = NULL,
       email_confirmed_at = NULL, email_code = NULL, email_code_expires = NULL, email_code_tries = 0,
       interests = '[]', goals = '[]', skills = '[]',
-      job_skills = '[]', portfolio = '[]', socials = '[]', settings = '{}', id_verified = 0, photo_badge = '', plan = '', plan_until = NULL,
-      token_version = COALESCE(token_version, 0) + 1, deleted_at = ? WHERE id = ?`, now(), id)
+      job_skills = '[]', portfolio = '[]', socials = '[]', settings = '{}', profile_scope = '', summary_every = '', id_verified = 0, photo_badge = '', plan = '', plan_until = NULL,
+      paused_at = NULL, delete_after = NULL, token_version = COALESCE(token_version, 0) + 1, deleted_at = ? WHERE id = ?`, now(), id)
   })
+  await tellHeirs()
+  for (const p of places) await fillPlaces(p.event_id)
+  // What they'd deleted and was still waiting goes for good too.
+  await purgeAllOf(id)
   return { ok: true }
 }
 
@@ -873,7 +982,8 @@ async function adminUsers() {
     id: u.id, name: u.name, handle: u.handle, email: u.email || '', phone: u.phone || '',
     city: u.city || '', area: u.area || '', joinedAt: u.created_at, lastActiveAt: u.last_seen_at,
     idVerified: !!u.id_verified, onboarded: !!u.onboarded, sample: !!u.is_seed, admin: !!u.is_admin,
-    suspended: !!u.suspended_at, suspendedReason: u.suspended_reason || '',
+    suspended: !!u.suspended_at && !u.paused_at, suspendedReason: u.suspended_reason || '', suspendedUntil: Number(u.suspended_until) || null,
+    paused: !!u.paused_at, leaving: Number(u.delete_after) || null,
     communities: u.n_communities, posts: u.n_posts, jobsPosted: u.n_jobs,
     // For the dashboard's avatars; old inline photos are too big to list.
     color: u.color || '', photo: u.photo && u.photo.length < 600 ? u.photo : '',
@@ -909,12 +1019,15 @@ const SEEDLESS = (col) => `${col} NOT IN (SELECT id FROM users WHERE COALESCE(is
 app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req, res) => {
   const n = async (sql, ...args) => Number((await q.get(sql, ...args))?.n || 0)
   const week = Date.now() - 7 * 24 * 3600 * 1000
-  const [ids, ads, disputes, flags, reports, posts, postsWeek, events, communities, businesses, jobs] = await Promise.all([
+  const [ids, ads, disputes, flags, reports, handovers, tickets, posts, postsWeek, events, communities, businesses, jobs] = await Promise.all([
     n("SELECT COUNT(*) AS n FROM id_checks WHERE status = 'pending'"),
     n("SELECT COUNT(*) AS n FROM ads WHERE status = 'pending'"),
     n("SELECT COUNT(*) AS n FROM job_disputes WHERE status = 'open'"),
     n('SELECT COUNT(*) AS n FROM risk_flags WHERE cleared_at IS NULL'),
     n("SELECT COUNT(*) AS n FROM reports WHERE status = 'open' AND community_id = 'site'"),
+    n("SELECT COUNT(*) AS n FROM handovers WHERE status = 'review'"),
+    // "Report a problem" and appeals not yet marked fixed.
+    n("SELECT COUNT(*) AS n FROM support_requests WHERE COALESCE(status, 'open') = 'open'"),
     // Real content only: sample accounts' posts, events, businesses and jobs,
     // and the built-in communities, are left out (always, whatever
     // SHOW_SAMPLES says), like the user counts on the dashboards.
@@ -926,7 +1039,7 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req, res) => {
     n(`SELECT COUNT(*) AS n FROM jobs WHERE status = 'open' AND ${SEEDLESS('poster_id')}`),
   ])
   res.json({
-    waiting: { ids, ads, disputes: disputes + flags, reports },
+    waiting: { ids, ads, disputes: disputes + flags, reports, handovers, tickets },
     content: { posts, postsWeek, events, communities, businesses, jobs },
   })
 })
@@ -1146,10 +1259,20 @@ app.put('/api/communities/:id/cover', requireAuth, async (req, res) => {
 // Takes a photo the browser has already shrunk (a data URL) and returns a
 // link to store as a cover. With Supabase Storage set up the photo goes to
 // the bucket; locally without it, the data URL comes straight back.
+// Far more than anyone posting by hand needs, and a stop for a script
+// filling the storage.
+const UPLOADS = { max: 200, windowMs: 60 * 60 * 1000 }
+async function uploadAllowed(req, res) {
+  const key = `upload:${req.userId}`
+  if (await guard.over(key, UPLOADS)) { err(res, 429, 'That’s a lot of uploads. Try again in a while.'); return false }
+  await guard.record(key)
+  return true
+}
 const UPLOAD_FOLDERS = { badge: 'badges', community: 'communities', event: 'events', avatar: 'avatars', 'profile-cover': 'profile-covers', 'business-logo': 'business-logos', 'business-cover': 'business-covers', listing: 'listings' }
 app.post('/api/uploads', requireAuth, async (req, res) => {
   const folder = UPLOAD_FOLDERS[req.body?.kind]
   if (!folder) return err(res, 400, 'Unknown upload type.')
+  if (!(await uploadAllowed(req, res))) return
   try {
     res.json({ url: await storeImage(req.body?.image, folder, req.userId) })
   } catch (e) { err(res, 400, e.message) }
@@ -1167,6 +1290,7 @@ app.get('/api/media/limits', requireAuth, (req, res) => {
   res.json({ videoMaxBytes: maxBytes('video'), gifMaxBytes: maxBytes('image', 'image/gif') })
 })
 app.post('/api/media/uploads', requireAuth, async (req, res) => {
+  if (!(await uploadAllowed(req, res))) return
   try {
     res.json(await startUpload({ type: req.body?.type, size: req.body?.size, folder: MEDIA_FOLDERS[req.body?.for] || 'posts', ownerId: req.userId, fallback: !!req.body?.fallback }))
   } catch (e) { err(res, 400, e.message) }
@@ -1215,13 +1339,22 @@ app.get('/api/images/:file', async (req, res) => {
 
 // ── Events ───────────────────────────────────────────────────────────
 // Not suspended, and not in a community that is.
-const OPEN_EVENT = '(suspended_at IS NULL AND (community_id IS NULL OR community_id NOT IN (SELECT id FROM communities WHERE suspended_at IS NOT NULL)))'
+// Events by someone who paused their account, is leaving, or was suspended
+// stay off the lists too, like their posts, jobs and businesses (Dec 28: the
+// events were still there). The event's own page still opens for people going.
+const HOST_HERE = "(COALESCE(creator_id, '') NOT IN (SELECT id FROM users WHERE deleted_at IS NOT NULL OR suspended_at IS NOT NULL))"
+const OPEN_EVENT = `(suspended_at IS NULL AND ${HOST_HERE} AND (community_id IS NULL OR community_id NOT IN (SELECT id FROM communities WHERE suspended_at IS NOT NULL)))`
 app.get('/api/events', async (req, res) => {
   const { community } = req.query
+  const today = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10) // a day's grace, for people behind UTC
   // Events past their "keep up" time are taken down from the lists.
   const rows = community
-    ? await q.all('SELECT * FROM events WHERE community_id = ? AND suspended_at IS NULL AND (expires_at IS NULL OR expires_at > ?) ORDER BY date, created_at', community, now())
-    : await q.all(`SELECT * FROM events WHERE (expires_at IS NULL OR expires_at > ?) AND ${OPEN_EVENT} ORDER BY date, created_at LIMIT 50`, now())
+    ? await q.all(`SELECT * FROM events WHERE community_id = ? AND suspended_at IS NULL AND ${HOST_HERE} AND (expires_at IS NULL OR expires_at > ?) AND ${eventOpenSql()} ORDER BY date, created_at`, community, now(), ...eventArgs(req.userId))
+    // What's coming up first, then the latest that have passed. The 50 oldest
+    // were picked before, so after 50 events new ones would never have shown.
+    : (await q.all(`SELECT * FROM events WHERE (expires_at IS NULL OR expires_at > ?) AND ${OPEN_EVENT} AND ${eventOpenSql()}
+        ORDER BY (date < ?), CASE WHEN date < ? THEN NULL ELSE date END, date DESC, created_at LIMIT 200`, now(), ...eventArgs(req.userId), today, today))
+      .sort((a, b) => a.date.localeCompare(b.date) || Number(a.created_at) - Number(b.created_at))
   res.json({ events: rows.map(serializeEvent) })
 })
 
@@ -1229,11 +1362,13 @@ app.get('/api/events', async (req, res) => {
 // looks up a couple of events that haven't been placed yet, so older ones
 // fill in over time.
 app.get('/api/events/map', async (req, res) => {
-  const todo = await q.all("SELECT id FROM events WHERE geo_q IS NULL AND COALESCE(format, 'in-person') <> 'online' AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at DESC LIMIT 2", now())
-  for (const t of todo) await geocodeEvent(t.id)
+  placeLater('events', async () => {
+    const todo = await q.all("SELECT id FROM events WHERE geo_q IS NULL AND COALESCE(format, 'in-person') <> 'online' AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at DESC LIMIT 2", now())
+    for (const t of todo) await geocodeEvent(t.id)
+  })
   const today = new Date().toISOString().slice(0, 10)
   const rows = await q.all(`SELECT * FROM events WHERE lat IS NOT NULL AND date >= ? AND COALESCE(invite_only, 0) = 0 AND ${OPEN_EVENT}
-    AND (expires_at IS NULL OR expires_at > ?) ORDER BY date LIMIT 200`, today, now())
+    AND (expires_at IS NULL OR expires_at > ?) AND ${eventOpenSql()} ORDER BY date LIMIT 200`, today, now(), ...eventArgs(req.userId))
   res.json({ events: rows.map(serializeEvent) })
 })
 
@@ -1280,13 +1415,15 @@ async function createEvent(req, res, audience, communityId) {
   for (const h of cleanList(b.cohosts, 8, 40)) {
     const person = await findByHandle(h)
     if (!person || await guard.eitherBlocked(req.userId, person.id)) return err(res, 400, `No one has the username ${h.startsWith('@') ? h : `@${h}`}.`)
+    const no = await refusal(person, req.userId, 'invites')
+    if (no) return err(res, 403, no)
     if (person.id !== req.userId) cohosts.push(person.id)
   }
   if (!(await guard.writeGuard(req, res))) return
   const id = uid('ev')
   await q.run(`INSERT INTO events (id, community_id, creator_id, title, date, time, venue, description, attending, created_at, cover, audience, city)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`, id, audience === 'community' ? communityId : null, req.userId, title, date,
-    String(b.time || '').trim().slice(0, 20), String(b.venue || '').trim().slice(0, 100), String(b.description || '').trim().slice(0, 600), now(), cover,
+    String(b.time || '').trim().slice(0, 20), String(b.venue || '').trim().slice(0, 200), String(b.description || '').trim().slice(0, 600), now(), cover,
     audience, city)
   const creator = await getUserById(req.userId)
   const country = creator?.country || DEFAULT_COUNTRY
@@ -1304,7 +1441,7 @@ async function createEvent(req, res, audience, communityId) {
     await q.run("INSERT INTO event_hosts (event_id, user_id, role, added_at) VALUES (?, ?, 'cohost', ?) ON CONFLICT DO NOTHING", id, userId, now())
     await joinEventCircle(id, userId)
   }
-  await geocodeEvent(id)
+  placeLater(`event:${id}`, () => geocodeEvent(id))
   res.json({ event: serializeEvent(await q.get('SELECT * FROM events WHERE id = ?', id)) })
 }
 
@@ -1325,16 +1462,18 @@ app.post('/api/communities/:id/join', requireAuth, async (req, res) => {
   const already = await q.get('SELECT 1 FROM memberships WHERE user_id = ? AND community_id = ?', req.userId, row.id)
   if (row.needs_approval && !already) {
     await q.run('INSERT INTO join_requests (user_id, community_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', req.userId, row.id, now())
+    pushAll(`SELECT user_id FROM memberships WHERE community_id = ? AND role IN ${STAFF_SQL}`, [row.id], 'community', { title: row.name, body: `${req.userRow.name} asked to join`, link: `/community/${row.id}?tab=manage`, from: req.userId, once: `join:${row.id}:${req.userId}` }, mutedHere('communities', row.id))
     return res.json({ community: await serializeCommunity(row, req.userId), user: await selfUser(req.userRow), requested: true })
   }
   const { changes } = await q.run("INSERT INTO memberships (user_id, community_id, role, created_at) VALUES (?, ?, 'member', ?) ON CONFLICT DO NOTHING", req.userId, row.id, now())
   if (changes) await q.run('UPDATE communities SET member_count = member_count + 1 WHERE id = ?', row.id)
-  res.json({ community: await serializeCommunity(row, req.userId), user: await selfUser(req.userRow) })
+  // Read again, so the count they get back includes them.
+  res.json({ community: await serializeCommunity(await q.get('SELECT * FROM communities WHERE id = ?', row.id), req.userId), user: await selfUser(req.userRow) })
 })
 
 app.post('/api/communities/:id/leave', requireAuth, async (req, res) => {
-  // A community always needs its owner; handing ownership over comes later.
-  if (await roleIn(req.userId, req.params.id) === 'owner') return err(res, 400, 'Owners can’t leave their own community.')
+  // A community always needs its owner (server/handover.js).
+  if (await roleIn(req.userId, req.params.id) === 'owner') return err(res, 400, 'Owners can’t leave their own community. Hand it over to someone first.')
   await q.run('DELETE FROM join_requests WHERE user_id = ? AND community_id = ?', req.userId, req.params.id)
   const existed = await q.run('DELETE FROM memberships WHERE user_id = ? AND community_id = ?', req.userId, req.params.id)
   if (existed.changes) await q.run('UPDATE communities SET member_count = GREATEST(0, member_count - 1) WHERE id = ?', req.params.id)
@@ -1403,27 +1542,20 @@ app.post('/api/communities/:id/requests/:userId', requireAuth, async (req, res) 
   res.json({ ok: true, accepted: accept })
 })
 
-// Delete a community: its owner, or the VOIDAJ team. Its posts are hidden,
-// and its members, events, chats and requests go with it.
+// Delete a community: its owner, or the VOIDAJ team. Its posts, members,
+// events, chats and requests go with it, into Recently deleted
+// (server/account-care.js), and come back with it.
 app.delete('/api/communities/:id', requireAuth, async (req, res) => {
   const row = await q.get('SELECT * FROM communities WHERE id = ?', req.params.id)
   if (!row) return err(res, 404, 'Community not found.')
   const role = await roleIn(req.userId, row.id)
   if (role !== 'owner' && !req.userRow.is_admin) return err(res, 403, 'Only the owner can delete this community.')
-  await transaction(async (t) => {
-    await t.run('UPDATE posts SET hidden = 1 WHERE community_id = ?', row.id)
-    await t.run('DELETE FROM chat_messages WHERE chat_id IN (SELECT id FROM chats WHERE community_id = ?)', row.id)
-    await t.run('DELETE FROM chat_members WHERE chat_id IN (SELECT id FROM chats WHERE community_id = ?)', row.id)
-    await t.run('DELETE FROM chats WHERE community_id = ?', row.id)
-    await t.run('DELETE FROM events WHERE community_id = ?', row.id)
-    await t.run('DELETE FROM join_requests WHERE community_id = ?', row.id)
-    await t.run('DELETE FROM ratings WHERE community_id = ?', row.id)
-    await t.run('DELETE FROM memberships WHERE community_id = ?', row.id)
-    await t.run('DELETE FROM communities WHERE id = ?', row.id)
-  })
+  if (await ticketsSoldIn(row.id)) return err(res, 400, 'People have paid for tickets to an event in this community. You can delete it once the event is over.')
+  const owner = await q.get("SELECT user_id FROM memberships WHERE community_id = ? AND role = 'owner' LIMIT 1", row.id)
+  const { days } = await deleteCommunity({ ...row, owner: owner?.user_id }, req.userId)
   const reason = String(req.body?.reason || '').trim().slice(0, 200)
   await audit(q, req, 'community.deleted', `${row.name} (${row.id})${reason ? `: ${reason}` : ''}`)
-  res.json({ ok: true, user: await selfUser(await getUserById(req.userId)) })
+  res.json({ ok: true, days, user: await selfUser(await getUserById(req.userId)) })
 })
 
 // Community ratings — a light trust signal so members can vouch that a
@@ -1438,6 +1570,10 @@ app.post('/api/communities/:id/rate', requireAuth, async (req, res) => {
   res.json({ community: await serializeCommunity(community, req.userId) })
 })
 
+// Paused by themselves, or suspended or banned by the team: nobody can reach
+// them until they're back.
+const isAway = (u) => !!u.deleted_at || (!!u.suspended_at && !(u.suspended_until && Number(u.suspended_until) <= now()))
+
 // ── Connections ──────────────────────────────────────────────────────
 // Connections are the people you pick out; tapping again removes them.
 app.post('/api/users/:id/connect', requireAuth, async (req, res) => {
@@ -1449,7 +1585,10 @@ app.post('/api/users/:id/connect', requireAuth, async (req, res) => {
     return err(res, 403, 'You can’t connect with this person.')
   }
   const { changes } = await q.run('DELETE FROM connections WHERE user_id = ? AND other_id = ?', req.userId, target.id)
+  const no = !changes && (isAway(target) ? `${target.name} isn’t available right now.` : await refusal(target, req.userId, 'connect'))
+  if (no) return err(res, 403, no)
   if (!changes) await q.run('INSERT INTO connections (user_id, other_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', req.userId, target.id, now())
+  if (!changes) push(target.id, 'people', { title: 'New connection', body: `${req.userRow.name} added you as a connection`, link: `/profile/${req.userId}`, from: req.userId, once: `connect:${req.userId}` })
   res.json({ user: await selfUser(await getUserById(req.userId)) })
 })
 
@@ -1460,7 +1599,9 @@ app.post('/api/users/:id/follow', requireAuth, async (req, res) => {
   if (target.id === req.userId) return err(res, 400, 'That’s you.')
   if (await guard.eitherBlocked(req.userId, target.id)) return err(res, 403, 'You can’t follow this person.')
   const { changes } = await q.run('DELETE FROM follows WHERE follower_id = ? AND followee_id = ?', req.userId, target.id)
+  if (!changes && isAway(target)) return err(res, 404, `${target.name} isn’t available right now.`)
   if (!changes) await q.run('INSERT INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', req.userId, target.id, now())
+  if (!changes) push(target.id, 'people', { title: 'New follower', body: `${req.userRow.name} started following you`, link: `/profile/${req.userId}`, from: req.userId, once: `follow:${req.userId}` })
   const followers = (await q.get('SELECT COUNT(*)::int AS n FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ? AND u.deleted_at IS NULL AND ' + realUser('u'), target.id)).n
   res.json({ user: await selfUser(await getUserById(req.userId)), followers, following: !changes })
 })
@@ -1478,6 +1619,7 @@ app.post('/api/users/:id/block', requireAuth, async (req, res) => {
     await q.run('INSERT INTO user_blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', req.userId, other.id, now())
     await q.run('DELETE FROM connections WHERE (user_id = ? AND other_id = ?) OR (user_id = ? AND other_id = ?)', req.userId, other.id, other.id, req.userId)
     await q.run('DELETE FROM follows WHERE (follower_id = ? AND followee_id = ?) OR (follower_id = ? AND followee_id = ?)', req.userId, other.id, other.id, req.userId)
+    await removeFromEvents(req.userId, other.id)
   }
   res.json({ blocked: !changes })
 })
@@ -1500,7 +1642,7 @@ app.get('/api/friends/active', requireAuth, async (req, res) => {
       OR u.id IN (SELECT followee_id FROM follows WHERE follower_id = ?))
     ORDER BY u.last_seen_at DESC LIMIT 30`, req.userId, since, req.userId, req.userId, req.userId)
   const blocked = await blockedEitherWay(req.userId)
-  res.json({ people: rows.filter((r) => !blocked.has(r.id)).map(publicUser) })
+  res.json({ people: rows.filter((r) => !blocked.has(r.id) && readSettings(r).show.online).map((r) => publicUser(r)) })
 })
 
 app.get('/api/me/blocks', requireAuth, async (req, res) => {
@@ -1516,8 +1658,10 @@ app.get('/api/users/:id/people', async (req, res) => {
     connections: `SELECT u.* FROM connections c JOIN users u ON u.id = c.other_id WHERE c.user_id = ? AND u.deleted_at IS NULL AND ${realUser('u')} ORDER BY c.created_at DESC`,
   }[list]
   if (!sql) return err(res, 400, 'Unknown list.')
+  const owner = await getUserById(req.params.id)
+  if (owner && owner.id !== req.userId && !req.userRow?.is_admin && (!readSettings(owner).show.connections || !(await canSeeProfile(owner, req.userRow)))) return res.json({ people: [], hidden: true })
   const rows = await q.all(sql, req.params.id)
-  res.json({ people: rows.map(publicUser) })
+  res.json({ people: rows.map((r) => publicUser(r)) })
 })
 
 // A person's profile: what publicUser shows, plus their communities,
@@ -1531,6 +1675,12 @@ app.get('/api/users/:id', async (req, res) => {
   // Suspended people's profiles are hidden from everyone but admins.
   if (!row || row.deleted_at || (row.suspended_at && !req.userRow?.is_admin)) return err(res, 404, 'Person not found.')
   const id = row.id
+  if (!(await canSeeProfile(row, req.userRow))) {
+    return res.json({ user: { ...publicUser(row), locked: row.profile_scope, stats: { connections: 0, followers: 0, following: 0, communities: 0, events: 0, posts: 0, jobsPosted: 0, jobsDone: 0 }, communities: [], activity: [], activityHidden: true,
+      blockedByMe: !!req.userId && !!(await q.get('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', req.userId, id)), muted: await muteOf(req.userId, id) } })
+  }
+  // Which communities they're in, unless they'd rather not say.
+  const showComms = id === req.userId || req.userRow?.is_admin || readSettings(row).show.communities
   // Their citizen level, kept fresh whenever someone opens the profile.
   const j = await journey(row)
   row.citizen_level = j.level.level
@@ -1542,15 +1692,16 @@ app.get('/api/users/:id', async (req, res) => {
     q.get(`SELECT COUNT(*)::int AS n FROM connections c JOIN users u ON u.id = c.other_id WHERE c.user_id = ? AND u.deleted_at IS NULL AND ${realUser('u')}`, id),
     q.get(`SELECT COUNT(*)::int AS n FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ? AND u.deleted_at IS NULL AND ${realUser('u')}`, id),
     q.get(`SELECT COUNT(*)::int AS n FROM follows f JOIN users u ON u.id = f.followee_id WHERE f.follower_id = ? AND u.deleted_at IS NULL AND ${realUser('u')}`, id),
-    q.all('SELECT p.id, p.title, p.body, p.audience, p.created_at, c.name AS community FROM posts p LEFT JOIN communities c ON c.id = p.community_id WHERE p.author_id = ? AND p.hidden = 0 AND ' + visibleSql('p') + ' ORDER BY p.created_at DESC', id, ...viewerArgs(req.userId)),
-    q.all('SELECT e.id, e.title, e.community_id, e.created_at FROM events e WHERE e.creator_id = ? ORDER BY e.created_at DESC', id),
+    q.all('SELECT p.id, p.title, p.body, p.loom_of, p.audience, p.created_at, c.name AS community FROM posts p LEFT JOIN communities c ON c.id = p.community_id WHERE p.author_id = ? AND p.hidden = 0 AND ' + visibleSql('p') + ' ORDER BY p.created_at DESC', id, ...viewerArgs(req.userId)),
+    q.all(`SELECT e.id, e.title, e.community_id, e.created_at FROM events e WHERE e.creator_id = ? AND ${eventOpenSql('e')} ORDER BY e.created_at DESC`, id, ...eventArgs(req.userId)),
     q.all("SELECT id, title, created_at FROM jobs WHERE poster_id = ? ORDER BY created_at DESC", id),
     q.get("SELECT COUNT(*)::int AS n FROM job_interests WHERE user_id = ? AND status = 'hired'", id),
   ])
+  const titled = await titlesFor(posts.slice(0, 6).map((p) => p.loom_of), req.userId)
   // Public things they did, newest first. Offers on jobs stay private.
   const activity = [
-    ...posts.slice(0, 6).map((p) => ({ kind: 'post', text: `Posted “${(p.title || p.body || 'a photo').slice(0, 60)}”${p.community ? ` in ${p.community}` : p.audience === 'city' ? ' to the city' : ''}`, at: p.created_at, to: `/post/${p.id}` })),
-    ...comms.slice(0, 6).map((m) => ({ kind: 'community', text: `Joined ${m.name || 'a community'}`, at: m.created_at, to: `/community/${m.community_id}` })),
+    ...posts.slice(0, 6).map((p) => ({ kind: 'post', text: `Posted “${(titled(p.title, p.loom_of) || p.body || 'a photo').slice(0, 60)}”${p.community ? ` in ${p.community}` : p.audience === 'city' ? ' to the city' : ''}`, at: p.created_at, to: `/post/${p.id}` })),
+    ...(showComms ? comms : []).slice(0, 6).map((m) => ({ kind: 'community', text: `Joined ${m.name || 'a community'}`, at: m.created_at, to: `/community/${m.community_id}` })),
     ...events.slice(0, 4).map((e) => ({ kind: 'event', text: `Created the event “${e.title}”`, at: e.created_at, to: `/event/${e.id}` })),
     ...jobs.slice(0, 4).map((j) => ({ kind: 'job', text: `Posted a quick job: ${j.title}`, at: j.created_at, to: `/jobs?job=${j.id}` })),
   ].filter((a) => a.at).sort((a, b) => b.at - a.at).slice(0, 10)
@@ -1558,12 +1709,12 @@ app.get('/api/users/:id', async (req, res) => {
   const activityHidden = id !== req.userId && !readSettings(row).activityPublic
   const blockedByMe = req.userId ? !!(await q.get('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', req.userId, id)) : false
   res.json({ user: {
-    ...publicUser(row),
-    blockedByMe,
-    communities: comms.map((m) => m.community_id),
+    ...publicUser(row, { full: true }),
+    blockedByMe, muted: await muteOf(req.userId, id),
+    communities: showComms ? comms.map((m) => m.community_id) : [], communitiesHidden: !showComms,
     jobSkills: parseJson(row.job_skills),
     joinedAt: row.created_at,
-    stats: { connections: conns.n, followers: followers.n, following: following.n, communities: comms.length, events: events.length, posts: posts.length, jobsPosted: jobs.length, jobsDone: hired.n },
+    stats: { connections: conns.n, followers: followers.n, following: following.n, communities: showComms ? comms.length : 0, events: events.length, posts: posts.length, jobsPosted: jobs.length, jobsDone: hired.n },
     activity: activityHidden ? [] : activity,
     businesses: businesses.map((b) => ({ id: b.id, name: b.name, logo: String(b.logo || '').startsWith('data:') ? '' : b.logo || '' })),
     activityHidden,
@@ -1583,7 +1734,7 @@ app.get('/api/posts', async (req, res) => {
   if (pinned === '1') sql += ' AND pinned = 1'
   sql += ' ORDER BY pinned DESC, created_at DESC'
   if (limit) { sql += ' LIMIT ?'; args.push(Number(limit)) }
-  const blocked = new Set(await guard.blockedIds(req.userId))
+  const blocked = new Set([...await guard.blockedIds(req.userId), ...(author ? [] : await quietIds(req.userId))])
   const skipped = await hiddenPostIds(req.userId)
   const rows = (await q.all(sql, ...args)).filter((p) => !blocked.has(p.author_id) && !skipped.has(p.id))
   res.json({ posts: await Promise.all(rows.map((p) => serializePost(p, req.userId))) })
@@ -1599,11 +1750,11 @@ async function hiddenPostIds(userId) {
 // comment; anyone can hide a post from their own view, and undo it.
 // Deleting uses the same switch moderators use, so it leaves every list.
 app.delete('/api/posts/:id', requireAuth, async (req, res) => {
-  const row = await q.get('SELECT id, author_id FROM posts WHERE id = ?', req.params.id)
+  const row = await q.get('SELECT id, author_id, hidden, title, body, loom_of FROM posts WHERE id = ?', req.params.id)
   if (!row) return err(res, 404, 'Post not found.')
   if (row.author_id !== req.userId) return err(res, 403, 'You can only delete your own posts.')
-  await q.run('UPDATE posts SET hidden = 1 WHERE id = ?', row.id)
-  res.json({ ok: true })
+  const kept = await deleteOwn('post', row)
+  res.json({ ok: true, days: kept?.days || 0 })
 })
 // Edit your own post (Nuel, Dec 4: "Can someone edit a post?"). Words and
 // photos can change; where it was posted can't. Shows "edited" afterwards.
@@ -1616,6 +1767,8 @@ app.patch('/api/posts/:id', requireAuth, async (req, res) => {
   const title = req.body?.title === undefined ? row.title : String(req.body.title || '').trim().slice(0, 140)
   const body = req.body?.body === undefined ? row.body : String(req.body.body || '').trim()
   if (!textAllowed(res, title, body)) return
+  const tag = await tagRefused(req.userId, title, body)
+  if (tag) return err(res, 403, tag)
   let media
   try { media = req.body?.media === undefined ? JSON.parse(row.media || '[]') : await cleanMedia(req.body.media, req.userId, 'posts') } catch (e) { return err(res, 400, e.message) }
   if (row.audience === 'community' || row.community_id) {
@@ -1632,11 +1785,11 @@ app.patch('/api/posts/:id', requireAuth, async (req, res) => {
   res.json({ post: await serializePost(await q.get('SELECT * FROM posts WHERE id = ?', row.id), req.userId) })
 })
 app.delete('/api/comments/:id', requireAuth, async (req, res) => {
-  const row = await q.get('SELECT id, author_id FROM comments WHERE id = ?', req.params.id)
+  const row = await q.get('SELECT id, author_id, hidden, body FROM comments WHERE id = ?', req.params.id)
   if (!row) return err(res, 404, 'Comment not found.')
   if (row.author_id !== req.userId) return err(res, 403, 'You can only delete your own comments.')
-  await q.run('UPDATE comments SET hidden = 1 WHERE id = ?', row.id)
-  res.json({ ok: true })
+  const kept = await deleteOwn('take', row)
+  res.json({ ok: true, days: kept?.days || 0 })
 })
 app.post('/api/posts/:id/hide', requireAuth, async (req, res) => {
   const row = await q.get('SELECT id, author_id FROM posts WHERE id = ?', req.params.id)
@@ -1668,6 +1821,8 @@ async function newPost(req, res) {
   const { communityId, title, body } = req.body || {}
   if (!(await guard.writeGuard(req, res))) return
   if (!textAllowed(res, title, body)) return
+  const tag = await tagRefused(req.userId, String(title || ''), String(body || ''))
+  if (tag) return err(res, 403, tag)
   if (await guard.isDuplicate('posts', 'author_id', req.userId, body)) return err(res, 429, 'You just posted that. Say something new.')
   const audience = AUDIENCES.includes(req.body?.audience) ? req.body.audience : 'community'
   let media
@@ -1698,6 +1853,8 @@ async function newPost(req, res) {
     await startLifespan(id, (await entitlementsFor(req.userRow)).postDays)
   }
   await q.run('UPDATE posts SET location = ?, category = ?, takes_off = ?, poll = ? WHERE id = ?', location, cleanCategory(req.body?.category), req.body?.takesOff ? 1 : 0, poll.length ? JSON.stringify(poll) : '', id)
+  const made = { id, author_id: req.userId }
+  pushAll('SELECT user_id FROM user_bells WHERE target_id = ?', [req.userId], 'bells', { title: `${req.userRow.name} posted`, body: String(title || body || 'A new post').trim(), link: `/post/${id}`, from: req.userId }, async (userId) => !(await canSeePost(made, userId)))
   res.json({ post: await serializePost(await q.get('SELECT * FROM posts WHERE id = ?', id), req.userId) })
 }
 app.post('/api/posts', requireAuth, newPost)
@@ -1710,15 +1867,23 @@ pollRoutes(app)
 // public posts and Lagos.
 app.get('/api/feed', async (req, res) => {
   await publishDue()
-  const tab = req.query.tab === 'following' ? 'following' : 'foryou'
+  const tab = ['following', 'nearby'].includes(req.query.tab) ? req.query.tab : 'foryou'
   const limit = Math.min(Number(req.query.limit) || 30, 60)
   const me = req.userId ? await getUserById(req.userId) : null
+  // People you've blocked or muted, and posts you've hidden, are left out
+  // before the newest are picked. Taken out afterwards, one busy person you'd
+  // blocked could use up every place and leave the feed empty (Dec 28).
+  const away = [...new Set([...await guard.blockedIds(req.userId), ...await quietIds(req.userId)])]
+  const skipped = [...await hiddenPostIds(req.userId)]
+  const marks = (list) => list.map(() => '?').join(', ')
+  const wanted = `${away.length ? ` AND p.author_id NOT IN (${marks(away)})` : ''}${skipped.length ? ` AND p.id NOT IN (${marks(skipped)})` : ''}`
+  const wantedArgs = [...away, ...skipped]
   let rows
   if (tab === 'following') {
     if (!me) return res.json({ posts: [] })
     rows = await q.all(`SELECT p.* FROM posts p WHERE p.hidden = 0 AND ${notBySample('p.author_id')}
-      AND p.author_id IN (SELECT followee_id FROM follows WHERE follower_id = ?)
-      ORDER BY p.created_at DESC LIMIT ?`, req.userId, limit)
+      AND (p.author_id IN (SELECT followee_id FROM follows WHERE follower_id = ?) OR (p.author_id = ? AND p.audience = 'followers')) AND ${openSql('p')}${wanted}
+      ORDER BY p.created_at DESC LIMIT ?`, req.userId, req.userId, ...openArgs(req.userId), ...wantedArgs, limit)
   } else {
     const city = me?.city || ''
     // Members see their own communities' posts; guests see every community's.
@@ -1727,12 +1892,17 @@ app.get('/api/feed', async (req, res) => {
       : 'p.community_id IS NOT NULL'
     // Demo posts always follow the real ones rather than being pushed off
     // the end by them; they stay until David says to remove them.
-    const visible = `p.hidden = 0 AND (
-        p.audience = 'public'
+    // Nearby is picked here, not out of For You's newest few, or a busy day
+    // elsewhere would push your city's posts off it.
+    const from = tab === 'nearby'
+      ? `(p.audience = 'city' AND LOWER(p.city) = LOWER(?))
+        OR (${communities} AND NOT EXISTS (SELECT 1 FROM communities nc WHERE nc.id = p.community_id AND nc.scope = 'global'))`
+      : `p.audience = 'public'
         OR (p.audience = 'city' AND LOWER(p.city) = LOWER(?))
         OR ${communities}
-      )`
-    const args = [city, ...(me ? [req.userId] : [])]
+        OR (p.audience = 'followers' AND (p.author_id = ? OR EXISTS (SELECT 1 FROM follows ff WHERE ff.follower_id = ? AND ff.followee_id = p.author_id)))`
+    const visible = `p.hidden = 0 AND (${from}) AND ${openSql('p')}${wanted}`
+    const args = [city, ...(me ? [req.userId] : []), ...(tab === 'nearby' ? [] : [req.userId || '', req.userId || '']), ...openArgs(req.userId), ...wantedArgs]
     const real = await q.all(`SELECT p.* FROM posts p LEFT JOIN users u ON u.id = p.author_id
       WHERE ${visible} AND COALESCE(u.is_seed, 0) = 0 ORDER BY p.created_at DESC LIMIT ?`, ...args, limit)
     // Sample posts are hidden unless SHOW_SAMPLES=on (server/samples.js).
@@ -1740,10 +1910,6 @@ app.get('/api/feed', async (req, res) => {
       WHERE ${visible} AND COALESCE(u.is_seed, 0) = 1 ORDER BY p.created_at DESC`, ...args)
     rows = [...real, ...demo]
   }
-  // People you've blocked don't show up in your feed.
-  const blocked = new Set(await guard.blockedIds(req.userId))
-  const skipped = await hiddenPostIds(req.userId)
-  rows = rows.filter((p) => !blocked.has(p.author_id) && !skipped.has(p.id))
   res.json({ posts: await Promise.all(rows.map((p) => serializePost(p, req.userId))) })
 })
 
@@ -1774,42 +1940,48 @@ async function notificationsFor(me) {
   // isn't pushed out by what they don't.
   const filter = await can(row, 'noticeFilters') ? noticeFilter : null
   const wide = filter ? 5 : 1
-  const since = now() - 30 * 24 * 60 * 60 * 1000
+  const since = Math.max(now() - 30 * 24 * 60 * 60 * 1000, Number(row?.notifications_cleared_at) || 0)
+  // Nothing from someone on either side of a block, and nothing about a post
+  // that's been deleted or taken down: the notification quotes it.
+  const apart = apartSql('u.id')
+  const POST_UP = 'COALESCE(p.hidden, 0) = 0'
   const [followers, comments, connections, sparks, looms, threads, communityPosts, bellPosts, joinRequests, groupAdds, jobInterest] = await Promise.all([
     q.all(`SELECT u.*, f.created_at AS at FROM follows f JOIN users u ON u.id = f.follower_id
-      WHERE f.followee_id = ? AND f.created_at > ? AND u.deleted_at IS NULL ORDER BY f.created_at DESC LIMIT ${20 * wide}`, me, since),
-    q.all(`SELECT u.*, c.id AS comment_id, c.body AS comment, c.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body, p.community_id
+      WHERE f.followee_id = ? AND f.created_at > ? AND u.deleted_at IS NULL AND ${apart} ORDER BY f.created_at DESC LIMIT ${20 * wide}`, me, since, me, me),
+    q.all(`SELECT u.*, c.id AS comment_id, c.body AS comment, c.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body, p.loom_of AS post_loom_of, p.community_id
       FROM comments c JOIN posts p ON p.id = c.post_id JOIN users u ON u.id = c.author_id
-      WHERE p.author_id = ? AND c.author_id <> ? AND c.hidden = 0 AND c.created_at > ? ORDER BY c.created_at DESC LIMIT ${20 * wide}`, me, me, since),
+      WHERE p.author_id = ? AND c.author_id <> ? AND c.hidden = 0 AND ${POST_UP} AND c.created_at > ? AND u.deleted_at IS NULL AND ${apart} ORDER BY c.created_at DESC LIMIT ${20 * wide}`, me, me, since, me, me),
     q.all(`SELECT u.*, c.created_at AS at FROM connections c JOIN users u ON u.id = c.user_id
-      WHERE c.other_id = ? AND c.created_at > ? AND u.deleted_at IS NULL ORDER BY c.created_at DESC LIMIT ${20 * wide}`, me, since),
-    q.all(`SELECT u.*, s.kind, s.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body
+      WHERE c.other_id = ? AND c.created_at > ? AND u.deleted_at IS NULL AND ${apart} ORDER BY c.created_at DESC LIMIT ${20 * wide}`, me, since, me, me),
+    q.all(`SELECT u.*, s.kind, s.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body, p.loom_of AS post_loom_of
       FROM post_sparks s JOIN posts p ON p.id = s.post_id JOIN users u ON u.id = s.user_id
-      WHERE p.author_id = ? AND s.user_id <> ? AND s.created_at > ? AND u.deleted_at IS NULL ORDER BY s.created_at DESC LIMIT ${30 * wide}`, me, me, since),
-    q.all(`SELECT u.*, l.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body
+      WHERE p.author_id = ? AND s.user_id <> ? AND s.created_at > ? AND ${POST_UP} AND u.deleted_at IS NULL AND ${apart} ORDER BY s.created_at DESC LIMIT ${30 * wide}`, me, me, since, me, me),
+    q.all(`SELECT u.*, l.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body, p.loom_of AS post_loom_of
       FROM posts l JOIN posts p ON p.id = l.loom_of JOIN users u ON u.id = l.author_id
-      WHERE p.author_id = ? AND l.author_id <> ? AND l.created_at > ? AND u.deleted_at IS NULL ORDER BY l.created_at DESC LIMIT ${20 * wide}`, me, me, since),
+      WHERE p.author_id = ? AND l.author_id <> ? AND l.created_at > ? AND ${POST_UP} AND COALESCE(l.hidden, 0) = 0 AND u.deleted_at IS NULL AND ${apart} ORDER BY l.created_at DESC LIMIT ${20 * wide}`, me, me, since, me, me),
     // New takes on posts you took on (David, Dec 3: "if i comment on a post i
     // should get a notification"). Only ones after your own take.
-    q.all(`SELECT u.*, c.id AS comment_id, c.body AS comment, c.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body
+    q.all(`SELECT u.*, c.id AS comment_id, c.body AS comment, c.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body, p.loom_of AS post_loom_of
       FROM comments c JOIN posts p ON p.id = c.post_id JOIN users u ON u.id = c.author_id
       WHERE p.author_id <> ? AND c.author_id <> ? AND c.hidden = 0 AND c.created_at > ? AND u.deleted_at IS NULL
         AND EXISTS (SELECT 1 FROM comments m WHERE m.post_id = c.post_id AND m.author_id = ? AND m.created_at < c.created_at)
-        AND ${visibleSql('p')}
-      ORDER BY c.created_at DESC LIMIT ${20 * wide}`, me, me, since, me, ...viewerArgs(me)),
+        AND ${POST_UP} AND ${visibleSql('p')} AND ${TAKE_SHOWN('c')} AND ${apart}
+      ORDER BY c.created_at DESC LIMIT ${20 * wide}`, me, me, since, me, ...viewerArgs(me), me, me, me, me),
     // New posts in communities you're in ("turn on notifications for communities").
-    q.all(`SELECT u.*, p.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body, c.id AS community_id, c.name AS community_name
+    q.all(`SELECT u.*, p.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body, p.loom_of AS post_loom_of, c.id AS community_id, c.name AS community_name
       FROM posts p JOIN memberships m ON m.community_id = p.community_id AND m.user_id = ? JOIN communities c ON c.id = p.community_id
       JOIN users u ON u.id = p.author_id
-      WHERE p.author_id <> ? AND COALESCE(p.hidden, 0) = 0 AND p.loom_of IS NULL AND p.created_at > ? AND u.deleted_at IS NULL
-      ORDER BY p.created_at DESC LIMIT ${15 * wide}`, me, me, since),
+      WHERE p.author_id <> ? AND ${POST_UP} AND p.loom_of IS NULL AND p.created_at > ? AND u.deleted_at IS NULL
+        AND ${visibleSql('p')} AND ${apart}
+      ORDER BY p.created_at DESC LIMIT ${15 * wide}`, me, me, since, ...viewerArgs(me), me, me),
     // New posts by accounts whose bell you turned on.
-    q.all(`SELECT u.*, p.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body
+    q.all(`SELECT u.*, p.created_at AS at, p.id AS post_id, p.title AS post_title, p.body AS post_body, p.loom_of AS post_loom_of
       FROM posts p JOIN user_bells b ON b.target_id = p.author_id AND b.user_id = ? JOIN users u ON u.id = p.author_id
-      WHERE COALESCE(p.hidden, 0) = 0 AND p.loom_of IS NULL AND p.created_at > ? AND p.created_at > b.created_at AND u.deleted_at IS NULL
-        AND ${visibleSql('p')}
-      ORDER BY p.created_at DESC LIMIT ${20 * wide}`, me, since, ...viewerArgs(me)),
-    // People asking to join communities you help run.
+      WHERE ${POST_UP} AND p.loom_of IS NULL AND p.created_at > ? AND p.created_at > b.created_at AND u.deleted_at IS NULL
+        AND ${visibleSql('p')} AND ${apart}
+      ORDER BY p.created_at DESC LIMIT ${20 * wide}`, me, since, ...viewerArgs(me), me, me),
+    // People asking to join communities you help run. Kept across a block:
+    // someone still has to answer them.
     q.all(`SELECT u.*, r.created_at AS at, c.id AS community_id, c.name AS community_name
       FROM join_requests r JOIN memberships m ON m.community_id = r.community_id AND m.user_id = ? AND m.role IN ('owner', 'admin', 'moderator')
       JOIN communities c ON c.id = r.community_id JOIN users u ON u.id = r.user_id
@@ -1817,7 +1989,7 @@ async function notificationsFor(me) {
     // Private groups someone added you to.
     q.all(`SELECT u.*, m.created_at AS at, c.id AS chat_id, c.name AS chat_name
       FROM chat_members m JOIN chats c ON c.id = m.chat_id JOIN users u ON u.id = m.added_by
-      WHERE m.user_id = ? AND m.created_at > ? AND u.deleted_at IS NULL ORDER BY m.created_at DESC LIMIT ${20 * wide}`, me, since),
+      WHERE m.user_id = ? AND m.created_at > ? AND u.deleted_at IS NULL AND ${apart} ORDER BY m.created_at DESC LIMIT ${20 * wide}`, me, since, me, me),
     // People who want to do your job, or made an offer (David, Dec 24).
     // Off when Settings → Notifications has jobs switched off.
     wantsJobs ? q.all(`SELECT u.*, i.created_at AS at, i.offer AS job_offer, j.id AS job_id, j.title AS job_title, j.kind AS job_kind
@@ -1826,7 +1998,8 @@ async function notificationsFor(me) {
         AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE (b.blocker_id = j.poster_id AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = j.poster_id))
       ORDER BY i.created_at DESC LIMIT ${30 * wide}`, me, since) : [],
   ])
-  const title = (r) => (r.post_title || r.post_body || '').slice(0, 60)
+  const titled = await titlesFor([...comments, ...sparks, ...looms, ...threads].map((r) => r.post_loom_of), me)
+  const title = (r) => (titled(r.post_title, r.post_loom_of) || r.post_body || '').slice(0, 60)
   const all = {
     followers: followers.map((r) => ({ user: publicUser(r), at: r.at })),
     connections: connections.map((r) => ({ user: publicUser(r), at: r.at })),
@@ -1841,13 +2014,17 @@ async function notificationsFor(me) {
     communityPosts: communityPosts.map((r) => ({ user: publicUser(r), at: r.at, postId: r.post_id, postTitle: title(r), communityId: r.community_id, communityName: r.community_name })),
   }
   if (notify.community === false) all.communityPosts = []
+  const mutedIn = readSettings(row).mute.communities
+  if (mutedIn.length) all.communityPosts = all.communityPosts.filter((n) => !mutedIn.includes(n.communityId))
+  const quiet = await quietIds(me)
+  if (quiet.size) for (const k of Object.keys(all)) if (!['jobInterest', 'joinRequests'].includes(k)) all[k] = all[k].filter((n) => !quiet.has(n.user?.id))
   if (!filter) return all
   const known = filter.from === 'following' ? new Set((await q.all('SELECT followee_id FROM follows WHERE follower_id = ?', me)).map((r) => r.followee_id)) : null
   return applyNoticeFilter(all, filter, known)
 }
 app.get('/api/notifications', requireAuth, async (req, res) => {
   const seen = Number((await q.get('SELECT notifications_seen_at AS t FROM users WHERE id = ?', req.userId))?.t || 0)
-  res.json({ ...await notificationsFor(req.userId), seenAt: seen })
+  res.json({ ...await notificationsFor(req.userId), seenAt: seen, clearedAt: Number(req.userRow.notifications_cleared_at) || 0 })
 })
 // The bell's number (Nuel, Dec 5: "Notifications still not showing you got
 // new"): everything above that came in since you last opened Notifications.
@@ -1867,8 +2044,8 @@ app.post('/api/notifications/seen', requireAuth, async (req, res) => {
 // Which events you're going to, and how many members are going to each.
 app.get('/api/rsvps', async (req, res) => {
   const [counts, mine] = await Promise.all([
-    q.all('SELECT event_id, status, COUNT(*)::int AS n FROM event_rsvps GROUP BY event_id, status'),
-    req.userId ? q.all('SELECT event_id, status, visible FROM event_rsvps WHERE user_id = ?', req.userId) : [],
+    q.all('SELECT event_id, status, COUNT(*)::int AS n FROM event_rsvps WHERE user_id NOT IN (SELECT id FROM users WHERE deleted_at IS NOT NULL) GROUP BY event_id, status'),
+    req.userId ? q.all('SELECT event_id, status, visible, approved FROM event_rsvps WHERE user_id = ?', req.userId) : [],
   ])
   const tally = (st) => Object.fromEntries(counts.filter((r) => (r.status || 'going') === st).map((r) => [r.event_id, r.n]))
   res.json({
@@ -1877,6 +2054,8 @@ app.get('/api/rsvps', async (req, res) => {
     mine: mine.filter((r) => ['going', 'waitlist', 'requested'].includes(r.status || 'going')).map((r) => r.event_id),
     status: Object.fromEntries(mine.map((r) => [r.event_id, r.status || 'going'])),
     visible: Object.fromEntries(mine.map((r) => [r.event_id, !!r.visible])),
+    // Invite-only events a host has already said yes to you for.
+    approved: mine.filter((r) => r.approved).map((r) => r.event_id),
     // People you follow who are going, for "Friends are going" on Events
     // (Nuel, Dec 3). Only those who chose to show they're going.
     friends: await friendsGoing(req.userId),
@@ -1920,7 +2099,7 @@ app.get('/api/events/:id/people', async (req, res) => {
       WHERE r.event_id = ? AND r.status = 'going' AND (r.visible = 1 OR r.user_id = ?) AND u.deleted_at IS NULL
       ORDER BY r.created_at DESC LIMIT 40`, id, req.userId || ''),
     q.get(`SELECT COUNT(*) FILTER (WHERE status = 'going')::int AS going, COUNT(*) FILTER (WHERE status = 'interested')::int AS interested,
-      COUNT(*) FILTER (WHERE status = 'waitlist')::int AS waitlist FROM event_rsvps WHERE event_id = ?`, id),
+      COUNT(*) FILTER (WHERE status = 'waitlist')::int AS waitlist FROM event_rsvps WHERE event_id = ? AND user_id NOT IN (SELECT id FROM users WHERE deleted_at IS NOT NULL)`, id),
   ])
   const organizers = []
   if (host) organizers.push({ user: publicUser(host), role: 'Host' })
@@ -1952,43 +2131,50 @@ app.post('/api/events/:id/rsvp', requireAuth, async (req, res) => {
   const id = String(req.params.id).slice(0, 80)
   const want = req.body?.status === 'interested' ? 'interested' : 'going'
   const event = await q.get('SELECT id, capacity, invite_only, creator_id, paid FROM events WHERE id = ?', id)
-  const current = await q.get('SELECT status, visible FROM event_rsvps WHERE event_id = ? AND user_id = ?', id, req.userId)
-  const visible = typeof req.body?.visible === 'boolean' ? (req.body.visible ? 1 : 0) : (current?.visible ?? 0)
-  // Going again (or asking again, on an invite-only event) takes it back.
-  const sameAsNow = current && (current.status === want || (want === 'going' && ['waitlist', 'requested'].includes(current.status)))
-  if (req.body?.visibleOnly && current) {
-    await q.run('UPDATE event_rsvps SET visible = ? WHERE event_id = ? AND user_id = ?', visible, id, req.userId)
-    return res.json({ status: current.status, visible: !!visible })
-  }
-  // With tickets, a ticket is what gets you in: no Going without one, and
-  // no un-Going while you hold one.
-  if (event?.paid) {
-    if (await hasTicket(id, req.userId)) return err(res, 400, 'You have a ticket for this event, so you’re going.')
-    if (want === 'going' && !sameAsNow && !(await eventRole(event, req.userId)) && !(event.invite_only && current?.status !== 'invited')) return err(res, 400, 'Get a ticket to go to this event.', { needsTicket: true })
-  }
-  await q.run('DELETE FROM event_rsvps WHERE event_id = ? AND user_id = ?', id, req.userId)
-  let status = null
-  if (!sameAsNow) {
-    status = want
-    // Invite-only: Going is a request until a host approves it, unless a
-    // host invited you or you're one of the hosts.
-    if (want === 'going' && event?.invite_only && current?.status !== 'invited' && !(await eventRole(event, req.userId))) status = 'requested'
-    if (status === 'going' && event?.capacity && !event.paid) {
-      const { n } = await q.get("SELECT COUNT(*)::int AS n FROM event_rsvps WHERE event_id = ? AND status = 'going'", id)
-      if (n >= event.capacity) status = 'waitlist'
+  const role = await eventRole(event, req.userId)
+  const ticket = !!event?.paid && await hasTicket(id, req.userId)
+  const blocked = !!event?.creator_id && event.creator_id !== req.userId && await guard.eitherBlocked(req.userId, event.creator_id)
+  const out = await transaction(async (t) => {
+    await lockPlaces(t, id)
+    const current = await t.get('SELECT status, visible, approved FROM event_rsvps WHERE event_id = ? AND user_id = ?', id, req.userId)
+    const visible = typeof req.body?.visible === 'boolean' ? (req.body.visible ? 1 : 0) : (current?.visible ?? 0)
+    // Going again (or asking again, on an invite-only event) takes it back.
+    const sameAsNow = current && (current.status === want || (want === 'going' && ['waitlist', 'requested'].includes(current.status)))
+    if (req.body?.visibleOnly && current) {
+      await t.run('UPDATE event_rsvps SET visible = ? WHERE event_id = ? AND user_id = ?', visible, id, req.userId)
+      return { body: { status: current.status, visible: !!visible } }
     }
-    await q.run('INSERT INTO event_rsvps (event_id, user_id, created_at, status, visible) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', id, req.userId, now(), status, visible)
-    if (status === 'going') await joinEventCircle(id, req.userId)
-  }
+    // A block with the host: you can take your answer back, not give one.
+    if (blocked && !sameAsNow) return { code: 403, error: 'You can’t join this event.' }
+    // A yes from the host (an invite, or an approved request) is kept while
+    // you change between Going and Interested.
+    const approved = event?.invite_only && (current?.approved || ['invited', 'going', 'waitlist'].includes(current?.status)) ? 1 : 0
+    // With tickets, a ticket is what gets you in: no Going without one, and
+    // no un-Going while you hold one.
+    if (event?.paid) {
+      if (ticket) return { code: 400, error: 'You have a ticket for this event, so you’re going.' }
+      if (want === 'going' && !sameAsNow && !role && !(event.invite_only && !approved)) return { code: 400, error: 'Get a ticket to go to this event.', extra: { needsTicket: true } }
+    }
+    await t.run('DELETE FROM event_rsvps WHERE event_id = ? AND user_id = ?', id, req.userId)
+    let status = null
+    if (!sameAsNow) {
+      status = want
+      // Invite-only: Going is a request until a host approves it, unless a
+      // host invited you or you're one of the hosts.
+      if (want === 'going' && event?.invite_only && !approved && !role) status = 'requested'
+      if (status === 'going' && !event?.paid && event && await isFull(t, event)) status = 'waitlist'
+    } else if (approved && want === 'interested') status = 'invited'
+    if (status) await t.run('INSERT INTO event_rsvps (event_id, user_id, created_at, status, visible, approved) VALUES (?, ?, ?, ?, ?, ?)', id, req.userId, now(), status, visible, approved)
+    return { was: current?.status, body: { going: status === 'going', status, visible: !!visible } }
+  })
+  if (out.error) return err(res, out.code, out.error, out.extra)
+  if (out.body.status === 'going') await joinEventCircle(id, req.userId)
   // Someone gave up a place: the first person waiting gets it.
-  if (current?.status === 'going' && event?.capacity && !event.paid) {
-    const next = await q.get("SELECT user_id FROM event_rsvps WHERE event_id = ? AND status = 'waitlist' ORDER BY created_at LIMIT 1", id)
-    if (next) {
-      await q.run("UPDATE event_rsvps SET status = 'going' WHERE event_id = ? AND user_id = ?", id, next.user_id)
-      await joinEventCircle(id, next.user_id)
-    }
+  else if (out.was === 'going') {
+    await leaveEventCircle(id, req.userId)
+    await fillPlaces(id)
   }
-  res.json({ going: status === 'going', status, visible: !!visible })
+  res.json(out.body)
 })
 
 // Report an event to the VOIDAJ team (one report per person per event).
@@ -2013,8 +2199,8 @@ const statusCircle = async (me) => new Set(!me ? [] : [me, ...(await q.all(`SELE
 app.get('/api/statuses', async (req, res) => {
   await keepDemoStatuses()
   const t = now()
-  const [hide, circle] = await Promise.all([blockedEitherWay(req.userId), statusCircle(req.userId)])
-  const rows = (await q.all(`SELECT * FROM statuses WHERE expires_at > ? AND ${notBySample('user_id')} ORDER BY created_at ASC`, t)).filter((r) => circle.has(r.user_id) && !hide.has(r.user_id))
+  const [hide, circle, quiet] = await Promise.all([blockedEitherWay(req.userId), statusCircle(req.userId), quietIds(req.userId)])
+  const rows = (await q.all(`SELECT * FROM statuses WHERE expires_at > ? AND ${notBySample('user_id')} AND user_id NOT IN (SELECT id FROM users WHERE suspended_at IS NOT NULL) ORDER BY created_at ASC`, t)).filter((r) => circle.has(r.user_id) && !hide.has(r.user_id) && !quiet.has(r.user_id))
   const following = req.userId ? new Set((await q.all('SELECT followee_id FROM follows WHERE follower_id = ?', req.userId)).map((r) => r.followee_id)) : new Set()
   const viewed = req.userId ? new Set((await q.all('SELECT status_id FROM status_views WHERE user_id = ?', req.userId)).map((r) => r.status_id)) : new Set()
   const reacted = req.userId
@@ -2031,8 +2217,9 @@ app.get('/api/statuses', async (req, res) => {
   }
   const groups = []
   for (const [userId, items] of byUser) {
-    const u = publicUser(await getUserById(userId))
-    if (!u) continue
+    const owner = await getUserById(userId)
+    if (!owner || !(await canSeeProfile(owner, req.userRow))) continue
+    const u = publicUser(owner)
     groups.push({ user: u, statuses: items, mine: userId === req.userId, following: following.has(userId), seen: items.every((i) => i.viewed), latest: items[items.length - 1].createdAt })
   }
   // Yours first, then unseen before seen, people you follow first, newest first.
@@ -2159,14 +2346,71 @@ app.get('/api/me/posts', requireAuth, async (req, res) => {
   res.json({ posts })
 })
 
-app.post('/api/posts/:id/comments', requireAuth, async (req, res) => {
+// The post someone wants to spark, loom or leave a take on, or null once
+// they've been told no. Staff can see a post across a block, but not join in.
+async function postToActOn(req, res) {
   const post = await q.get('SELECT * FROM posts WHERE id = ?', req.params.id)
-  if (!post || post.hidden || !(await canSeePost(post, req.userId))) return err(res, 404, 'Post not found.')
+  if (!post || post.hidden || !(await canSeePost(post, req.userId))) { err(res, 404, 'Post not found.'); return null }
+  if (await guard.eitherBlocked(req.userId, post.author_id)) { err(res, 403, 'You can’t do that on this post.'); return null }
+  return post
+}
+
+// Which of these posts the viewer can still open, for My Stash: it keeps a
+// copy of each title in the browser, and asks before showing them.
+app.get('/api/stash/posts', async (req, res) => {
+  const ids = [...new Set(String(req.query.ids || '').split(',').filter((s) => /^[\w-]{1,80}$/.test(s)))].slice(0, 50)
+  if (!ids.length) return res.json({ posts: [] })
+  const open = (list) => (!list.length ? [] : q.all(`SELECT id, title, body, loom_of FROM posts WHERE id IN (${list.map(() => '?').join(', ')}) AND COALESCE(hidden, 0) = 0 AND ${visibleSql()}`, ...list, ...viewerArgs(req.userId)))
+  const rows = await open(ids)
+  // A loom with no words of its own is named after the post it spreads, if
+  // that can still be opened too.
+  const originals = new Map((await open([...new Set(rows.map((p) => p.loom_of).filter(Boolean))])).map((p) => [p.id, p]))
+  const titled = await titlesFor(rows.map((p) => p.loom_of), req.userId)
+  const words = (p) => p && (titled(p.title, p.loom_of) || String(p.body || '').slice(0, 60))
+  res.json({ posts: rows.map((p) => ({ id: p.id, title: words(p) || words(originals.get(p.loom_of)) || 'Post' })) })
+})
+
+// The same for everything else that can be stashed: which of these can still
+// be opened, and what each is called now. `keys` is kind:id, comma apart.
+const HERE = 'NOT IN (SELECT id FROM users WHERE deleted_at IS NOT NULL OR suspended_at IS NOT NULL)'
+const STASHED = {
+  job: [`SELECT id, title FROM jobs WHERE id IN (#) AND status NOT IN ('removed', 'suspended') AND poster_id ${HERE} AND ${apartSql('poster_id')}`],
+  event: [`SELECT id, title FROM events WHERE id IN (#) AND removed_at IS NULL AND suspended_at IS NULL AND ${apartSql("COALESCE(creator_id, '')")} AND ${eventOpenSql()}`, 'members'],
+  community: ['SELECT id, name AS title FROM communities WHERE id IN (#) AND suspended_at IS NULL', 'anyone'],
+  person: [`SELECT id, name AS title FROM users WHERE id IN (#) AND deleted_at IS NULL AND suspended_at IS NULL AND ${apartSql('id')}`],
+  business: [`SELECT id, name AS title FROM businesses WHERE id IN (#) AND owner_id ${HERE} AND ${apartSql('owner_id')}`,
+    `SELECT l.id, l.title FROM business_listings l JOIN businesses b ON b.id = l.business_id WHERE l.id IN (#) AND b.owner_id ${HERE} AND ${apartSql('b.owner_id')}`],
+}
+app.get('/api/stash/items', async (req, res) => {
+  const keys = [...new Set(String(req.query.keys || '').split(',').filter((s) => /^[a-z]+:[\w-]{1,80}$/.test(s)))].slice(0, 50)
+  const me = req.userId || ''
+  const items = []
+  for (const [kind, [...queries]] of Object.entries(STASHED)) {
+    const ids = keys.filter((k) => k.startsWith(`${kind}:`)).map((k) => k.slice(kind.length + 1))
+    if (!ids.length) continue
+    // A last word after the query says what else it's given.
+    const note = ['anyone', 'members'].includes(queries.at(-1)) ? queries.pop() : ''
+    const extra = note === 'anyone' ? [] : note === 'members' ? [me, me, ...eventArgs(me)] : [me, me]
+    for (const sql of queries) {
+      const rows = await q.all(sql.replace('#', ids.map(() => '?').join(', ')), ...ids, ...extra)
+      items.push(...rows.map((r) => ({ kind, id: r.id, title: r.title })))
+    }
+  }
+  res.json({ items })
+})
+
+app.post('/api/posts/:id/comments', requireAuth, async (req, res) => {
+  const post = await postToActOn(req, res)
+  if (!post) return
   if (post.takes_off) return err(res, 403, 'Takes are off for this post.')
+  const no = await refusal(await getUserById(post.author_id), req.userId, 'takes')
+  if (no) return err(res, 403, no)
   const { body, parentId } = req.body || {}
   if (!body?.trim()) return err(res, 400, 'Write something first.')
   if (!(await guard.writeGuard(req, res))) return
   if (!textAllowed(res, body)) return
+  const tag = await tagRefused(req.userId, body)
+  if (tag) return err(res, 403, tag)
   if (await guard.isDuplicate('comments', 'author_id', req.userId, body)) return err(res, 429, 'You just said that. Say something new.')
   if (parentId) {
     const parent = await q.get('SELECT id FROM comments WHERE id = ? AND post_id = ?', parentId, post.id)
@@ -2174,14 +2418,15 @@ app.post('/api/posts/:id/comments', requireAuth, async (req, res) => {
   }
   const id = uid('c')
   await q.run('INSERT INTO comments (id, post_id, parent_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?)', id, post.id, parentId || null, req.userId, body.trim(), now())
+  push(post.author_id, 'posts', { title: `${req.userRow.name} left a take`, body: body.trim(), link: `/post/${post.id}?take=${id}`, from: req.userId, tag: `post-${post.id}` })
   res.json({ post: await serializePost(post, req.userId), comments: await threadForPost(post.id, req.userId) })
 })
 
 // ── Spark and Loom (the engagement system) ──────────────────────────
 // Spark: react to a post. Send the same kind again, or null, to take it back.
 app.post('/api/posts/:id/spark', requireAuth, async (req, res) => {
-  const post = await q.get('SELECT * FROM posts WHERE id = ?', req.params.id)
-  if (!post || post.hidden || !(await canSeePost(post, req.userId))) return err(res, 404, 'Post not found.')
+  const post = await postToActOn(req, res)
+  if (!post) return
   const kind = req.body?.kind ?? null
   if (kind !== null && !SPARK_KINDS.includes(kind)) return err(res, 400, 'Unknown spark.')
   if (kind === null) await q.run('DELETE FROM post_sparks WHERE post_id = ? AND user_id = ?', post.id, req.userId)
@@ -2193,11 +2438,16 @@ app.post('/api/posts/:id/spark', requireAuth, async (req, res) => {
 // Loom: spread a post to your feed (everyone or your city) or into one of
 // your communities, with an optional line of your own on top.
 app.post('/api/posts/:id/loom', requireAuth, async (req, res) => {
-  let post = await q.get('SELECT * FROM posts WHERE id = ?', req.params.id)
-  if (!post || post.hidden || !(await canSeePost(post, req.userId))) return err(res, 404, 'Post not found.')
+  let post = await postToActOn(req, res)
+  if (!post) return
   if (post.audience === 'followers') return err(res, 403, 'This post is for followers only, so it can’t be loomed.')
   // Looming a Loom spreads the original.
   if (post.loom_of) post = (await q.get('SELECT * FROM posts WHERE id = ? AND hidden = 0', post.loom_of)) || post
+  if (await guard.eitherBlocked(req.userId, post.author_id)) return err(res, 403, 'You can’t do that on this post.')
+  const author = await getUserById(post.author_id)
+  const no = await refusal(author, req.userId, 'looms')
+  if (no) return err(res, 403, no)
+  if (author?.profile_scope && !post.community_id && post.author_id !== req.userId) return err(res, 403, 'This profile is private, so its posts can’t be loomed.')
   const to = ['public', 'city', 'community'].includes(req.body?.to) ? req.body.to : 'public'
   const note = String(req.body?.note || '').trim().slice(0, 500)
   const me = await getUserById(req.userId)
@@ -2208,7 +2458,7 @@ app.post('/api/posts/:id/loom', requireAuth, async (req, res) => {
     if (!member) return err(res, 403, 'Join the community to loom into it.')
     if ((await q.get('SELECT staff_posts FROM communities WHERE id = ?', communityId))?.staff_posts && !isStaff(await roleIn(req.userId, communityId))) return err(res, 403, STAFF_ONLY)
     await q.run(`INSERT INTO posts (id, community_id, author_id, title, body, media, audience, city, loom_of, created_at) VALUES (?, ?, ?, ?, ?, '[]', 'community', ?, ?, ?)`,
-      id, communityId, req.userId, `Loomed: ${(post.title || post.body || 'a post').slice(0, 100)}`, note, me?.city || '', post.id, now())
+      id, communityId, req.userId, `Loomed: ${((post.loom_of ? loomTitle(post.title) : post.title) || post.body || 'a post').slice(0, 100)}`, note, me?.city || '', post.id, now())
   } else {
     await q.run(`INSERT INTO posts (id, community_id, author_id, title, body, media, audience, city, loom_of, created_at) VALUES (?, NULL, ?, '', ?, '[]', ?, ?, ?, ?)`,
       id, req.userId, note, to, me?.city || '', post.id, now())
@@ -2223,7 +2473,7 @@ app.get('/api/hashtags', async (req, res) => {
   const start = String(req.query.q || '').replace(/^#/, '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 40).replace(/_/g, '\\_')
   const rows = await q.all(`SELECT m[1] AS tag, COUNT(*)::int AS count
     FROM posts p, LATERAL regexp_matches(LOWER(COALESCE(p.title, '') || ' ' || COALESCE(p.body, '')), '#([a-z0-9_]{2,40})', 'g') AS m
-    WHERE p.hidden = 0 AND COALESCE(p.audience, 'public') <> 'followers' AND p.created_at > ? AND m[1] LIKE ? AND m[1] ~ '[a-z]'
+    WHERE p.hidden = 0 AND COALESCE(p.audience, 'public') <> 'followers' AND NOT ${privateSql('p')} AND p.created_at > ? AND m[1] LIKE ? AND m[1] ~ '[a-z]'
     GROUP BY m[1] ORDER BY count DESC, tag LIMIT 8`, now() - 30 * 24 * 3600 * 1000, `${start}%`)
   res.json({ tags: rows.map((r) => ({ tag: r.tag, count: Number(r.count) })) })
 })
@@ -2237,7 +2487,6 @@ app.get('/api/tags/:tag', async (req, res) => {
   res.json({ tag, posts: await Promise.all(rows.map((p) => serializePost(p, req.userId))) })
 })
 
-// @handle → the member, for mentions.
 // Is this username free? Used by the "pick your username" step and Settings.
 app.get('/api/handle-check', async (req, res) => {
   const h = String(req.query.h || '').trim().replace(/^@/, '').toLowerCase()
@@ -2245,13 +2494,6 @@ app.get('/api/handle-check', async (req, res) => {
   if (await usernameTaken(h, req.userId || null)) return res.json({ available: false, reason: `@${h} is already taken.` })
   const why = await reservedReason(h, req.userId || null)
   res.json({ available: !why, reason: why })
-})
-
-app.get('/api/handles/:handle', async (req, res) => {
-  const h = '@' + String(req.params.handle || '').replace(/^@/, '').toLowerCase().slice(0, 40)
-  const row = await q.get('SELECT * FROM users WHERE LOWER(handle) = ? AND deleted_at IS NULL', h)
-  if (!row) return err(res, 404, 'No one has that handle.')
-  res.json({ user: publicUser(row) })
 })
 
 // People to suggest while typing @ (David, Dec 23: "kind of like Instagram"):
@@ -2266,9 +2508,11 @@ app.get('/api/handles', async (req, res) => {
     FROM users u WHERE u.deleted_at IS NULL AND u.suspended_at IS NULL AND u.id <> ? AND ${realUser('u')}
       AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE (b.blocker_id = ? AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?))
       AND (LOWER(u.handle) LIKE ? OR LOWER(u.name) LIKE ? OR LOWER(u.name) LIKE ?)
-    ORDER BY known DESC, COALESCE(u.is_seed, 0), u.name LIMIT 6`,
+    ORDER BY known DESC, COALESCE(u.is_seed, 0), u.name LIMIT 24`,
   me, me, me, me, me, `@${start}%`, `${start}%`, `% ${start}%`)
-  res.json({ users: rows.map(publicUser).filter(Boolean) })
+  const users = []
+  for (const r of rows) if (users.length < 6 && await allows(r, me, 'tags')) users.push(publicUser(r))
+  res.json({ users })
 })
 
 // Find people by name, username, title, area or bio. Real members come
@@ -2289,7 +2533,11 @@ app.get('/api/people/search', async (req, res) => {
       like, like, like, like, like, like, like, like, ...names, `${text}%`, `@${text}%`)
     : await q.all(`SELECT * FROM users u WHERE deleted_at IS NULL AND suspended_at IS NULL AND ${realUser('u')}${more} ORDER BY COALESCE(is_seed, 0), created_at DESC LIMIT 40`, ...names)
   const hide = await blockedEitherWay(req.userId)
-  res.json({ people: rows.filter((r) => !hide.has(r.id)).map(publicUser).filter(Boolean) })
+  // Left out of search, or of the newest-members list (an empty search),
+  // unless you already follow or are connected with them.
+  const known = new Set(!req.userId ? [] : (await q.all('SELECT followee_id AS id FROM follows WHERE follower_id = ? UNION SELECT other_id FROM connections WHERE user_id = ?', req.userId, req.userId)).map((r) => r.id))
+  const found = (r) => r.id === req.userId || known.has(r.id) || readSettings(r).show[text ? 'search' : 'suggested']
+  res.json({ people: rows.filter((r) => !hide.has(r.id) && found(r)).map((r) => publicUser(r)).filter(Boolean) })
 })
 
 // ── Citizen level and badges (Badging) ──────────────────────────────
@@ -2298,20 +2546,21 @@ app.get('/api/people/search', async (req, res) => {
 // connections). Up to 60 people; hidden badges left out.
 app.get('/api/badges', async (req, res) => {
   const ids = [...new Set(String(req.query.ids || '').split(',').map((x) => x.trim()).filter(Boolean))].slice(0, 60)
-  const out = {}
-  for (const id of ids) {
+  // Everyone at once, so it's a few questions to the database and not 17 each.
+  const out = await Promise.all(ids.map(async (id) => {
     const row = await getUserById(id)
-    if (!row || row.deleted_at) { out[id] = []; continue }
+    if (!row || row.deleted_at) return [id, []]
     const j = await journey(row)
-    out[id] = [...j.badges, ...j.custom].filter((b) => row.id === req.userId || !b.hidden)
-  }
-  res.json({ badges: out })
+    return [id, [...j.badges, ...j.custom].filter((b) => row.id === req.userId || !b.hidden)]
+  }))
+  res.json({ badges: Object.fromEntries(out) })
 })
 
 app.get('/api/users/:id/journey', async (req, res) => {
   const key = req.params.id === 'me' ? req.userId : req.params.id
   const row = key && (key.startsWith('@') ? await q.get('SELECT * FROM users WHERE LOWER(handle) = LOWER(?)', key) : await getUserById(key))
-  if (!row || row.deleted_at) return err(res, 404, 'Person not found.')
+  if (!row || row.deleted_at || (row.suspended_at && !req.userRow?.is_admin)) return err(res, 404, 'Person not found.')
+  if (!(await canSeeProfile(row, req.userRow))) return err(res, 403, 'This profile is private.')
   const j = await journey(row)
   // Other people don't see badges you've hidden.
   if (row.id !== req.userId) {
@@ -2411,8 +2660,10 @@ app.post('/api/vote', requireAuth, async (req, res) => {
   if (!['post', 'comment'].includes(targetType)) return err(res, 400, 'Bad target.')
   if (![1, -1, 0].includes(value)) return err(res, 400, 'Bad vote.')
   const table = targetType === 'post' ? 'posts' : 'comments'
-  const target = await q.get(`SELECT base_score FROM ${table} WHERE id = ?`, targetId)
-  if (!target) return err(res, 404, 'Target not found.')
+  const target = await q.get(`SELECT * FROM ${table} WHERE id = ?`, targetId)
+  const post = target && targetType === 'comment' ? await q.get('SELECT * FROM posts WHERE id = ?', target.post_id) : target
+  if (!post || !(await canSeePost(post, req.userId))) return err(res, 404, 'Target not found.')
+  if (await guard.eitherBlocked(req.userId, target.author_id) || await guard.eitherBlocked(req.userId, post.author_id)) return err(res, 403, 'You can’t vote on this.')
 
   const existing = await q.get('SELECT value FROM votes WHERE user_id = ? AND target_type = ? AND target_id = ?', req.userId, targetType, targetId)
   // Clicking the same arrow again, or sending 0, clears the vote.
@@ -2447,25 +2698,29 @@ async function communityOfTarget(type, id) {
 app.post('/api/reports', requireAuth, async (req, res) => {
   const { targetType, targetId, reason } = req.body || {}
   if (!['post', 'comment', 'job', 'user'].includes(targetType)) return err(res, 400, 'Bad target.')
+  // One open report per person per thing. Two taps at once take turns.
+  const file = async (communityId, why) => {
+    await transaction(async (t) => {
+      await t.get('SELECT pg_advisory_xact_lock(hashtext(?))', `report:${req.userId}:${targetType}:${targetId}`)
+      const again = await t.get("SELECT 1 FROM reports WHERE reporter_id = ? AND target_type = ? AND target_id = ? AND status = 'open'", req.userId, targetType, targetId)
+      if (!again) {
+        await t.run(`INSERT INTO reports (id, reporter_id, target_type, target_id, community_id, reason, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`, uid('r'), req.userId, targetType, targetId, communityId, why, now())
+      }
+    })
+    res.json({ ok: true })
+  }
   if (targetType === 'job' || targetType === 'user') {
     const row = targetType === 'job'
       ? await q.get('SELECT poster_id AS owner FROM jobs WHERE id = ?', String(targetId || ''))
       : await q.get('SELECT id AS owner FROM users WHERE id = ? AND deleted_at IS NULL', String(targetId || ''))
     if (!row) return err(res, 404, 'Target not found.')
     if (row.owner === req.userId) return err(res, 400, targetType === 'job' ? 'You can’t report your own listing.' : 'You can’t report yourself.')
-    // One open report per person per thing.
-    const again = await q.get("SELECT 1 FROM reports WHERE reporter_id = ? AND target_type = ? AND target_id = ? AND status = 'open'", req.userId, targetType, targetId)
-    if (!again) {
-      await q.run(`INSERT INTO reports (id, reporter_id, target_type, target_id, community_id, reason, created_at)
-        VALUES (?, ?, ?, ?, 'site', ?, ?)`, uid('r'), req.userId, targetType, targetId, String(reason || 'Reported').trim().slice(0, 200), now())
-    }
-    return res.json({ ok: true })
+    return file('site', String(reason || 'Reported').trim().slice(0, 200))
   }
   const communityId = await communityOfTarget(targetType, targetId)
   if (!communityId) return err(res, 404, 'Target not found.')
-  await q.run(`INSERT INTO reports (id, reporter_id, target_type, target_id, community_id, reason, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)`, uid('r'), req.userId, targetType, targetId, communityId, (reason || 'Reported').trim(), now())
-  res.json({ ok: true })
+  await file(communityId, String(reason || 'Reported').trim())
 })
 
 app.get('/api/mod/reports', requireAuth, async (req, res) => {
@@ -2581,9 +2836,9 @@ app.get('/api/mod/dashboard', requireAuth, async (req, res) => {
   const [joins, posts, comments, events, reports] = await Promise.all([
     q.all(`SELECT u.*, m.community_id, m.created_at AS at FROM memberships m JOIN users u ON u.id = m.user_id
       WHERE m.community_id IN (${inIds}) AND m.created_at IS NOT NULL ORDER BY m.created_at DESC LIMIT 15`, ...ids),
-    q.all(`SELECT u.*, p.id AS post_id, p.title AS item_title, p.community_id, p.created_at AS at FROM posts p JOIN users u ON u.id = p.author_id
+    q.all(`SELECT u.*, p.id AS post_id, p.title AS item_title, p.loom_of, p.community_id, p.created_at AS at FROM posts p JOIN users u ON u.id = p.author_id
       WHERE p.community_id IN (${inIds}) AND p.hidden = 0 ORDER BY p.created_at DESC LIMIT 15`, ...ids),
-    q.all(`SELECT u.*, c.body AS item_body, p.id AS post_id, p.title AS item_title, p.community_id, c.created_at AS at FROM comments c
+    q.all(`SELECT u.*, c.body AS item_body, p.id AS post_id, p.title AS item_title, p.loom_of, p.community_id, c.created_at AS at FROM comments c
       JOIN posts p ON p.id = c.post_id JOIN users u ON u.id = c.author_id
       WHERE p.community_id IN (${inIds}) AND c.hidden = 0 ORDER BY c.created_at DESC LIMIT 15`, ...ids),
     q.all(`SELECT u.*, e.id AS event_id, e.title AS item_title, e.community_id, e.created_at AS at FROM events e JOIN users u ON u.id = e.creator_id
@@ -2591,11 +2846,12 @@ app.get('/api/mod/dashboard', requireAuth, async (req, res) => {
     q.all(`SELECT u.*, r.reason, r.target_type, r.community_id, r.created_at AS at FROM reports r JOIN users u ON u.id = r.reporter_id
       WHERE r.community_id IN (${inIds}) ORDER BY r.created_at DESC LIMIT 15`, ...ids),
   ])
+  const titled = await titlesFor([...posts, ...comments].map((r) => r.loom_of), req.userId)
   const item = (type, r, extra) => ({ type, at: r.at, communityId: r.community_id, actor: publicUser(r), ...extra })
   const activity = [
     ...joins.map((r) => item('join', r, {})),
-    ...posts.map((r) => item('post', r, { title: r.item_title, link: `/post/${r.post_id}` })),
-    ...comments.map((r) => item('comment', r, { title: r.item_title, text: r.item_body.slice(0, 120), link: `/post/${r.post_id}` })),
+    ...posts.map((r) => item('post', r, { title: titled(r.item_title, r.loom_of), link: `/post/${r.post_id}` })),
+    ...comments.map((r) => item('comment', r, { title: titled(r.item_title, r.loom_of), text: r.item_body.slice(0, 120), link: `/post/${r.post_id}` })),
     ...events.map((r) => item('event', r, { title: r.item_title, link: `/community/${r.community_id}?tab=events` })),
     ...reports.map((r) => item('report', r, { title: r.reason, text: r.target_type })),
   ].filter((a) => a.at).sort((a, b) => b.at - a.at).slice(0, 25)
@@ -2625,12 +2881,13 @@ app.post('/api/reports/:id/resolve', requireAuth, async (req, res) => {
 app.get('/api/jobs', async (req, res) => {
   const { category, matchMine } = req.query
   let rows
+  // Jobs only: a service is someone offering the same work, not hiring (Nuel, Dec 28).
   if (matchMine === '1' && req.userId) {
     const mySkills = parseJson(req.userRow.job_skills)
     if (!mySkills.length) rows = []
     else {
       const placeholders = mySkills.map(() => '?').join(',')
-      rows = await q.all(`SELECT * FROM jobs WHERE status = 'open' AND ${notBySample('poster_id')} AND category IN (${placeholders}) ORDER BY ${bumpedFirst()}`, ...mySkills)
+      rows = await q.all(`SELECT * FROM jobs WHERE status = 'open' AND ${notBySample('poster_id')} AND category IN (${placeholders}) AND COALESCE(kind, 'job') <> 'service' ORDER BY ${bumpedFirst()}`, ...mySkills)
     }
   } else if (category) {
     rows = await q.all(`SELECT * FROM jobs WHERE status = 'open' AND ${notBySample('poster_id')} AND category = ? ORDER BY ${bumpedFirst()}`, category)
@@ -2677,7 +2934,8 @@ const JOB_ARRANGEMENTS = ['local', 'remote', 'hybrid']
 // email per person per job a day, however often they tap, and 20 a day in all.
 async function tellPoster(job, me, offer = '') {
   const poster = await getUserById(job.poster_id)
-  if (!poster?.email || poster.deleted_at || readSettings(poster).notify.jobs === false) return
+  push(job.poster_id, 'jobs', { title: offer ? 'New offer' : 'Someone is interested', body: `${me.name}: ${job.title}${offer ? ` · ${offer}` : ''}`, link: `/jobs?job=${job.id}`, from: me.id, once: `job:${job.id}:${me.id}${offer ? ':offer' : ''}` })
+  if (!wantsEmail(poster, 'jobs')) return
   if (await guard.eitherBlocked(job.poster_id, me.id)) return
   const day = 24 * 60 * 60 * 1000
   const once = `job-interest:${job.id}:${me.id}${offer ? ':offer' : ''}`
@@ -2688,10 +2946,10 @@ async function tellPoster(job, me, offer = '') {
   const what = job.kind === 'service' ? 'your service' : 'your job'
   const heading = offer ? `${me.name} made an offer on ${what}` : job.kind === 'service' ? `${me.name} is interested in your service` : `${me.name} wants to do your job`
   const mail = noticeEmail({
-    subject: `${heading}: ${job.title}`, name: poster.name, heading,
+    subject: `${heading}: ${job.title}`, name: poster.name, heading, off: offLink(poster.id, 'jobs'),
     paragraphs: [`${heading}, “${job.title}”${offer ? `: ${offer}` : ''}.`, `Open it on voidaj.com in Quick Jobs → My jobs to see who it is${job.kind === 'service' ? '' : ' and hire them'}.`],
   })
-  await guard.sendMail(poster.email, mail.subject, mail.text, mail.html)
+  await guard.sendMail(poster.email, mail.subject, mail.text, mail.html, offHeaders(poster.id, 'jobs'))
 }
 
 // Jobs for ID-checked people only. Paying doesn't skip the check (Nuel, Dec
@@ -2744,7 +3002,7 @@ app.get('/api/pros', async (req, res) => {
   // Anyone who has turned work visibility off is left out of the directory.
   res.json({
     pros: rows
-      .filter((r) => r.id !== req.userId && !readSettings(r).workPrivate)
+      .filter((r) => r.id !== req.userId && !readSettings(r).workPrivate && readSettings(r).show.search)
       .map((r) => ({ ...publicUser(r), jobSkills: parseJson(r.job_skills), jobsDone: done[r.id] || 0 })),
   })
 })
@@ -2867,9 +3125,10 @@ app.patch('/api/voices/:id', requireAuth, async (req, res) => {
 })
 
 app.delete('/api/voices/:id', requireAuth, async (req, res) => {
-  const { changes } = await q.run('DELETE FROM voices WHERE id = ? AND user_id = ?', req.params.id, req.userId)
-  if (!changes) return err(res, 404, 'Profile not found.')
-  res.json({ ok: true })
+  const row = await q.get('SELECT * FROM voices WHERE id = ? AND user_id = ?', req.params.id, req.userId)
+  if (!row) return err(res, 404, 'Profile not found.')
+  const { days } = await deleteProfile(row, req.userId)
+  res.json({ ok: true, days })
 })
 
 // Public view of one voice. Deliberately omits the owner's id, handle and
@@ -2878,6 +3137,7 @@ app.get('/api/v/:handle', async (req, res) => {
   const row = await q.get('SELECT * FROM voices WHERE handle = ?', String(req.params.handle).toLowerCase())
   if (!row) return err(res, 404, 'No profile with that username.')
   const owner = await getUserById(row.user_id)
+  if (!owner || owner.deleted_at || (owner.suspended_at && !req.userRow?.is_admin)) return err(res, 404, 'No profile with that username.')
   const voice = voiceOut(row)
   const resolved = { ...voice.content }
   if (voice.sections.includes('communities') || voice.sections.includes('posts')) {
@@ -2888,7 +3148,7 @@ app.get('/api/v/:handle', async (req, res) => {
     if (voice.sections.includes('communities')) resolved.communities = { list: comms }
     if (voice.sections.includes('posts')) {
       const postRows = ids.length
-        ? await q.all(`SELECT * FROM posts WHERE author_id = ? AND hidden = 0 AND community_id IN (${ids.map(() => '?').join(',')}) ORDER BY created_at DESC LIMIT 5`, row.user_id, ...ids)
+        ? await q.all(`SELECT * FROM posts WHERE author_id = ? AND hidden = 0 AND community_id IN (${ids.map(() => '?').join(',')}) AND ${visibleSql()} ORDER BY created_at DESC LIMIT 5`, row.user_id, ...ids, ...viewerArgs(req.userId))
         : []
       resolved.posts = { list: await Promise.all(postRows.map((p) => serializePost(p, req.userId))) }
     }
@@ -2914,9 +3174,10 @@ async function messageContext(raw, other) {
     return j && { kind, id: j.id, title: j.title, sub: [j.budget, j.area || j.city].filter(Boolean).join(' · '), category: j.category, link: `/jobs?job=${j.id}` }
   }
   if (kind === 'post') {
-    const p = await q.get(`SELECT id, title, body, media FROM posts WHERE id = ? AND hidden = 0 AND ${NOT_FOLLOWERS_ONLY}`, id)
+    const p = await q.get(`SELECT id, title, body, media, loom_of FROM posts WHERE id = ? AND hidden = 0 AND ${NOT_FOLLOWERS_ONLY} AND ${openSql()}`, id, ...openArgs(''))
     const img = p && parseJson(p.media).find((m) => m.kind === 'image' && !String(m.src).startsWith('data:'))
-    return p && { kind, id: p.id, title: clip(p.title || p.body, 80), sub: 'Post', image: img?.src || '', link: `/post/${p.id}` }
+    const title = p && (await titlesFor([p.loom_of], ''))(p.title, p.loom_of)
+    return p && { kind, id: p.id, title: clip(title || p.body, 80), sub: 'Post', image: img?.src || '', link: `/post/${p.id}` }
   }
   if (kind === 'community') {
     const c = await q.get('SELECT id, name, cover FROM communities WHERE id = ?', id)
@@ -2951,6 +3212,21 @@ async function markOldStatuses(messages) {
   const live = new Set((await q.all('SELECT id FROM statuses WHERE id = ANY(?) AND expires_at > ?', ids, now())).map((x) => x.id))
   return messages.map((m) => (m.context?.kind === 'status' && !live.has(m.context.id) ? { ...m, context: { ...m.context, expired: true } } : m))
 }
+// A card about a post keeps a copy of its title. Whoever is reading sees the
+// words only while they can still open the post, and, on a loom, the post it
+// spreads. `list` is anything with a `context`: messages or conversations.
+async function freshPostCards(list, userId) {
+  const ids = [...new Set(list.filter((m) => m.context?.kind === 'post').map((m) => m.context.id))]
+  if (!ids.length) return list
+  const rows = await q.all(`SELECT id, title, body, loom_of FROM posts WHERE id IN (${ids.map(() => '?').join(', ')}) AND COALESCE(hidden, 0) = 0 AND ${visibleSql()}`, ...ids, ...viewerArgs(userId))
+  const titled = await titlesFor(rows.map((p) => p.loom_of), userId)
+  const open = new Map(rows.map((p) => [p.id, String(titled(p.title, p.loom_of) || p.body || '').trim().slice(0, 80)]))
+  return list.map((m) => {
+    if (m.context?.kind !== 'post') return m
+    const context = open.has(m.context.id) ? { ...m.context, title: open.get(m.context.id) } : { kind: 'post', id: m.context.id, title: 'a post that isn’t available', sub: '', image: '', link: '', expired: true }
+    return { ...m, context }
+  })
+}
 async function statusContext(id) {
   const st = await q.get('SELECT id, user_id, image, text, video FROM statuses WHERE id = ?', id)
   if (!st) return null
@@ -2969,7 +3245,7 @@ app.get('/api/messages', requireAuth, async (req, res) => {
     FROM dm_messages WHERE (from_id = ? OR to_id = ?) AND ${SEEN_DM} GROUP BY 1 ORDER BY last_at DESC
   `, req.userId, req.userId, req.userId, req.userId, req.userId, req.userId)
   const seen = [req.userId, req.userId, req.userId]
-  const [blockedSet, prefs] = await Promise.all([guard.blockedIds(req.userId).then((l) => new Set(l)), prefsFor(req.userId, 'dm')])
+  const [blockedSet, prefs, quiet] = await Promise.all([guard.blockedIds(req.userId).then((l) => new Set(l)), prefsFor(req.userId, 'dm'), quietIds(req.userId)])
   const conversations = (await Promise.all(rows.map(async (r) => {
     const other = publicUser(await getUserById(r.other_id))
     // Counted before the last message is read: one arriving in between is then
@@ -2988,10 +3264,10 @@ app.get('/api/messages', requireAuth, async (req, res) => {
     return {
       other, blocked: blockedSet.has(r.other_id), lastMessage: lastLine(last), lastAt: last?.created_at ?? r.last_at, unread: blockedSet.has(r.other_id) ? 0 : unread,
       context: origin ? parseJson(origin.context, null) : null, request: !replied,
-      ...prefView(prefs.get(r.other_id), last?.created_at ?? r.last_at),
+      ...prefView(prefs.get(r.other_id), last?.created_at ?? r.last_at), ...(quiet.has(r.other_id) ? { muted: true } : {}),
     }
   }))).filter((c) => c.other)
-  res.json({ conversations })
+  res.json({ conversations: await freshPostCards(conversations, req.userId) })
 })
 
 // Disappearing messages: one timer per pair of people (Nuel, Dec 20).
@@ -3024,7 +3300,10 @@ app.get('/api/messages/:userId', requireAuth, async (req, res) => {
     q.get('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', req.userId, other.id),
     q.get('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', other.id, req.userId),
   ])
-  res.json({ other: publicUser(other), messages: await markOldStatuses(await withExtras('dm', rows, rows.map(serializeDm), req.userId)), blocked: !!byMe, blockedYou: !!byThem, vanish: await vanishFor(req.userId, other.id) })
+  // Read receipts: off for either of you, and neither sees them.
+  const receipts = readSettings(other).show.receipts && readSettings(req.userRow).show.receipts
+  const said = rows.map(serializeDm).map((m) => (receipts || m.fromId !== req.userId ? m : { ...m, read: false }))
+  res.json({ other: publicUser(other), messages: await freshPostCards(await markOldStatuses(await withExtras('dm', rows, said, req.userId)), req.userId), blocked: !!byMe, blockedYou: !!byThem, vanish: await vanishFor(req.userId, other.id) })
 })
 
 // Chat info: the photos, videos, voice notes and links in one conversation.
@@ -3061,6 +3340,7 @@ app.post('/api/messages/:userId', requireAuth, async (req, res) => {
   let media
   try { media = await cleanMedia(req.body?.media, req.userId, 'messages') } catch (e) { return err(res, 400, e.message) }
   if (!body && !media.length) return err(res, 400, 'Write something first.')
+  if (isAway(other)) return err(res, 404, `${other.name} isn’t available right now.`)
   if (await guard.eitherBlocked(req.userId, other.id)) return err(res, 403, `You can’t message ${other.name}.`)
   if (!(await guard.writeGuard(req, res))) return
   if (!textAllowed(res, body)) return
@@ -3085,8 +3365,9 @@ app.post('/api/messages/:userId', requireAuth, async (req, res) => {
   await q.run('INSERT INTO dm_messages (id, from_id, to_id, body, media, context, created_at, expires_at, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     id, req.userId, other.id, body, JSON.stringify(media), context ? JSON.stringify(context) : '', sentAt, vanish ? sentAt + vanish * 1000 : null, replyTo)
   await countEnquiry(context)
+  if (!(await prefsFor(other.id, 'dm')).get(req.userId)?.muted) push(other.id, 'messages', { title: req.userRow.name, body: vanish ? 'Sent you a disappearing message' : body || 'Sent you something', link: `/chats?dm=${req.userId}`, from: req.userId, tag: `dm-${req.userId}` })
   const saved = await q.get('SELECT * FROM dm_messages WHERE id = ?', id)
-  res.json({ message: (await withExtras('dm', [saved], [serializeDm(saved)], req.userId))[0] })
+  res.json({ message: (await freshPostCards(await withExtras('dm', [saved], [serializeDm(saved)], req.userId), req.userId))[0] })
 })
 
 // ── Group chats ─────────────────────────────────────────────────────
@@ -3172,7 +3453,7 @@ app.post('/api/chats/:id/members', requireAuth, async (req, res) => {
   if (!other || other.deleted_at || other.suspended_at) return err(res, 404, 'Person not found.')
   if (await guard.eitherBlocked(req.userId, other.id)) return err(res, 403, `You can’t add ${other.name}.`)
   if (guard.confirmRequired() && !req.userRow.email_confirmed_at && !req.userRow.is_seed) return err(res, 403, 'Confirm your email first. We sent a code to your inbox.')
-  const no = await cantReach(other, req.userId)
+  const no = await cantReach(other, req.userId) || await refusal(other, req.userId, 'invites')
   if (no) return err(res, 403, no)
   if (!(await guard.writeGuard(req, res))) return
   await q.run('INSERT INTO chat_members (chat_id, user_id, created_at, added_by) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', chat.id, other.id, now(), req.userId)
@@ -3228,6 +3509,9 @@ app.post('/api/chats/:id/messages', requireAuth, async (req, res) => {
   const id = uid('gm')
   const replyTo = await replyTarget('group', req.body?.replyTo, { chatId: chat.id })
   await q.run('INSERT INTO chat_messages (id, chat_id, sender_id, body, media, created_at, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?)', id, req.params.id, req.userId, body, JSON.stringify(media), now(), replyTo)
+  // A community's own chat can be hundreds of people talking: only groups.
+  if (!chat.community_id) pushAll('SELECT user_id FROM chat_members WHERE chat_id = ? AND user_id <> ?', [chat.id, req.userId], 'messages', { title: chat.name, body: `${req.userRow.name}: ${body || 'sent something'}`, link: `/chats?tab=groups&chat=${chat.id}`, from: req.userId, tag: `gc-${chat.id}` },
+    async (userId) => (await prefsFor(userId, 'group')).get(chat.id)?.muted)
   const saved = await q.get('SELECT * FROM chat_messages WHERE id = ?', id)
   res.json({ message: (await withExtras('group', [saved], [await serializeChatMessage(saved)], req.userId))[0] })
 })
@@ -3285,6 +3569,8 @@ app.get('/api/ads', async (req, res) => {
           : a.reach === 'country' ? !!me && same(a.country, me.country || 'NG')
             : true))
   }
+  // Someone who switched local adverts off only gets the ones for everyone.
+  if (req.userRow && !readSettings(req.userRow).show.localAds) rows = rows.filter((a) => !['city', 'region', 'country', 'local'].includes(a.reach))
   // The biggest first. Members whose plan shows fewer adverts get no pop-up.
   const RANK = { premium: 0, basic: 2 }
   rows.sort((a, b) => (RANK[a.size] ?? 1) - (RANK[b.size] ?? 1))
@@ -3306,6 +3592,14 @@ liveRoutes(app, { uid })
 mapRoutes(app, { requireAdmin })
 footerRoutes(app, { requireAdmin })
 paySafetyRoutes(app, { requireAdmin, notice })
+siteRoutes(app, { err, requireAdmin })
+privacyRoutes(app, { err })
+handoverRoutes(app, { err, requireAdmin })
+mailingRoutes(app, { err, requireAdmin })
+askRoutes(app, { err, requireAdmin })
+journeyRoutes(app, { err, requireAdmin })
+noteRoutes(app, { err, requireAdmin })
+alertRoutes(app, { err, requireAdmin, notificationsFor, notice })
 
 // ── Business on VOIDAJ (server/business.js) ──────────────────────────
 businessRoutes(app)
@@ -3323,6 +3617,9 @@ previewRoutes(app)
 // Attachments on a report: only files we stored (photos, voice notes).
 const cleanMediaLinks = (list) => (Array.isArray(list) ? list : []).filter((m) => m && isStoredLink(m.src) && ['image', 'audio'].includes(m.kind))
   .slice(0, 3).map((m) => ({ kind: m.kind, type: String(m.type || '').slice(0, 40), src: m.src, ...(m.duration ? { duration: Math.round(Number(m.duration) * 10) / 10 } : {}) }))
+accountCareRoutes(app, { err, requireAdmin, audit, erase: eraseAccount, isFounder })
+enforcementRoutes(app, { err, requireAdmin, audit })
+emailChoiceRoutes(app)
 dec18Routes(app, { err, requireAdmin, cleanMediaLinks })
 globeRoutes(app)
 registerUsernameAdmin(app)
@@ -3335,8 +3632,18 @@ registerUsernameAdmin(app)
 // something a passer-by should be able to trigger. Without the key nothing
 // leaves the server and the local keyword engine answers instead.
 app.post('/api/companion', requireAuth, async (req, res) => {
-  const message = (req.body?.message || '').toString()
+  // A question, not a book: a very long one costs as much as many.
+  const message = (req.body?.message || '').toString().slice(0, 1000)
   if (!message.trim()) return err(res, 400, 'Ask me something.')
+  const key = `companion:${req.userId}`
+  const limit = guard.LIMITS.companion
+  const full = `That’s ${limit.max} questions in a day. Ask the Companion again tomorrow.`
+  if (await guard.over(key, limit)) return err(res, 429, full)
+  if (guard.limitsOn()) {
+    await guard.record(key)
+    // Checked again once counted, so many sent at once can't all get through.
+    if (await guard.over(key, { ...limit, max: limit.max + 1 })) return err(res, 429, full)
+  }
   const reply = await companionReply(message, req.userRow)
   res.json(reply)
 })

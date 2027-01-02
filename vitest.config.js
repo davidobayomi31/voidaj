@@ -63,6 +63,10 @@ export default defineConfig({
             // test/payments.test.js sets its own fake one.
             PAYSTACK_SECRET_KEY: '',
             ELEVENLABS_API_KEY: '',
+            // Nor may real live-room or phone-notification keys: tests that
+            // want those set their own.
+            LIVEKIT_URL: '', LIVEKIT_API_KEY: '', LIVEKIT_API_SECRET: '',
+            VAPID_PUBLIC_KEY: '', VAPID_PRIVATE_KEY: '',
             SUPABASE_URL: '',
             SUPABASE_SERVICE_ROLE_KEY: '',
           },

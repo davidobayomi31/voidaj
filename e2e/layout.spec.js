@@ -13,82 +13,9 @@
 //      a pop-up is above everything, and no button or words sit on other words.
 // All problems on all screens are listed together, so one run shows them.
 import { test, expect, quickAccount, unique } from './helpers.js'
-import { overlapProblems } from '../scripts/layout-check.mjs'
+import { overflowProblems, overlapProblems, squeezedProblems } from '../scripts/layout-check.mjs'
 
-const layoutProblems = async (page) => [...await overflowProblems(page), ...await page.evaluate(overlapProblems, {})]
-
-async function overflowProblems(page) {
-  return page.evaluate(() => {
-    const vw = document.documentElement.clientWidth
-    const out = []
-    const name = (el) => {
-      let s = el.tagName.toLowerCase()
-      if (el.id) s += `#${el.id}`
-      const cls = [...el.classList].slice(0, 3).join('.')
-      if (cls) s += `.${cls}`
-      const label = el.getAttribute('aria-label') || el.getAttribute('placeholder') || (el.innerText || '').trim().slice(0, 30)
-      return label ? `${s} "${label.replace(/\s+/g, ' ')}"` : s
-    }
-    const shown = (el) => {
-      const r = el.getBoundingClientRect()
-      if (r.width < 2 || r.height < 2) return false
-      const cs = getComputedStyle(el)
-      if (cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) === 0) return false
-      if (el.closest('[aria-hidden="true"], .auth-trap, .sr-only, .visually-hidden')) return false
-      return true
-    }
-    // Something between the element and the page scrolls or clips sideways.
-    const clippedSideways = (el) => {
-      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
-        const ox = getComputedStyle(p).overflowX
-        if (ox !== 'visible') return p
-      }
-      return null
-    }
-    const inSwipeRow = (el) => {
-      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
-        if (['auto', 'scroll'].includes(getComputedStyle(p).overflowX)) return true
-      }
-      return false
-    }
-    const all = [...document.body.querySelectorAll('*')]
-    // 1. Past the screen's edges.
-    if (document.documentElement.scrollWidth > vw + 1) out.push(`the page scrolls sideways (${document.documentElement.scrollWidth}px wide on a ${vw}px screen)`)
-    for (const el of all) {
-      if (!shown(el)) continue
-      const cs = getComputedStyle(el)
-      if (cs.position === 'fixed' && el.getBoundingClientRect().right > vw + 1 && cs.transform !== 'none') continue // a sheet sliding in or out
-      const r = el.getBoundingClientRect()
-      if (r.right <= vw + 1 && r.left >= -1) continue
-      // Inside a row that swipes sideways (cards, chips, photos): fine, as
-      // long as the row itself stays on the screen (it's checked on its own).
-      if (inSwipeRow(el)) continue
-      const clip = clippedSideways(el)
-      if (clip) {
-        const c = clip.getBoundingClientRect()
-        if (c.right <= vw + 1 && c.left >= -1) continue // clipped inside the screen on purpose
-      }
-      out.push(`${name(el)} runs past the screen edge (${Math.round(r.left)} to ${Math.round(r.right)} on a ${vw}px screen)`)
-    }
-    // 2. Out of its form, sheet, dialog or card.
-    const holders = 'form, [role="dialog"], [role="alertdialog"], .modal-card, .sheet, .card, .feed-composer, .event-form'
-    for (const el of document.body.querySelectorAll('input, select, textarea, button, .job-form-row, .ef-field')) {
-      if (!shown(el)) continue
-      const holder = el.parentElement?.closest(holders)
-      if (!holder || !shown(holder)) continue
-      if (getComputedStyle(holder).overflowX !== 'visible' && holder.scrollWidth > holder.clientWidth + 1) {
-        out.push(`${name(holder)} scrolls sideways because of ${name(el)}`)
-        continue
-      }
-      const r = el.getBoundingClientRect()
-      const h = holder.getBoundingClientRect()
-      if (r.right > h.right + 1 || r.left < h.left - 1) {
-        out.push(`${name(el)} sticks out of ${name(holder)} by ${Math.round(Math.max(r.right - h.right, h.left - r.left))}px`)
-      }
-    }
-    return [...new Set(out)].slice(0, 15)
-  })
-}
+const layoutProblems = async (page) => [...await page.evaluate(overflowProblems), ...await page.evaluate(overlapProblems, {}), ...await page.evaluate(squeezedProblems)]
 
 async function settle(page) {
   await page.waitForLoadState('networkidle').catch(() => {})
@@ -105,7 +32,7 @@ async function settle(page) {
 
 const SIGNED_OUT = ['/home', '/auth', '/auth?mode=login', '/terms', '/privacy', '/about', '/explore', '/events', '/communities', '/jobs']
 const SIGNED_IN = ['/home', '/explore', '/communities', '/events', '/jobs', '/services', '/businesses', '/map', '/accessibility', '/drafts', '/chats', '/notifications',
-  '/settings', '/profile/me', '/badges', '/saved', '/communities/new', '/business/new', '/add', '/id', '/activity', '/tickets', '/adverts', '/settings/plan']
+  '/settings', '/profile/me', '/badges', '/saved', '/communities/new', '/business/new', '/add', '/id', '/activity', '/tickets', '/adverts', '/adverts/new', '/settings/plan']
 const SHEETS = [
   { name: 'new post', open: async (page) => { await page.goto('/home'); await page.getByRole('button', { name: /What.s happening in/ }).click() } },
   { name: 'new post (Hub)', open: async (page) => { await page.goto('/add?pick=post') } },

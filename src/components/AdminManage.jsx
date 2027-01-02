@@ -30,7 +30,7 @@ export async function removePlace(kind, item) {
   const reason = askReason(`${kind === 'communities' ? 'deleting' : 'taking down'} “${item.name}”`)
   if (!reason) return false
   const sure = await askConfirm(kind === 'communities'
-    ? { title: `Delete ${item.name}?`, body: 'Its posts, chat, events and members are removed for everyone. This can’t be undone. To stop it for now, suspend it instead.', confirm: 'Delete community', danger: true }
+    ? { title: `Delete ${item.name}?`, body: 'Its posts, chat, events and members are removed for everyone. For a while you can put it back from Safety → Deleted.', confirm: 'Delete community', danger: true }
     : { title: `Take down ${item.name}?`, body: 'It disappears from every list and its page closes.', confirm: 'Take it down', danger: true })
   if (!sure) return false
   if (kind === 'communities') await api.deleteCommunity(item.id, reason)

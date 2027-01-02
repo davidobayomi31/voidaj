@@ -78,13 +78,14 @@ describe('loom', () => {
 describe('account data export', () => {
   it('includes your data but never your password hash, session version or provider ids', async () => {
     const me = await signUp('Exporter')
+    await request(app).post('/api/auth/forgot').send({ email: me.email })
     await me.agent.post('/api/posts').send({ audience: 'public', body: 'in my export' })
     const res = await me.agent.get('/api/me/export')
     expect(res.status).toBe(200)
     expect(res.headers['content-disposition']).toMatch(/attachment; filename="voidaj-data-/)
     expect(res.body.account.email).toBe(me.email)
     expect(res.body.posts.map((p) => p.body)).toContain('in my export')
-    for (const secret of ['password_hash', 'token_version', 'google_sub', 'apple_sub']) {
+    for (const secret of ['password_hash', 'token_version', 'google_sub', 'apple_sub', 'email_code', 'email_code_expires', 'email_code_tries', 'reset_code', 'reset_code_expires', 'reset_code_tries']) {
       expect(res.body.account).not.toHaveProperty(secret)
     }
   })

@@ -12,6 +12,8 @@ import { useSeo, isSampleId } from '../seo.js'
 import { useCommunities, findCommunity, setCommunityCover, refreshCommunities } from '../communities.js'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
+import { MuteToggle } from '../components/Alerts.jsx'
+import { HandOver } from '../components/HandOver.jsx'
 import { Icon } from '../components/Icons.jsx'
 import { Avatar, EventCard, FavoriteButton } from '../components/bits.jsx'
 import { LiveTab, LiveBadge } from '../components/Live.jsx'
@@ -31,7 +33,7 @@ import { MentionTextarea } from '../components/Mentions.jsx'
 
 export default function Community() {
   const { id } = useParams()
-  const { user, profile, joinCommunity, leaveCommunity } = useApp()
+  const { user, profile, joinCommunity, leaveCommunity, saveProfile } = useApp()
   const [params, setParams] = useSearchParams()
   const tabFromUrl = () => (['chat', 'live', 'events', 'media', 'about', 'members', 'manage'].includes(params.get('tab')) ? params.get('tab') : 'feed')
   const [tab, setTabState] = useState(tabFromUrl)
@@ -80,11 +82,11 @@ export default function Community() {
   useEffect(() => { setPaused(''); if (loaded && !known) api.getCommunity(id).catch((e) => { if (e.status === 403) setPaused(e.message) }) }, [id, known, loaded])
   useSeo(community ? { title: community.name, description: community.tagline || community.description, noindex: isSampleId(community.id) || !!creator?.sample } : {})
 
-  useEffect(() => { if (known) api.listPosts({ community: id }).then(setPosts).catch(() => setPosts([])) }, [id, known])
+  useEffect(() => { if (known) api.listPosts({ community: id }).then(setPosts).catch(() => setPosts([])) }, [id, known, profile.communities.length])
   useEffect(() => { if (known) api.communityMembers(id).then(setPeople).catch(() => setPeople({ members: [], limited: false })) }, [id, known, profile.communities.length])
   useEffect(() => { if (known) api.getCommunityLive(id).then((d) => setLive(d.stream)).catch(() => {}) }, [id, known])
   useEffect(() => { if (known) api.getCommunity(id).then(setMeta).catch(() => {}) }, [id, known])
-  useEffect(() => { api.listEvents({ community: id }).then(setMadeEvents).catch(() => setMadeEvents([])) }, [id])
+  useEffect(() => { api.listEvents({ community: id }).then(setMadeEvents).catch(() => setMadeEvents([])) }, [id, profile.communities.length])
   useEffect(() => {
     if (meta?.createdBy) api.getUser(meta.createdBy).then(setCreator).catch(() => {})
   }, [meta?.createdBy])
@@ -116,6 +118,8 @@ export default function Community() {
   const tabs = [['feed', 'Feed'], ['chat', 'Chat'], ['live', 'Live'], ['events', 'Events'], ['media', 'Media'], ['about', 'About'], ...(tab === 'members' ? [['members', 'Members']] : []), ...(isMod ? [['manage', 'Manage']] : [])]
 
   const canPost = joined && (!meta?.staffPosts || isMod)
+  // A private community's posts are for its members (server/post-access.js).
+  const locked = !!meta?.needsApproval && !joined && !user?.isAdmin
   // On a phone this is the About tab; on a computer it sits beside the posts.
   const about = (
     <div className="cm-about-cards">
@@ -225,6 +229,7 @@ export default function Community() {
                 <span className="more-menu card" role="menu" onKeyDown={(e) => { if (e.key === 'Escape') setMore(false) }}>
                   <FavoriteButton label item={{ kind: 'community', id: community.id, title: community.name, subtitle: community.tagline, href: `/community/${community.id}` }} />
                   <button type="button" role="menuitem" onClick={() => { setMore(false); setTab('members') }}><Icon name="users" size={14} /> Members</button>
+                  {joined && <MuteToggle what="communities" id={community.id} user={user} saveProfile={saveProfile} className="" />}
                   {joined && myRole !== 'owner' && <button type="button" role="menuitem" className="danger" onClick={async () => { setMore(false); if (await askConfirm({ title: `Leave ${community.name}?`, body: meta?.needsApproval ? 'New members need approval here, so you’d have to ask again to rejoin.' : 'You can rejoin any time.', confirm: 'Leave', danger: true })) leaveCommunity(community.id) }}><Icon name="log-out" size={14} /> Leave</button>}
                 </span>
               </>
@@ -282,7 +287,7 @@ export default function Community() {
                   <select value={order} onChange={(e) => setOrder(e.target.value)} aria-label="Order"><option value="latest">Latest</option><option value="top">Most popular</option></select>
                 </div>
               )}
-              {posts.length === 0 ? <p className="meta-dim empty-note">No posts yet. Start the first one.</p> : feed.length === 0 && <p className="meta-dim empty-note">Nothing like that here yet.</p>}
+              {posts.length === 0 ? <p className="meta-dim empty-note">{locked ? 'Only members can see the posts here.' : 'No posts yet. Start the first one.'}</p> : feed.length === 0 && <p className="meta-dim empty-note">Nothing like that here yet.</p>}
               {feed.map((p) => <FeedPost key={p.id} post={p} role={roleFor(p.author.id)} />)}
             </div>
           )}
@@ -295,7 +300,7 @@ export default function Community() {
                 </Link>
               ))}
             </div>
-          ) : <p className="meta-dim empty-note">Photos and videos from posts show up here.</p>)}
+          ) : <p className="meta-dim empty-note">{locked ? 'Only members can see the photos and videos here.' : 'Photos and videos from posts show up here.'}</p>)}
 
           {tab === 'about' && about}
 
@@ -311,7 +316,7 @@ export default function Community() {
               )}
               <div className="card-grid two">
                 {events.length ? events.map((e) => <EventCard key={e.id} event={e} />)
-                  : <p className="meta-dim">No upcoming events yet — be the first to plan one.</p>}
+                  : <p className="meta-dim">{locked ? 'Only members can see the events here.' : 'No upcoming events yet — be the first to plan one.'}</p>}
               </div>
             </div>
           )}
@@ -494,7 +499,7 @@ function OwnerTools({ community, role, meta, setMeta }) {
     try { setMeta(await api.communitySettings(community.id, { [key]: value })) } catch (e) { alert(e.message) } finally { setBusy(false) }
   }
   const remove = async () => {
-    if (!(await askConfirm({ title: `Delete ${community.name}?`, body: 'Its posts, chat, events and members are removed for everyone. This can’t be undone.', confirm: 'Delete community', danger: true }))) return
+    if (!(await askConfirm({ title: `Delete ${community.name}?`, body: 'Its posts, chat, events and members are removed for everyone. You can get it all back for a while in Settings → Data.', confirm: 'Delete community', danger: true }))) return
     try { await api.deleteCommunity(community.id); await refreshCommunities(); await refreshMe(); navigate('/communities?tab=mine', { replace: true }) } catch (e) { alert(e.message) }
   }
 
@@ -510,7 +515,7 @@ function OwnerTools({ community, role, meta, setMeta }) {
         )}
       </div>
       {!meta?.needsApproval && !requests?.length
-        ? <p className="meta-dim">Anyone can join right now.{canSwitch ? ' Tick “Approve new members” to check people first.' : ''}</p>
+        ? <p className="meta-dim">Anyone can join right now.{canSwitch ? ' Tick “Approve new members” to check people first and show posts to members only.' : ''}</p>
         : requests === null ? <p className="meta-dim">Loading…</p>
         : requests.length === 0 ? <p className="meta-dim">No one is waiting.</p>
         : (
@@ -537,10 +542,16 @@ function OwnerTools({ community, role, meta, setMeta }) {
         </div>
       )}
       {role === 'owner' && (
+        <>
         <div className="owner-danger">
-          <span><b>Delete community</b><em>Removes it for everyone. Can’t be undone.</em></span>
+          <span><b>Hand over community</b><em>Give it to someone else. They have to say yes.</em></span>
+          <HandOver kind="community" id={community.id} name={community.name} />
+        </div>
+        <div className="owner-danger">
+          <span><b>Delete community</b><em>Removes it for everyone. You can get it back for a while in Settings → Data.</em></span>
           <button type="button" className="btn danger small" onClick={remove}><Icon name="trash" size={14} /> Delete</button>
         </div>
+        </>
       )}
     </section>
   )

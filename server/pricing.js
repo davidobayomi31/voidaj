@@ -13,8 +13,8 @@
 // PAYSTACK_SECRET_KEY is set. Elsewhere the price shows with no way to buy.
 //
 // What each plan gives is in server/plans.js. A plan, or extra room, is
-// paid for a month or a year at a time and simply ends; the card
-// isn't kept and nobody is charged again without asking. Paying never makes
+// paid for a month or a year at a time and simply ends, unless they ticked
+// automatic renewal (server/plan-money.js); nobody is charged without asking. Paying never makes
 // anyone "verified": a plan adds a Pro or Prime badge, a different mark.
 import { AD_SIZES, AD_SETTINGS, cleanAdSettings } from './ad-sizes.js'
 import crypto from 'crypto'
@@ -24,10 +24,13 @@ import { baseUrl } from './social.js'
 import * as guard from './guard.js'
 import { noticeEmail } from './email-templates.js'
 import { BUYS, BUY_AGAIN, BUY_DAYS, DEFAULTS, ENTITLEMENTS, GROUPS, ROOM, catalogue, entitlementsFor, planOf, usageOf, cleanBuys, cleanGives, cleanRoom, forgetPlans } from './plans.js'
+import { useCredit, giveBack } from './journey-credits.js'
 import { FREE_UNTIL_SAVED, PRICE_LIST } from './price-list.js'
 import { CURRENCIES, cleanCurrency, currencyOf, priceText } from './countries.js'
-import { activeAddons, activePlan, addPlanTime } from './plan-time.js'
-import { checkPurchase } from './pay-safety.js'
+import { activeAddons, activePlan } from './plan-time.js'
+import { switchedOff } from './site-switches.js'
+import { beingCharged, cardLine, codeFor, codePaid, creditFor, dropHold, givePlan, myRenewal, planMoneyRoutes, renewPlans, renewalAgreed, renewalWords, spendCode, stopRenewal } from './plan-money.js'
+import { checkPurchase, paySafety } from './pay-safety.js'
 import { paymentsReady, parseAmount, paystackFee, paystack, onSettle, onCron } from './payments.js'
 
 const now = () => Date.now()
@@ -122,19 +125,27 @@ export async function ticketShare(subtotal, ev) {
 // ── Buying ───────────────────────────────────────────────────────────
 // One row per checkout. What the purchase is for happens in `fulfil`, in the
 // same transaction that marks it paid, so it can't be paid and not given, or
-// given twice when Paystack repeats itself.
+// given twice when Paystack repeats itself. `fulfil` gives back false when
+// there's nothing left to give, and the money is then marked to go back.
+// `after` runs once that's saved, and again by the hourly job if it failed, so
+// it has to be safe to repeat.
 const FULFIL = {}
 const AFTER = {}
-export function sells(kind, { fulfil, after }) { FULFIL[kind] = fulfil; if (after) AFTER[kind] = after }
+const LOCK = {}
+export function sells(kind, { fulfil, after, lock }) { FULFIL[kind] = fulfil; if (after) AFTER[kind] = after; if (lock) LOCK[kind] = lock }
 
 export async function checkout(req, { kind, itemId = '', payeeId = null, amount, fee = 0, share = 0, currency = 'NGN', meta = {}, back, subaccount, label, runner }) {
   if (!chargeable(currency)) throw Object.assign(new Error('You can’t pay in your currency yet.'), { status: 503 })
   if (!req.userRow.email) throw Object.assign(new Error('Add an email address to your account first.'), { status: 400 })
+  const code = req.body?.code && ['plan', 'addon', 'slot'].includes(kind) ? await codeFor(req.userRow, req.body.code, { kind, itemId, amount, currency }) : null
+  if (code) { amount -= code.off; meta = { ...meta, code: { id: code.id, code: code.code, off: code.off } } }
   await checkPurchase(req.userRow, { kind, itemId, amount, currency, label })
   const id = uid('buy')
   const reference = uid('vjb')
-  await (runner || q).run(`INSERT INTO purchases (id, reference, user_id, payee_id, kind, item_id, amount, fee, share, currency, status, label, meta, created_at)
+  const write = (t) => t.run(`INSERT INTO purchases (id, reference, user_id, payee_id, kind, item_id, amount, fee, share, currency, status, label, meta, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`, id, reference, req.userId, payeeId, kind, itemId, amount, fee, share, currency, String(label || '').slice(0, 160), JSON.stringify(meta), now())
+  if (code) await transaction(async (t) => { await code.hold(t, id); await write(t) })
+  else await write(runner || q)
   return { id, start: async () => {
     try {
       const d = await paystack('/transaction/initialize', {
@@ -151,6 +162,7 @@ export async function checkout(req, { kind, itemId = '', payeeId = null, amount,
       return { url: d.authorization_url, total: amount + fee + share }
     } catch (e) {
       await q.run("UPDATE purchases SET status = 'failed' WHERE id = ? AND status = 'pending'", id)
+      if (code) await dropHold(id)
       throw Object.assign(new Error(e.message), { status: 502 })
     }
   } }
@@ -163,13 +175,35 @@ async function settlePurchase(reference, data) {
   if (!p) return null
   const total = Number(p.amount) + Number(p.fee) + Number(p.share)
   const base = { kind: p.kind, userId: p.user_id, itemId: p.item_id }
-  if (p.status === 'paid') return { ...base, ok: true }
-  if (data?.status !== 'success' || Number(data.amount) !== total || String(data.currency || 'NGN').toUpperCase() !== p.currency) return { ...base, ok: false }
+  if (p.status === 'refund_due') return { ...base, ok: false, soldOut: true }
   const meta = JSON.parse(p.meta || '{}')
+  const finish = async () => {
+    try {
+      await AFTER[p.kind]?.(p, meta, data)
+      await q.run('UPDATE purchases SET after_due = 0 WHERE id = ?', p.id)
+    } catch (e) { console.error('[purchase] after', p.reference, e.message) }
+  }
+  if (p.status === 'paid') {
+    if (p.after_due && data?.status === 'success') await finish()
+    return { ...base, ok: true }
+  }
+  if (data?.status !== 'success' || Number(data.amount) !== total || String(data.currency || 'NGN').toUpperCase() !== p.currency) return { ...base, ok: false }
+  let codeFirst = true
+  let gone = false
   const first = await transaction(async (t) => {
-    const r = await t.run("UPDATE purchases SET status = 'paid', paid_at = ?, card_country = ? WHERE id = ? AND status <> 'paid'", now(), String(data.authorization?.country_code || '').slice(0, 2).toUpperCase(), p.id)
-    if (!r.changes) return false
-    await FULFIL[p.kind](t, p, meta)
+    await LOCK[p.kind]?.(t, p)
+    const was = (await t.get('SELECT status FROM purchases WHERE id = ? FOR UPDATE', p.id)).status
+    if (was === 'paid' || was === 'refund_due') return false
+    await t.run("UPDATE purchases SET status = 'paid', paid_at = ?, card_country = ?, after_due = ? WHERE id = ?", now(), String(data.authorization?.country_code || '').slice(0, 2).toUpperCase(), AFTER[p.kind] ? 1 : 0, p.id)
+    if (await FULFIL[p.kind](t, { ...p, was }, meta) === false) {
+      gone = true
+      await t.run("UPDATE purchases SET status = 'refund_due', after_due = 0 WHERE id = ?", p.id)
+      // Shows in Admin → Job disputes → Payment checks until someone has looked.
+      await t.run('INSERT INTO risk_flags (id, user_id, other_id, kind, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)', uid('rf'), p.user_id, p.payee_id, 'sold_out',
+        `${priceText(total, p.currency)} arrived for ${p.label} after the places had gone (reference ${p.reference}). No ticket was issued. Refund it in the Paystack dashboard.`, now())
+      return true
+    }
+    if (meta.code) codeFirst = await spendCode(t, p, meta.code)
     // The founders' books: what VOIDAJ earned and what Paystack took. A
     // ticket's price is the host's money, so only VOIDAJ's share counts.
     const earned = p.kind === 'ticket' ? Number(p.share) : Number(p.amount)
@@ -180,6 +214,16 @@ async function settlePurchase(reference, data) {
     if (earned > 0 && p.kind !== 'ticket') await add(`fee-${p.id}`, 'expense', 'payment_fees', Number(data.fees) > 0 ? Number(data.fees) : paystackFee(total), `Paystack fee, ${p.reference}`)
     return true
   })
+  if (gone) {
+    const buyer = first && await getUserById(p.user_id)
+    if (first) guard.sendMail(teamEmail(), `Refund needed: ${p.label}`, `A ticket payment of ${priceText(total, p.currency)} arrived after the places had gone (reference ${p.reference}). No ticket was issued.\n\nRefund it in the Paystack dashboard. It’s listed in Admin → Job disputes → Payment checks.`).catch(() => {})
+    if (buyer?.email) {
+      const mail = noticeEmail({ subject: `No ticket for ${p.label}: your money is coming back`, name: buyer.name, heading: 'Those places had gone',
+        paragraphs: [`Your payment of ${priceText(total, p.currency)} for ${p.label} arrived after the places were taken, so no ticket was issued. The VOIDAJ team will refund you.`], callout: { label: 'Reference', text: p.reference } })
+      guard.sendMail(buyer.email, mail.subject, mail.text, mail.html).catch(() => {})
+    }
+    return { ...base, ok: false, soldOut: true }
+  }
   if (first) {
     const buyer = await getUserById(p.user_id)
     if (buyer?.email) {
@@ -194,7 +238,8 @@ async function settlePurchase(reference, data) {
     if (p.currency === 'NGN' && card && card !== 'NG' && ['plan', 'slot', 'addon'].includes(p.kind)) {
       guard.sendMail(teamEmail(), 'Naira price paid with a card from another country', `${buyer?.name || 'Someone'} (${buyer?.handle || p.user_id}) bought ${p.label} at the Nigerian price with a card from ${card}.\n\nReference: ${p.reference}. If their account isn’t really in Nigeria, talk to them before their plan ends.`).catch(() => {})
     }
-    await AFTER[p.kind]?.(p, meta)
+    await finish()
+    if (meta.code) await codePaid(p, meta.code, codeFirst, data)
   }
   return { ...base, ok: true }
 }
@@ -205,14 +250,9 @@ onSettle({
 
 // ── Plans ────────────────────────────────────────────────────────────
 sells('plan', {
-  fulfil: async (t, p, meta) => {
-    const row = await t.get('SELECT plan, plan_until, plan_queue FROM users WHERE id = ? FOR UPDATE', p.user_id)
-    const { plans } = await catalogue()
-    // More of the same is added to the end, a higher plan starts now and a
-    // lower one waits its turn (server/plan-time.js).
-    const next = addPlanTime(row, meta.plan, PERIODS[meta.period] * DAY, (id) => plans.find((x) => x.id === id)?.rank ?? 0, now())
-    await t.run('UPDATE users SET plan = ?, plan_until = ?, plan_queue = ?, plan_currency = ?, plan_noticed = 0, plan_cancelled = 0 WHERE id = ?', next.plan, next.until, JSON.stringify(next.queue), p.currency, p.user_id)
-  },
+  fulfil: givePlan,
+  // Not again if it was already set up: they may have turned it off since.
+  after: async (p, meta, data) => (meta.renew && !(await q.get('SELECT 1 FROM plan_renewals WHERE user_id = ? AND agreed_at >= ?', p.user_id, p.created_at)) ? renewalAgreed(p, meta, data) : null),
 })
 // How long it lasts was fixed when they pressed Buy. Ones from before Dec 27
 // say `period` instead.
@@ -257,7 +297,8 @@ onCron(async () => {
     await q.run('UPDATE users SET plan = ?, plan_until = ?, plan_queue = ?, plan_noticed = 0 WHERE id = ? AND plan_until = ?', a.plan || u.plan, a.until || u.plan_until, JSON.stringify(a.queue), u.id, u.plan_until)
   }
   const { plans } = await catalogue()
-  const rows = await q.all(`SELECT id, name, email, plan, plan_until FROM users WHERE plan_until IS NOT NULL AND plan_until > ? AND plan_until < ? AND COALESCE(plan_noticed, 0) = 0 AND COALESCE(plan_cancelled, 0) = 0 AND COALESCE(plan_queue, '[]') = '[]' AND deleted_at IS NULL LIMIT 100`, now(), now() + 3 * DAY)
+  const rows = await q.all(`SELECT id, name, email, plan, plan_until FROM users WHERE plan_until IS NOT NULL AND plan_until > ? AND plan_until < ? AND COALESCE(plan_noticed, 0) = 0 AND COALESCE(plan_cancelled, 0) = 0 AND COALESCE(plan_queue, '[]') = '[]' AND deleted_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM plan_renewals r WHERE r.user_id = users.id AND r.status <> 'off') LIMIT 100`, now(), now() + 3 * DAY)
   for (const u of rows) {
     const { changes } = await q.run('UPDATE users SET plan_noticed = 1 WHERE id = ? AND COALESCE(plan_noticed, 0) = 0', u.id)
     if (!changes || !u.email) continue
@@ -265,11 +306,32 @@ onCron(async () => {
       paragraphs: [`Your ${plans.find((p) => p.id === u.plan)?.name || ''} plan ends on ${new Date(Number(u.plan_until)).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}. You won’t be charged again unless you choose to renew it, in Settings → Subscription & Plans.`] })
     guard.sendMail(u.email, mail.subject, mail.text, mail.html).catch(() => {})
   }
+  // Someone may have paid and closed the page before we heard. Paystack is
+  // asked about each unfinished checkout, once after a while and once a day
+  // later, so nobody pays and gets nothing.
+  if (paymentsReady()) {
+    const { pending } = await paySafety()
+    for (const p of await q.all("SELECT id, reference FROM purchases WHERE status = 'pending' AND COALESCE(meta, '') NOT LIKE '%\"renewal\":true%' AND ((COALESCE(checks, 0) = 0 AND created_at < ?) OR (checks = 1 AND created_at < ?)) ORDER BY created_at LIMIT 25", now() - pending * 60000, now() - DAY)) {
+      try {
+        const d = await paystack(`/transaction/verify/${encodeURIComponent(p.reference)}`)
+        if (d?.status === 'success') await settlePurchase(p.reference, d)
+        await q.run('UPDATE purchases SET checks = COALESCE(checks, 0) + 1 WHERE id = ?', p.id)
+      } catch (e) { if ([400, 404].includes(e.status)) await q.run('UPDATE purchases SET checks = COALESCE(checks, 0) + 1 WHERE id = ?', p.id) }
+    }
+  }
+  // Paid, but what comes after it failed: do that part again.
+  if (paymentsReady()) {
+    for (const p of await q.all("SELECT reference FROM purchases WHERE status = 'paid' AND after_due = 1 AND paid_at > ? LIMIT 25", now() - 7 * DAY)) {
+      try { await settlePurchase(p.reference, await paystack(`/transaction/verify/${encodeURIComponent(p.reference)}`)) } catch (e) { console.error('[purchase] again', p.reference, e.message) }
+    }
+  }
+  await renewPlans({ priceOf, settle: settlePurchase })
   // Checkouts nobody finished.
   await q.run("UPDATE purchases SET status = 'expired' WHERE status = 'pending' AND created_at < ?", now() - 7 * DAY)
 })
 
 export function pricingRoutes(app, { requireAdmin, isFounder, audit }) {
+  planMoneyRoutes(app, { requireAdmin, priceOf, currencyFor })
   // What people see: plans with a price, and what an advert or a promoted
   // listing costs. An item with no price is left out (it's free for now).
   app.get('/api/prices', async (req, res) => {
@@ -304,11 +366,18 @@ export function pricingRoutes(app, { requireAdmin, isFounder, audit }) {
     if (!plan || !period) return err(res, 400, 'Pick a plan, and a month or a year.')
     const currency = currencyFor(req.userRow)
     const amount = await priceOf(`plan_${plan.id}_${period}`, currency)
+    const renew = req.body.renew === true
+    if (renew && await switchedOff('renewals')) return err(res, 503, 'Automatic renewal is paused. Untick it to pay just this once.')
     if (!amount || !plansOn) return err(res, 503, 'That plan isn’t on sale yet.')
+    if (await beingCharged(req.userId)) return err(res, 409, 'Your automatic renewal is going through right now. Look again in a few minutes.')
     if (await guard.over(`buy:${req.userId}`, { max: 20, windowMs: 3600000 })) return err(res, 429, 'That’s a lot of attempts. Try again in a while.')
     await guard.record(`buy:${req.userId}`)
     try {
-      const c = await checkout(req, { kind: 'plan', itemId: plan.id, amount, currency, meta: { plan: plan.id, period }, back: '/settings/plan', label: `VOIDAJ ${plan.name}, one ${period}` })
+      // What's left of the plan they have, if they'd rather it came off now
+      // than waited for afterwards.
+      const credit = req.body.credit === true ? await creditFor(req.userRow, plan.id, amount, currency) : null
+      const c = await checkout(req, { kind: 'plan', itemId: plan.id, amount: amount - (credit?.amount || 0), currency,
+        meta: { plan: plan.id, period, ...(credit ? { credit } : {}), ...(renew ? { renew: { amount, words: renewalWords(plan.name, period, amount, currency), at: now() } } : {}) }, back: '/settings/plan', label: `VOIDAJ ${plan.name}, one ${period}` })
       res.json(await c.start())
     } catch (e) { err(res, e.status || 500, e.message) }
   })
@@ -357,6 +426,14 @@ export function pricingRoutes(app, { requireAdmin, isFounder, audit }) {
     if (!job || job.poster_id !== req.userId) return err(res, 404, 'Listing not found.')
     if (job.status !== 'open') return err(res, 400, 'Only an open listing can be bumped up.')
     const kind = job.kind === 'service' ? 'service' : 'job'
+    // A free bump from Journey, only when they chose to use it.
+    if (req.body?.reward) {
+      const credit = await useCredit(req.userId, 'bump', job.title)
+      if (!credit) return err(res, 409, 'You don’t have a free bump to use.')
+      const days = (await catalogue()).buys.find((x) => x.id === `bump_${kind}`)?.days || 30
+      try { await q.run('UPDATE jobs SET bumped_at = ?, bumped_until = GREATEST(COALESCE(bumped_until, 0), ?) + ? WHERE id = ?', now(), now(), days * DAY, job.id) } catch (e) { await giveBack(credit); throw e }
+      return res.json({ ok: true, bumped: true })
+    }
     const currency = currencyFor(req.userRow)
     const b = await forSale(`bump_${kind}`, currency)
     if (!b) return err(res, 503, 'That isn’t on sale yet.')
@@ -370,11 +447,12 @@ export function pricingRoutes(app, { requireAdmin, isFounder, audit }) {
       res.json(await c.start())
     } catch (e) { err(res, e.status || 500, e.message) }
   })
-  // Nothing renews by itself, so cancelling keeps the time already paid for
-  // and stops the reminder to renew.
+  // Cancelling keeps the time already paid for, and stops the reminder and
+  // any automatic renewal. Changing their mind doesn't switch that back on.
   app.post('/api/plans/cancel', requireAuth, async (req, res) => {
     if (!activePlan(req.userRow).plan) return err(res, 400, 'You’re on the free plan.')
     await q.run('UPDATE users SET plan_cancelled = ? WHERE id = ?', req.body?.cancelled === false ? 0 : 1, req.userId)
+    if (req.body?.cancelled !== false) await stopRenewal(req.userId)
     res.json({ ok: true })
   })
   app.get('/api/me/plan', requireAuth, async (req, res) => {
@@ -387,7 +465,16 @@ export function pricingRoutes(app, { requireAdmin, isFounder, audit }) {
     const { extra, ...allowances } = await entitlementsFor(row)
     const lastPlan = await q.get("SELECT meta FROM purchases WHERE user_id = ? AND kind = 'plan' AND status = 'paid' AND item_id = ? ORDER BY paid_at DESC LIMIT 1", req.userId, a.plan || '')
     let from = a.until
+    // What moving up would take off each plan's price today.
+    const currency = currencyFor(row)
+    const credits = {}
+    if (a.plan) for (const p of plans) for (const period of ['month', 'year']) {
+      const price = p.onSale && await priceOf(`plan_${p.id}_${period}`, currency)
+      const c = price && await creditFor(row, p.id, price, currency)
+      if (c) credits[`${p.id}_${period}`] = c.amount
+    }
     res.json({
+      renewal: await myRenewal(req.userId), card: await cardLine(req.userId), credits, renewals: !(await switchedOff('renewals')), codes: !(await switchedOff('codes')),
       name: name(a.plan || 'basic'), cancelled: !!a.plan && !!row.plan_cancelled, limitsOn, allowances, extra, usage: await usageOf(req.userId),
       period: a.plan && lastPlan ? JSON.parse(lastPlan.meta || '{}').period || null : null,
       next: a.queue.map((x) => { const start = from; from += x.ms; return { plan: x.plan, name: name(x.plan), from: start, until: from } }),

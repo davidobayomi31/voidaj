@@ -7,12 +7,17 @@ import { Icon } from './Icons.jsx'
 const KEY = 'voidaj_tips_seen'
 const seen = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]') } catch { return [] } }
 
+// A question waits until the tip on the same page is put away (Asks.jsx).
+const WITH_TIP = ['jobs', 'communities', 'explore']
+export const tipOpen = (id) => WITH_TIP.includes(id) && !seen().includes(id)
+
 export default function PageTip({ id, title, children }) {
   const [open, setOpen] = useState(() => !seen().includes(id))
   if (!open) return null
   const close = () => {
     setOpen(false)
     try { localStorage.setItem(KEY, JSON.stringify([...new Set([...seen(), id])])) } catch { /* private mode */ }
+    window.dispatchEvent(new Event('voidaj:tip'))
   }
   return (
     <aside className="page-tip" role="note" aria-label={title}>

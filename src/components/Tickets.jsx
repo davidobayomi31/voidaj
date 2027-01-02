@@ -6,6 +6,7 @@ import { useApp } from '../state.jsx'
 import * as api from '../api.js'
 import { Icon } from './Icons.jsx'
 import { Avatar } from './bits.jsx'
+import { SiteNote, useNotes } from './Notes.jsx'
 
 export const naira = (kobo) => (Number(kobo) ? `₦${(Number(kobo) / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })}` : 'Free')
 const KINDS = [
@@ -58,6 +59,7 @@ function Codes({ tickets }) {
 // On the event page: buy tickets, see yours, and (for the host) set them up.
 export function EventTickets({ event, onChanged }) {
   const { user } = useApp()
+  const notes = useNotes('tickets.buy')
   const [params, setParams] = useSearchParams()
   const [d, setD] = useState(null)
   const [typeId, setTypeId] = useState('')
@@ -76,7 +78,7 @@ export function EventTickets({ event, onChanged }) {
   useEffect(() => {
     if (back !== 'ticket' || !reference) return
     api.verifyPayment(reference)
-      .then((r) => { if (r.ok) { setThanks(true); onChanged?.() } else setError('That payment didn’t go through, so you haven’t been given a ticket.') })
+      .then((r) => { if (r.ok) { setThanks(true); onChanged?.() } else setError(r.soldOut ? 'Those places had gone by the time your payment arrived, so you haven’t been given a ticket. The VOIDAJ team will refund you.' : 'That payment didn’t go through, so you haven’t been given a ticket.') })
       .catch((e) => setError(e.message))
       .finally(() => { load(); setParams((p) => { p.delete('paystack'); p.delete('reference'); p.delete('trxref'); return p }, { replace: true }) })
   }, [back, reference]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -137,11 +139,12 @@ export function EventTickets({ event, onChanged }) {
                   <button type="button" className="icon-btn" onClick={() => setN(Math.min(max, count + 1))} disabled={count >= max} aria-label="One more">+</button>
                 </span>
                 {user
-                  ? <button type="button" className="btn primary" disabled={busy || (type.price > 0 && !quote)} onClick={buy}>{busy ? 'One moment…' : type.price ? `Pay ${quote ? naira(quote.total) : '…'}` : count > 1 ? `Get ${count} tickets` : 'Get ticket'}</button>
+                  ? <button type="button" className="btn primary" disabled={busy || notes.blocked || (type.price > 0 && !quote)} onClick={buy}>{busy ? 'One moment…' : type.price ? `Pay ${quote ? naira(quote.total) : '…'}` : count > 1 ? `Get ${count} tickets` : 'Get ticket'}</button>
                   : <Link to="/auth" className="btn primary">Sign in to get tickets</Link>}
               </div>
             ))}
-          {type?.price > 0 && <p className="meta-dim">{quote ? `Includes ${naira(quote.added)} in fees. ` : ''}Paid through Paystack, straight to the host’s bank account. For a refund, message the host.</p>}
+          {type?.price > 0 && <p className="meta-dim">{quote ? `Includes ${naira(quote.added)} in fees. ` : ''}Paid through Paystack, straight to the host’s bank account.</p>}
+          {type && <SiteNote place="tickets.buy" />}
         </>
       )}
       {d.ended && <p className="meta-dim">This event is over, so tickets aren’t on sale.</p>}

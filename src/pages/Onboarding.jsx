@@ -9,7 +9,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { useApp } from '../state.jsx'
-import { TAGS, JOB_CATEGORIES } from '../data/seed.js'
+import { JOB_CATEGORIES } from '../data/seed.js'
+import { ALL_INTERESTS, interestList } from '../interests.js'
+import { useInterests } from '../components/Asks.jsx'
 import { extractTags, tagLabel, matchCommunities, matchPeople, matchEvents } from '../ai.js'
 import { Icon, IconTile } from '../components/Icons.jsx'
 import { VoidajLockup } from '../components/VoidajMark.jsx'
@@ -38,12 +40,7 @@ const PRIVACY = [
   { id: 'city-only', icon: 'globe', label: 'Just my city', sub: 'The city, nothing closer' },
   { id: 'hidden', icon: 'lock', label: 'Hide it', sub: 'Nobody sees where I am' },
 ]
-const EXTRA_INTERESTS = { faith: 'Faith', sport: 'Sport', education: 'Education', health: 'Health', travel: 'Travel', film: 'Film & TV', gaming: 'Gaming', parenting: 'Parenting' }
-const INTEREST_CHOICES = [
-  ...['tech', 'business', 'food', 'fashion', 'music', 'photography', 'art', 'fitness', 'farming', 'design', 'writing', 'learning', 'mentorship', 'sustainability'].filter((t) => TAGS[t]),
-  ...Object.keys(EXTRA_INTERESTS),
-]
-const interestLabel = (t) => EXTRA_INTERESTS[t] || tagLabel(t)
+const interestLabel = (t) => ALL_INTERESTS[t] || tagLabel(t)
 const PARTICIPATE = [
   { id: 'join', icon: 'community', label: 'Join communities' },
   { id: 'post', icon: 'edit', label: 'Post and share' },
@@ -77,9 +74,21 @@ function Choice({ on, icon, label, sub, onClick, multi }) {
   )
 }
 
+// A list of suggestions on the last screen, saying so when there are none
+// yet rather than leaving a bare heading.
+function Reveal({ label, empty, items, render }) {
+  return (
+    <>
+      <div className="assistant-section-label">{label}</div>
+      {items.length ? <div className="card-grid three tight">{items.map(render)}</div> : <p className="meta-dim">{empty}</p>}
+    </>
+  )
+}
+
 export default function Onboarding() {
   const { user, profile, loading, saveProfile, setAssistantOpen } = useApp()
   const navigate = useNavigate()
+  const choices = useInterests()
   useEffect(() => { if (!loading && !user) navigate('/auth') }, [user, loading]) // eslint-disable-line
 
   const [i, setI] = useState(0)
@@ -241,9 +250,9 @@ export default function Onboarding() {
             {step.id === 'interests' && (
               <>
                 <div className="ob-pills">
-                  {INTEREST_CHOICES.map((t) => (
+                  {interestList(choices, { first: true }).map(([t, label]) => (
                     <button key={t} type="button" className={a.interests.includes(t) ? 'on' : ''} aria-pressed={a.interests.includes(t)} onClick={() => flip('interests', t)}>
-                      {a.interests.includes(t) && <Icon name="check" size={12} />} {interestLabel(t)}
+                      {a.interests.includes(t) && <Icon name="check" size={12} />} {label}
                     </button>
                   ))}
                 </div>
@@ -303,14 +312,12 @@ export default function Onboarding() {
           <div className="ob-step reveal">
             <h1>You’re in, {first || 'friend'}. 🎉</h1>
             <p className="meta-dim">{understood ? `Here’s a starting map of ${a.city || 'your city'}, from what you told me.` : 'Here’s what’s popular on VOIDAJ to start with.'}</p>
-            <div className="assistant-section-label">Communities for you</div>
-            <div className="card-grid three tight">
-              {matchCommunities(forReveal, { communities: [] }, 3).map(({ item, shared }) => <CommunityCard key={item.id} community={item} shared={shared} source="said" because={because} />)}
-            </div>
-            <div className="assistant-section-label">People you should meet</div>
-            <div className="card-grid three tight">
-              {matchPeople(forReveal, { connections: [] }, 3).map(({ item, shared }) => <PersonCard key={item.id} user={item} shared={shared} source="said" because={because} />)}
-            </div>
+            <Reveal label="Communities for you" empty="No communities to suggest yet. Once you’re in, have a look in Communities, or start your own."
+              items={matchCommunities(forReveal, { communities: [] }, 3)}
+              render={({ item, shared }) => <CommunityCard key={item.id} community={item} shared={shared} source="said" because={because} />} />
+            <Reveal label="People you should meet" empty="Nobody to suggest yet. As more people join, you’ll find them in Explore."
+              items={matchPeople(forReveal, { connections: [] }, 3)}
+              render={({ item, shared }) => <PersonCard key={item.id} user={item} shared={shared} source="said" because={because} />} />
             {matchEvents(forReveal, null, 2).length > 0 && (
               <>
                 <div className="assistant-section-label">Events near you</div>

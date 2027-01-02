@@ -23,7 +23,7 @@ test('the map: filters, a list, a card, saving, and another city', async ({ page
 
   await quickAccount(page, { name: 'Map Member' })
   await page.goto('/explore')
-  await page.getByRole('link', { name: 'Map', exact: true }).click()
+  await page.getByRole('link', { name: 'My City', exact: true }).click()
   await expect(page).toHaveURL(/\/map/)
   await expect(page.locator('.mp-count')).toContainText('in view')
   await expect(page.locator('.mp-pin').first()).toBeVisible()
@@ -62,6 +62,17 @@ test('the map: filters, a list, a card, saving, and another city', async ({ page
   await expect(page.locator('.mp-count')).toContainText('Nothing here yet')
 
   // Somewhere else, without being there.
+  const moved = page.waitForResponse((r) => r.url().includes('/api/map?') && /w=-79/.test(r.url()))
+  await page.getByRole('searchbox', { name: 'Search the map' }).fill('Toronto')
+  await page.keyboard.press('Enter')
+  await moved
+})
+
+test('searching a city still moves the map when its drawing can’t load', async ({ page }) => {
+  await page.route('https://tiles.openfreemap.org/**', (r) => r.abort())
+  await quickAccount(page, { name: 'Map Member' })
+  await page.goto('/map')
+  await expect(page.locator('.mp-count')).toBeVisible()
   const moved = page.waitForResponse((r) => r.url().includes('/api/map?') && /w=-79/.test(r.url()))
   await page.getByRole('searchbox', { name: 'Search the map' }).fill('Toronto')
   await page.keyboard.press('Enter')

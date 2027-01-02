@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 
 const MOST_DOTS = 8
 
-export function Slider({ label, children }) {
+export function Slider({ label, children, className = '' }) {
   const ref = useRef(null)
   const [pages, setPages] = useState(1)
   const [at, setAt] = useState(0)
@@ -31,7 +31,7 @@ export function Slider({ label, children }) {
   }
   return (
     <div className="slider">
-      <div className="slider-row" ref={ref} role="group" aria-label={label} tabIndex={pages > 1 ? 0 : undefined}>{children}</div>
+      <div className={`slider-row ${className}`} ref={ref} role="group" aria-label={label} tabIndex={pages > 1 ? 0 : undefined}>{children}</div>
       {pages > 1 && (pages <= MOST_DOTS
         ? <div className="slider-dots">{Array.from({ length: pages }, (_, i) => <button key={i} type="button" className={i === at ? 'on' : ''} aria-label={`${label}, part ${i + 1} of ${pages}`} aria-current={i === at || undefined} onClick={() => go(i)} />)}</div>
         : <p className="slider-count">{at + 1} of {pages}</p>)}

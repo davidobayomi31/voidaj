@@ -26,9 +26,11 @@ import { ChatInfo } from '../components/ChatInfo.jsx'
 import { askConfirm } from '../components/ConfirmHost.jsx'
 import { GroupPeople } from '../components/GroupPeople.jsx'
 import { NameBadges } from '../components/Badges.jsx'
+import { BadgeArt } from './Badges.jsx'
 import { findCommunity } from '../communities.js'
 import { toast } from '../components/Toast.jsx'
 import { Overlay } from '../components/Overlay.jsx'
+import { SiteNote } from '../components/Notes.jsx'
 
 // ── Helpers ────────────────────────────────────────────────────────────
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
@@ -91,7 +93,7 @@ function OriginCard({ context, compact = false }) {
 // A quiet note under messages about paying outside VOIDAJ or "I've paid
 // you" alerts (moneyTalk in src/money-words.js), and on job chats.
 function MoneyNote() {
-  return <p className="dm-money-note"><Icon name="shield" size={12} /> Money paid outside VOIDAJ isn’t protected, and a screenshot or SMS alert isn’t proof of payment. For a job, only trust the payment status on the job page.</p>
+  return <SiteNote place="chat.money" className="dm-money-note" />
 }
 
 // The chip under a name in the inbox.
@@ -107,6 +109,17 @@ function Face({ user, size = 44, group }) {
   return (
     <span className="dm-face" style={{ width: size, height: size, fontSize: size * 0.36, '--c': user?.color || user?.accent || '#8a8177' }}>
       {group ? <Icon name="users" size={Math.round(size * 0.42)} /> : user?.photo ? <img className="dm-face-photo" src={user.photo} alt="" loading="lazy" /> : initials(user?.name)}
+    </span>
+  )
+}
+
+// A face in the list, with the badge they chose to show on their photo.
+function InboxFace({ user }) {
+  const badge = user?.photoBadge?.kind === 'badge' ? user.photoBadge : null
+  return (
+    <span className="dm-face-wrap">
+      <Face user={user} size={56} />
+      {badge && <span className="avatar-badge" title={badge.name}><BadgeArt badge={badge} size={21} /></span>}
     </span>
   )
 }
@@ -330,7 +343,7 @@ function NewMessage({ profile, onPick, onClose }) {
     <button key={u.id} className="dm-person" onClick={() => onPick(u.id)}>
       <Face user={u} size={44} />
       <span className="dm-person-text">
-        <strong>{u.name}</strong>
+        <strong>{u.name}<NameBadges user={u} /></strong>
         <span className="dm-muted">{u.handle || u.title}</span>
       </span>
     </button>
@@ -443,7 +456,7 @@ function InboxPicker({ value, unread, requests, onPick }) {
 
 // Whether a fresh copy of a chat says anything new: messages, ticks,
 // reactions or edits.
-const mark = (m) => `${m.id}|${m.deleted ? 1 : ''}|${m.context?.expired ? 1 : ''}|${m.read}|${m.editedAt || ''}|${m.replyTo?.gone ? 1 : ''}|${(m.reactions || []).map((r) => `${r.emoji}${r.count}${r.mine}`).join()}`
+const mark = (m) => `${m.id}|${m.deleted ? 1 : ''}|${m.context?.expired ? 1 : ''}|${m.context?.title || ''}|${m.read}|${m.editedAt || ''}|${m.replyTo?.gone ? 1 : ''}|${(m.reactions || []).map((r) => `${r.emoji}${r.count}${r.mine}`).join()}`
 const sameMessages = (a, b) => a.length === b.length && a.every((m, i) => mark(m) === mark(b[i]))
 
 export default function Chats() {
@@ -632,6 +645,8 @@ export default function Chats() {
   const dmRows = conversations
     .filter((c) => !needle || `${c.other.name} ${c.context?.title || ''}`.toLowerCase().includes(needle))
     .filter((c) => (needle ? true : filter === 'archived' ? c.archived : !c.archived))
+    // A request stays under Requests until you've written back (Nuel, Dec 28).
+    .filter((c) => needle || filter === 'archived' || filter === 'requests' || !c.request)
     .filter((c) => ({ all: true, archived: true, direct: !c.context || c.context.kind === 'profile', jobs: c.context?.kind === 'job', events: c.context?.kind === 'event', communities: c.context?.kind === 'community', requests: c.request }[filter] ?? true))
   const requests = conversations.filter((c) => c.request && !c.archived).length
   // The conversation's subject: the newest message that carried one.
@@ -643,7 +658,7 @@ export default function Chats() {
   const conversation = conversations.find((c) => c.other.id === activeDm)
   const group = chats.find((c) => c.id === activeGroup)
   const threadOpen = tab === 'direct' ? !!activeDm : !!activeGroup
-  const unreadTotal = conversations.reduce((n, c) => n + (c.muted ? 0 : c.unread || 0), 0)
+  const unreadTotal = conversations.reduce((n, c) => n + (c.muted || c.request ? 0 : c.unread || 0), 0)
   const roomClosed = !!group?.communityId && !!findCommunity(group.communityId)?.chatOff
   const roomSeen = !!group?.communityId && !!findCommunity(group.communityId)?.chatPreview
   const threadProps = { onReact: react, onReply: startReply, look: user.chatLook, onEdit: (m) => setDraft({ editing: { id: m.id, body: m.body } }), onDelete: (m, mine) => setRemoving({ m, mine }) }
@@ -695,9 +710,9 @@ export default function Chats() {
                 )}
                 {dmRows.map((c) => (
                   <button key={c.other.id} className={`dm-item ${activeDm === c.other.id ? 'active' : ''} ${c.unread ? 'unread' : ''}`} onClick={() => openDm(c.other.id)}>
-                    <Face user={c.other} size={56} />
+                    <InboxFace user={c.other} />
                     <span className="dm-item-text">
-                      <span className="dm-item-name">{c.other.name}{c.blocked ? <span className="dm-request">Blocked</span> : c.request && <span className="dm-request">Request</span>}{c.muted && <span className="dm-request dm-quiet">Muted</span>}</span>
+                      <span className="dm-item-name">{c.other.name}<NameBadges user={c.other} />{c.blocked ? <span className="dm-request">Blocked</span> : c.request && <span className="dm-request">Request</span>}{c.muted && <span className="dm-request dm-quiet">Muted</span>}</span>
                       <OriginChip context={c.context} />
                       <span className="dm-item-preview">
                         <span className="dm-item-last">{c.lastMessage}</span>
@@ -717,9 +732,9 @@ export default function Chats() {
                       <p className="dm-list-label">People</p>
                       {more.map((u) => (
                         <button key={u.id} className="dm-item" onClick={() => { setSearch(''); openDm(u.id) }}>
-                          <Face user={u} size={56} />
+                          <InboxFace user={u} />
                           <span className="dm-item-text">
-                            <span className="dm-item-name">{u.name}</span>
+                            <span className="dm-item-name">{u.name}<NameBadges user={u} /></span>
                             <span className="dm-item-preview"><span className="dm-item-last">{u.handle || u.title || 'Send a message'}</span></span>
                           </span>
                         </button>

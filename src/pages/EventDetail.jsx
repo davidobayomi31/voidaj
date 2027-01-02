@@ -9,6 +9,7 @@ import { useSeo, isSampleId } from '../seo.js'
 import { findCommunity } from '../communities.js'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
+import { ShareLinkButton } from '../components/ShareLinkButton.jsx'
 import { Icon, IconTile } from '../components/Icons.jsx'
 import { EventFunds } from '../components/EventFunds.jsx'
 import { EventTickets } from '../components/Tickets.jsx'
@@ -44,7 +45,7 @@ function appleLink(event) {
 
 export default function EventDetail() {
   const { id } = useParams()
-  const { user } = useApp()
+  const { user, saveProfile } = useApp()
   const navigate = useNavigate()
   const demo = useMemo(() => EVENTS.find((e) => e.id === id), [id])
   const [made, setMade] = useState(null)
@@ -54,6 +55,8 @@ export default function EventDetail() {
   // Announcements from the hosts, and whether you're one of them.
   const [news, setNews] = useState({ announcements: [], canSee: false, total: 0, role: null })
   const [loaded, setLoaded] = useState(false)
+  // Set when the event belongs to a private community you're not in.
+  const [closedTo, setClosedTo] = useState(null)
 
   const event = made ?? demo
   useSeo(event ? { title: event.title, description: event.description, noindex: !!demo || isSampleId(event.id) || !!event.sample } : {})
@@ -64,7 +67,7 @@ export default function EventDetail() {
     if (demo?.host) qs.set('host', demo.host)
     if (demo?.communityId) qs.set('community', demo.communityId)
     api.eventPeople(id, Object.fromEntries(qs))
-      .then((d) => { if (d.event) setMade(d.event); setPeople({ organizers: d.organizers || [], going: d.going || [], hiddenGoing: d.hiddenGoing || 0, totals: d.totals || null }) })
+      .then((d) => { setClosedTo(d.membersOnly || null); if (d.event) setMade(d.event); setPeople({ organizers: d.organizers || [], going: d.going || [], hiddenGoing: d.hiddenGoing || 0, totals: d.totals || null }) })
       .catch(() => {})
       .finally(() => setLoaded(true))
   }, [id, demo, tick])
@@ -76,8 +79,9 @@ export default function EventDetail() {
       <div className="page">
         <div className="card feed-empty">
           <IconTile name="calendar" tone="pink" size={52} />
-          <strong>{loaded ? 'Event not found' : 'Loading…'}</strong>
-          {loaded && <Link className="btn primary small" to="/events">See all events</Link>}
+          <strong>{closedTo ? `Only members of ${closedTo.name} can see this event.` : loaded ? 'Event not found' : 'Loading…'}</strong>
+          {closedTo ? <Link className="btn primary small" to={`/community/${closedTo.id}`}>See the community</Link>
+            : loaded && <Link className="btn primary small" to="/events">See all events</Link>}
         </div>
       </div>
     )
@@ -87,6 +91,8 @@ export default function EventDetail() {
   const d = dayOf(event.date)
   const status = rsvps.status?.[event.id]
   const going = status === 'going' || status === 'waitlist'
+  // Someone a host let in keeps their invitation while they're only Interested.
+  const invited = status === 'invited' || (status === 'interested' && !!rsvps.approved?.includes(event.id))
   const host = !!news.role
   const when = eventTimeLabel(event)
   const count = (event.attending ?? 0) + (rsvps.counts[event.id] ?? 0)
@@ -124,11 +130,6 @@ export default function EventDetail() {
     if (reason === null) return
     try { await api.reportEvent(event.id, reason); setReported(true) } catch (e) { alert(e.message) }
   }
-  const share = async () => {
-    const url = `${location.origin}/event/${event.id}`
-    try { if (navigator.share) await navigator.share({ title: event.title, url }); else await navigator.clipboard.writeText(url) } catch { /* closed */ }
-  }
-
   return (
     <div className="page evd-page">
       <article className="card evd-hero" style={{ '--accent': c?.accent ?? '#3B82F6' }}>
@@ -148,20 +149,20 @@ export default function EventDetail() {
             {event.inviteOnly && <li><Icon name="lock" size={16} /> <span>Invite only — the hosts approve who comes</span></li>}
             <li><Icon name="users" size={16} /> <span>{count} going{interested ? ` · ${interested} interested` : ''}{spots !== null && !event.paid ? ` · ${spots ? `${spots} place${spots === 1 ? '' : 's'} left` : 'Full'}` : ''}</span></li>
           </ul>
-          {status === 'invited' && <p className="evd-invited"><Icon name="mail" size={15} /> You’re invited. {event.paid ? 'Get a ticket' : 'Tap Going'} to take your place.</p>}
+          {invited && <p className="evd-invited"><Icon name="mail" size={15} /> You’re invited. {event.paid ? 'Get a ticket' : 'Tap Going'} to take your place.</p>}
           <div className="evd-actions">
-            {event.paid && (going || !event.inviteOnly || host || status === 'invited') ? (
+            {event.paid && (going || !event.inviteOnly || host || invited) ? (
               <button className={`btn ${going ? 'ghost ev-going' : 'primary'}`} onClick={() => document.getElementById('tickets')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}><Icon name={going ? 'check' : 'ticket'} size={15} /> {going ? 'Going' : 'Get tickets'}</button>
             ) : <button className={`btn ${going || status === 'requested' ? 'ghost ev-going' : 'primary'}`} onClick={() => answer('going')}>
               {status === 'waitlist' ? <><Icon name="clock" size={15} /> On the waitlist</>
                 : going ? <><Icon name="check" size={15} /> Going</>
                 : status === 'requested' ? <><Icon name="clock" size={15} /> Request sent</>
-                : status === 'invited' ? 'Going'
+                : invited ? 'Going'
                 : event.inviteOnly && !host ? 'Ask to join'
                 : full ? 'Join the waitlist' : 'Join event'}
             </button>}
             <button className={`btn ghost${status === 'interested' ? ' ev-going' : ''}`} onClick={() => answer('interested')} aria-pressed={status === 'interested'}><Icon name="star" size={15} /> Interested</button>
-            <button className="btn ghost" onClick={share}><Icon name="share" size={15} /> Share</button>
+            <ShareLinkButton path={`/event/${event.id}`} title={event.title} className="btn ghost" />
             <ForwardButton path={`/event/${event.id}`} title={event.title} className="btn ghost" />
             <button className="btn ghost" onClick={addToCalendar}><Icon name="calendar" size={15} /> Add to calendar</button>
             {made && (status === 'going' || host) && <button className="btn ghost" onClick={openCircle}><Icon name="chat" size={15} /> Event Circle</button>}
@@ -171,6 +172,12 @@ export default function EventDetail() {
             <label className="evd-visible">
               <input type="checkbox" checked={visible} onChange={toggleVisible} />
               <span>Show me on the attendee list <em>Off by default — others only see how many people are going.</em></span>
+            </label>
+          )}
+          {going && made && user && (
+            <label className="evd-visible">
+              <input type="checkbox" checked={!(user.settings?.mute?.events || []).includes(event.id)} onChange={(ev) => { const m = user.settings?.mute?.events || []; saveProfile({ settings: { mute: { events: ev.target.checked ? m.filter((x) => x !== event.id) : [...m, event.id] } } }).catch((x) => window.alert(x.message)) }} />
+              <span>Remind me and tell me about updates</span>
             </label>
           )}
         </div>

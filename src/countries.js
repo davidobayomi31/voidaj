@@ -39,12 +39,16 @@ export function currencySymbol(currency = 'NGN') {
 // Budgets are typed freely ("15,000", "₦15,000", "from 10k/visit"). A bare
 // number gets the listing's currency in front; anything with its own symbol
 // or words is shown as typed.
+const NUMBER = '[0-9][0-9,.]*(?:\\s?[km])?'
+const AMOUNT = new RegExp(`^${NUMBER}(?:\\s*(?:-|–|to)\\s*${NUMBER})?(?:\\s*(?:/|per |an? |each\\b).*)?$`, 'i')
 export function withCurrency(text, currency = 'NGN') {
   const t = String(text || '').trim()
   if (!t) return ''
   // "45000" reads as "₦45,000"; anything already grouped stays as typed.
   if (/^[0-9]{4,}$/.test(t)) return `${currencySymbol(currency)}${t.replace(/\B(?=(\d{3})+$)/g, ',')}`
   if (/^[0-9][0-9,. ]*$/.test(t)) return `${currencySymbol(currency)}${t}`
+  // So does a short amount ("5k"), a range or a rate ("5000/day").
+  if (AMOUNT.test(t)) return `${currencySymbol(currency)}${t}`
   return t
 }
 

@@ -52,7 +52,7 @@ const unlocks = async (agent) => (await agent.get('/api/me/unlocks')).body
 describe('the tiers', () => {
   it('opens at 5, 15, 30 and 50 friends, or the matching citizen level', () => {
     expect(UNLOCK_TIERS.map((t) => t.friends)).toEqual([5, 15, 30, 50])
-    expect(UNLOCK_TIERS.map((t) => t.name)).toEqual(['Resident', 'Neighbour', 'Local Voice', 'Community Pillar'])
+    expect(UNLOCK_TIERS.map((t) => t.name)).toEqual(['Resident', 'Neighbour', 'Local Voice', 'Connector'])
     expect(tierFor({ friends: 4 })).toBe(0)
     expect(tierFor({ friends: 5 })).toBe(1)
     expect(tierFor({ friends: 29 })).toBe(2)
@@ -60,7 +60,7 @@ describe('the tiers', () => {
     // Whichever is further along wins.
     expect(tierFor({ friends: 0, citizenLevel: 3 })).toBe(3)
     expect(tierFor({ friends: 15, citizenLevel: 1 })).toBe(2)
-    // City Icon and beyond still means every tier.
+    // Pioneer and beyond still means every tier.
     expect(tierFor({ friends: 0, citizenLevel: 9 })).toBe(4)
   })
 
@@ -99,7 +99,7 @@ describe('the admin switch', () => {
       expect((await agent.post('/api/communities').send({ name: 'Day One Club' })).status).toBe(200)
       expect((await agent.put('/api/me/custom-title').send({ title: 'Early bird' })).status).toBe(200)
       expect((await request(app).get('/api/unlocks')).body.anyLocked).toBe(false)
-      // The gold ring is a reward, not a lock: still Community Pillars only.
+      // The gold ring is a reward, not a lock: still Connectors only.
       expect((await agent.get('/api/auth/me')).body.user.ring).toBeUndefined()
       const sw = (await admin.agent.get('/api/admin/unlocks')).body
       expect(sw.switches.map((x) => x.id)).toEqual(LOCKABLE_IDS)
@@ -281,7 +281,7 @@ describe('what each tier unlocks', () => {
     expect((await q.get('SELECT bg FROM statuses WHERE id = ?', day.body.id)).bg).toBe(bg)
   })
 
-  it('lets only Community Pillars host Live, and gives them a gold ring', async () => {
+  it('lets only Connectors host Live, and gives them a gold ring', async () => {
     const { agent, user } = await signUp('Live Host')
     await agent.post(`/api/communities/${communityId}/join`).expect(200)
     const early = await agent.post(`/api/communities/${communityId}/live/start`).send({ title: 'Hello' })

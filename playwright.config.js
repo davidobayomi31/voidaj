@@ -19,6 +19,9 @@ const port = Number(process.env.E2E_PORT || 8790)
 // E2E_CHANNEL=chrome runs the two Chrome projects in the Chrome already on
 // this machine, with nothing to download.
 const channel = process.env.E2E_CHANNEL || undefined
+// The QA robot gets a pretend camera and microphone (Chrome only), so taking a
+// photo and recording a voice message can be pressed too.
+const pretend = process.env.QA ? { launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }, permissions: ['camera', 'microphone', 'clipboard-read', 'clipboard-write'] } : {}
 const baseURL = live || `http://localhost:${port}`
 // Vercel previews can sit behind Vercel's login. Its "Protection Bypass for
 // Automation" secret lets tests through (Vercel → Settings → Deployment
@@ -29,6 +32,9 @@ const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET
 
 export default defineConfig({
   testDir: 'e2e',
+  // The QA robot (e2e/qa) takes much longer, so it has its own GitHub job
+  // (.github/workflows/qa-robot.yml) and only runs when asked: QA=1.
+  testIgnore: process.env.QA ? undefined : /qa\//,
   // Accounts and posts are separate per test, so files can run side by side.
   fullyParallel: true,
   workers: process.env.CI ? 3 : undefined,
@@ -49,10 +55,10 @@ export default defineConfig({
   },
   projects: [
     // Most VOIDAJ members are on Android phones.
-    { name: 'android-phone', use: { ...devices['Pixel 7'], channel } },
+    { name: 'android-phone', use: { ...devices['Pixel 7'], channel, ...pretend } },
     // iPhone Safari's engine.
     { name: 'iphone', use: { ...devices['iPhone 13'] } },
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], channel, viewport: { width: 1366, height: 800 } } },
+    { name: 'desktop', use: { ...devices['Desktop Chrome'], channel, viewport: { width: 1366, height: 800 }, ...pretend } },
   ],
   webServer: live ? undefined : {
     command: 'node server/index.js',
@@ -73,6 +79,8 @@ export default defineConfig({
       SHOW_SAMPLES: 'off',
       RESEND_API_KEY: '', ANTHROPIC_API_KEY: '', PAYSTACK_SECRET_KEY: '', ELEVENLABS_API_KEY: '',
       SUPABASE_URL: '', SUPABASE_SERVICE_ROLE_KEY: '',
+      LIVEKIT_URL: '', LIVEKIT_API_KEY: '', LIVEKIT_API_SECRET: '',
+      VAPID_PUBLIC_KEY: '', VAPID_PRIVATE_KEY: '',
       R2_ACCOUNT_ID: '', R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', R2_PUBLIC_URL: '',
     },
   },

@@ -6,7 +6,10 @@ import crypto from 'crypto'
 import q, { getUserById, publicUser } from './db.js'
 import { requireAuth } from './auth.js'
 import { entitlementsFor } from './plans.js'
+import { useCredit } from './journey-credits.js'
 import * as guard from './guard.js'
+import { wantsEmail, offLink, offHeaders } from './email-choices.js'
+import { push } from './alerts.js'
 import { isStoredLink } from './storage.js'
 import { noticeEmail, adminCodeEmail } from './email-templates.js'
 
@@ -23,13 +26,16 @@ const audit = (req, action, detail) => q.run('INSERT INTO admin_audit (id, user_
 // ── Notices: messages from VOIDAJ to one person ("your report is fixed",
 // "your post leaves the feed in 7 days", "you're verified"). Shown on the
 // Notifications page and emailed.
-export async function notice(userId, { title, body = '', link = '', email = true }) {
+// `about` is one of the kinds of email that can be switched off
+// (server/email-choices.js); without it the email always goes.
+export async function notice(userId, { title, body = '', link = '', email = true, about = '', alert = 'account' }) {
   await q.run('INSERT INTO notices (id, user_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?, ?)', uid('nt'), userId, title, body, link, now())
+  push(userId, alert, { title, body, link: link || '/notifications' })
   if (!email) return
   const u = await getUserById(userId)
-  if (!u?.email) return
-  const mail = noticeEmail({ subject: title, name: u.name, heading: title, paragraphs: [body].filter(Boolean) })
-  guard.sendMail(u.email, mail.subject || title, mail.text, mail.html).catch(() => {})
+  if (!u?.email || (about && !wantsEmail(u, about))) return
+  const mail = noticeEmail({ subject: title, name: u.name, heading: title, paragraphs: [body].filter(Boolean), off: about ? offLink(u.id, about) : '' })
+  guard.sendMail(u.email, mail.subject || title, mail.text, mail.html, about ? offHeaders(u.id, about) : undefined).catch(() => {})
 }
 
 // ── Keep Active (Nuel, Dec 9–11) ──
@@ -47,7 +53,7 @@ export async function keepActiveTick() {
   const soon = await q.all("SELECT id, author_id, title, body FROM posts WHERE active_until IS NOT NULL AND active_until < ? AND COALESCE(expiry_noticed, 0) = 0 AND hidden = 0 LIMIT 100", now() + 7 * DAY).catch(() => [])
   for (const p of soon) {
     await q.run('UPDATE posts SET expiry_noticed = 1 WHERE id = ?', p.id)
-    await notice(p.author_id, { title: 'Your post leaves the feed in 7 days', body: `“${clip(p.title || p.body, 80)}” has been up for a while. In 7 days it moves to your archive, where you can bring it back.`, link: `/post/${p.id}` })
+    await notice(p.author_id, { title: 'Your post leaves the feed in 7 days', body: `“${clip(p.title || p.body, 80)}” has been up for a while. In 7 days it moves to your archive, where you can bring it back.`, link: `/post/${p.id}`, about: 'posts' })
   }
   const due = await q.run('UPDATE posts SET hidden = ? WHERE active_until IS NOT NULL AND active_until < ? AND hidden = 0', ARCHIVED, now()).catch(() => null)
   return { noticed: soon.length, archived: due?.changes ?? due?.rowCount ?? 0 }
@@ -68,28 +74,37 @@ export const LIMITS = [
 const DEFAULT_POLICIES = [
   ['privacy', 'Privacy and personal data', 'What we collect (account details, what you post, sign-in records), why, and who sees it. See the Privacy Policy page for the full text.'],
   ['retention', 'Data retention', `Public timeline posts move to the owner's archive after ${POST_LIFESPAN_DAYS} days. Unfinished uploads are removed after 24 hours. Verification documents are deleted once a decision is made. Deleted accounts are removed from public view straight away.`],
-  ['security', 'Security measures', 'Passwords are hashed with bcrypt. Sessions are signed, httpOnly cookies. Sign-in and password-reset attempts are rate-limited. Admins confirm a 6-digit emailed code before the dashboard opens. Payment details never touch VOIDAJ servers (Paystack holds them).'],
-  ['cookies', 'Cookies', 'One sign-in cookie (needed to stay signed in) and one for the admin dashboard. No advertising or tracking cookies. Visit counts use Vercel Analytics, which sets no cookies.'],
+  ['security', 'Security measures', 'Passwords are hashed with bcrypt. Sessions are signed, httpOnly cookies. Sign-in and password-reset attempts are rate-limited. Admins confirm a 6-digit emailed code the first time they open the dashboard on a device. Payment details never touch VOIDAJ servers (Paystack holds them).'],
+  ['cookies', 'Cookies', 'One sign-in cookie (needed to stay signed in), one that remembers which sign-in button you used last, and one for the admin dashboard. No advertising or tracking cookies. Visit counts use Vercel Analytics, which sets no cookies.'],
   ['payments', 'Payments', 'Quick Job payments go through Paystack and are split straight to the worker. VOIDAJ takes no cut and never holds the money.'],
 ]
 
 // ── Two-step sign-in for admins (Nuel's security checklist, Dec 6) ──
 // Before the admin dashboard answers, an admin confirms a 6-digit code sent
-// to their email. A signed cookie then keeps them in for 12 hours.
+// to their email. Asked once on each device (David, Jan 2): a signed cookie
+// remembers that device for that account, and is renewed whenever it's used.
+// Changing the password or signing out other devices raises token_version,
+// which makes every device ask again.
 // On whenever email can be sent (a code nobody receives would lock admins
 // out); ADMIN_TWO_STEP=off turns it off, =on forces it.
 const SECRET = () => process.env.JWT_SECRET || 'voidaj-dev-secret-change-me'
 const TWO_STEP_COOKIE = 'voidaj_admin2'
-const TWO_STEP_MS = 12 * 3600 * 1000
+// 400 days is the longest a browser keeps any cookie.
+const TWO_STEP_MS = 400 * 24 * 3600 * 1000
 export const twoStepOn = () => process.env.ADMIN_TWO_STEP === 'on' || (process.env.ADMIN_TWO_STEP !== 'off' && guard.emailReady())
 const sign = (v) => crypto.createHmac('sha256', SECRET()).update(v).digest('hex')
+const deviceSig = (userId, version, exp) => sign(`device.${userId}.${version || 0}.${exp}`)
 export function twoStepPassed(req) {
   if (!twoStepOn()) return true
   const raw = String(req.cookies?.[TWO_STEP_COOKIE] || '')
   const [userId, exp, sig] = raw.split('.')
   if (!userId || userId !== req.userId || !(Number(exp) > now())) return false
-  const want = sign(`${userId}.${exp}`)
+  const want = deviceSig(userId, req.userRow?.token_version, exp)
   return sig?.length === want.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))
+}
+function rememberDevice(req, res) {
+  const exp = now() + TWO_STEP_MS
+  res.cookie(TWO_STEP_COOKIE, `${req.userId}.${exp}.${deviceSig(req.userId, req.userRow.token_version, exp)}`, { httpOnly: true, sameSite: 'lax', secure: !!process.env.VERCEL || process.env.NODE_ENV === 'production', maxAge: TWO_STEP_MS, path: '/' })
 }
 
 // What someone can write to us about. An appeal can be sent signed out,
@@ -97,7 +112,12 @@ export function twoStepPassed(req) {
 const SUPPORT_KINDS = ['problem', 'question', 'idea', 'payment', 'data', 'appeal']
 export function dec18Routes(app, { err, requireAdmin, cleanMediaLinks }) {
   // ── Two-step ──
-  app.get('/api/admin/two-step', requireAuth, requireAdmin, (req, res) => res.json({ on: twoStepOn(), passed: twoStepPassed(req) }))
+  app.get('/api/admin/two-step', requireAuth, requireAdmin, (req, res) => {
+    const passed = twoStepPassed(req)
+    // Opening the dashboard keeps a known device known.
+    if (passed && twoStepOn()) rememberDevice(req, res)
+    res.json({ on: twoStepOn(), passed })
+  })
   app.post('/api/admin/two-step/send', requireAuth, requireAdmin, async (req, res) => {
     if (await guard.over(`2step:${req.userId}`, { max: 5, windowMs: 15 * 60 * 1000 })) return err(res, 429, 'Too many codes. Wait a few minutes.')
     await guard.record(`2step:${req.userId}`)
@@ -112,16 +132,11 @@ export function dec18Routes(app, { err, requireAdmin, cleanMediaLinks }) {
   app.post('/api/admin/two-step/verify', requireAuth, requireAdmin, async (req, res) => {
     const row = await q.get('SELECT * FROM admin_codes WHERE user_id = ?', req.userId)
     if (!row || Number(row.expires_at) < now()) return err(res, 400, 'That code has run out. Send a new one.')
-    if (Number(row.tries) >= 5) return err(res, 429, 'Too many wrong codes. Send a new one.')
-    const code = String(req.body?.code || '').replace(/\D/g, '')
-    if (sign(code) !== row.code_hash) {
-      await q.run('UPDATE admin_codes SET tries = tries + 1 WHERE user_id = ?', req.userId)
-      return err(res, 400, 'That code isn’t right.')
-    }
+    if (!(await guard.takeTry('admin_codes', 'user_id', req.userId, 'code_hash', row.code_hash))) return err(res, 429, 'Too many wrong codes. Send a new one.')
+    if (sign(String(req.body?.code || '').replace(/\D/g, '')) !== row.code_hash) return err(res, 400, 'That code isn’t right.')
     await q.run('DELETE FROM admin_codes WHERE user_id = ?', req.userId)
-    const exp = now() + TWO_STEP_MS
-    res.cookie(TWO_STEP_COOKIE, `${req.userId}.${exp}.${sign(`${req.userId}.${exp}`)}`, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: TWO_STEP_MS, path: '/' })
-    await audit(req, 'admin.two_step', 'confirmed sign-in code')
+    rememberDevice(req, res)
+    await audit(req, 'admin.two_step', 'confirmed sign-in code, device remembered')
     res.json({ ok: true })
   })
 
@@ -165,7 +180,7 @@ export function dec18Routes(app, { err, requireAdmin, cleanMediaLinks }) {
 
   // ── Notices ──
   app.get('/api/notices', requireAuth, async (req, res) => {
-    const rows = await q.all('SELECT * FROM notices WHERE user_id = ? ORDER BY created_at DESC LIMIT 50', req.userId)
+    const rows = await q.all('SELECT * FROM notices WHERE user_id = ? AND created_at > ? ORDER BY created_at DESC LIMIT 50', req.userId, Number(req.userRow.notifications_cleared_at) || 0)
     res.json({ notices: rows.map((n) => ({ id: n.id, title: n.title, body: n.body, link: n.link, at: Number(n.created_at), read: !!n.read_at })) })
   })
   app.post('/api/notices/read', requireAuth, async (req, res) => {
@@ -292,8 +307,9 @@ export function dec18Routes(app, { err, requireAdmin, cleanMediaLinks }) {
     const p = await q.get('SELECT id, author_id, hidden, active_until FROM posts WHERE id = ?', String(req.params.id).slice(0, 80))
     if (!p || p.author_id !== req.userId) return err(res, 404, 'Post not found.')
     const has = await entitlementsFor(req.userRow)
-    if (!has.renewPosts) return err(res, 403, 'Renewing a post comes with a paid plan. See Settings → Subscription & Plans. You can still bring a post back from your archive for free.', { code: 'plan_limit' })
     if (Number(p.hidden) || !p.active_until) return err(res, 400, 'This post doesn’t have an end date to renew.')
+    // Without a plan, a Keep Active reward does it once (server/journey.js).
+    if (!has.renewPosts && !(await useCredit(req.userId, 'keep', 'A post'))) return err(res, 403, 'Renewing a post comes with a paid plan. See Settings → Subscription & Plans. You can still bring a post back from your archive for free.', { code: 'plan_limit' })
     const activeUntil = Math.max(Number(p.active_until), now() + has.postDays * DAY)
     await q.run('UPDATE posts SET active_until = ?, expiry_noticed = 0 WHERE id = ?', activeUntil, p.id)
     res.json({ ok: true, activeUntil })

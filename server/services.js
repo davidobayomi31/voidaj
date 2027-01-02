@@ -14,12 +14,13 @@
 // isn't, and are served from /api/service-photos/:id either way.
 import { notBySample } from './samples.js'
 import crypto from 'crypto'
-import q, { bumpedFirst, bumpedUntil, publicUser, getUserById, timeAgo } from './db.js'
+import q, { businessOfJob, bumpedFirst, bumpedUntil, publicUser, getUserById, timeAgo } from './db.js'
 import { requireAuth } from './auth.js'
 import { storeImage, readImage } from './storage.js'
 import { cleanCurrency, currencyOf, DEFAULT_COUNTRY } from './countries.js'
 import * as guard from './guard.js'
 import { needsRoom, roomFor } from './plans.js'
+import { mayPostAs } from './business.js'
 
 const now = () => Date.now()
 const err = (res, code, msg) => res.status(code).json({ error: msg })
@@ -40,10 +41,11 @@ async function track(userId) {
 }
 
 export async function serializeService(row, viewerId, { full = false } = {}) {
-  const [provider, photos, record] = await Promise.all([
+  const [provider, photos, record, business] = await Promise.all([
     getUserById(row.poster_id),
     q.all('SELECT id, src FROM service_photos WHERE job_id = ? ORDER BY position, created_at', row.id),
     track(row.poster_id),
+    businessOfJob(row),
   ])
   const out = {
     id: row.id, title: row.title, category: row.category, description: row.description || '',
@@ -53,7 +55,9 @@ export async function serializeService(row, viewerId, { full = false } = {}) {
     paused: row.status === 'paused', status: row.status,
     photos: photos.map((p) => ({ id: p.id, url: photoUrl(p) })),
     provider: publicUser(provider) || { id: row.poster_id, name: 'Unknown' },
-    record, isMine: !!viewerId && viewerId === row.poster_id,
+    record, isMine: !!viewerId && viewerId === row.poster_id, business,
+    // Never asked who it's for, so the form can offer the usual choice.
+    ...(viewerId === row.poster_id && row.business_id == null ? { askWho: true } : {}),
     createdAt: row.created_at, ago: timeAgo(row.created_at), bumpedUntil: bumpedUntil(row),
   }
   if (full) {
@@ -64,6 +68,15 @@ export async function serializeService(row, viewerId, { full = false } = {}) {
     })))
   }
   return out
+}
+
+// Who a service is posted as: a business they own or help run, or themselves
+// (''). Not sent at all means leave it as it is.
+async function readBusiness(req, was) {
+  if (req.body?.businessId == null) return undefined
+  const id = clip(req.body.businessId, 80)
+  if (id && id !== was && !(await mayPostAs(req.userId)).some((b) => b.id === id)) throw new Error('You can only post as a business you own or help run.')
+  return id
 }
 
 async function savePhotos(jobId, list) {
@@ -135,18 +148,18 @@ export function serviceRoutes(app) {
   })
 
   app.post('/api/services', requireAuth, guard.requireConfirmed, needsRoom('services'), async (req, res) => {
-    let f
-    try { f = readFields({ pricing: 'paid', ...req.body }, { partial: false }) } catch (e) { return err(res, 400, e.message) }
+    let f, businessId
+    try { f = readFields({ pricing: 'paid', ...req.body }, { partial: false }); businessId = await readBusiness(req) } catch (e) { return err(res, 400, e.message) }
     if (!(await guard.writeGuard(req, res))) return
     const country = req.userRow.country || DEFAULT_COUNTRY
     const currency = cleanCurrency(req.body?.currency) || currencyOf(country)
     const id = uid('j')
     await q.run(`INSERT INTO jobs (id, poster_id, title, category, description, area, city, budget, verified_only, timing, remote, open_to_offers, created_at,
-      kind, opportunity, arrangement, exchange, country, currency, status_at, availability)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'Flexible', ?, ?, ?, 'service', ?, ?, ?, ?, ?, ?, ?)`,
+      kind, opportunity, arrangement, exchange, country, currency, status_at, availability, business_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'Flexible', ?, ?, ?, 'service', ?, ?, ?, ?, ?, ?, ?, ?)`,
     id, req.userId, f.title, f.category, f.description || '', f.area || '', req.userRow.city || '', f.budget || '',
     f.arrangement && f.arrangement !== 'local' ? 1 : 0, f.opportunity === 'paid' ? 1 : 0, now(),
-    f.opportunity, f.arrangement || 'local', f.exchange || '', country, currency, now(), f.availability || '')
+    f.opportunity, f.arrangement || 'local', f.exchange || '', country, currency, now(), f.availability || '', businessId ?? null)
     try { await savePhotos(id, req.body?.photos) } catch (e) {
       await q.run('DELETE FROM jobs WHERE id = ?', id)
       return err(res, 400, e.message)
@@ -158,7 +171,11 @@ export function serviceRoutes(app) {
     const row = await q.get("SELECT * FROM jobs WHERE id = ? AND kind = 'service'", String(req.params.id).slice(0, 40))
     if (!row || row.poster_id !== req.userId) return err(res, 404, 'Service not found.')
     let f
-    try { f = readFields(req.body || {}, { partial: true }) } catch (e) { return err(res, 400, e.message) }
+    try {
+      f = readFields(req.body || {}, { partial: true })
+      const businessId = await readBusiness(req, row.business_id)
+      if (businessId !== undefined) f.business_id = businessId
+    } catch (e) { return err(res, 400, e.message) }
     if (req.body?.paused === false && row.status === 'paused' && !(await roomFor(req, res, 'services'))) return
     if (req.body?.paused != null && ['open', 'paused'].includes(row.status)) f.status = req.body.paused ? 'paused' : 'open'
     if (f.arrangement) f.remote = f.arrangement !== 'local' ? 1 : 0

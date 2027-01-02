@@ -38,7 +38,7 @@ test('settings icons sit in the middle of their tiles', async ({ page }, info) =
 test('looking at Kano: says there is nothing yet, and a refresh stays in Kano', async ({ page }, info) => {
   await quickAccount(page, { city: 'Abuja' })
   await page.goto('/explore')
-  await page.locator('.xp-rail').getByText('Kano', { exact: true }).click()
+  await page.locator('.photo-cards').getByText('Kano', { exact: true }).click()
   await expect(page).toHaveURL(/\/home/)
   await expect(page.locator('.hero-x-eyebrow')).toContainText('Kano')
   await page.reload()
@@ -70,6 +70,9 @@ test('a message pops up once, not again on refresh, and chats show photos', asyn
   await other.request.post(`/api/messages/${mine.id}`, { data: { body: 'A new one' } })
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   await expect(page.locator('.msg-alert')).toContainText('A new one')
+  // Someone new waits under Requests until you write back (Nuel, Dec 28).
+  const friend = (await (await other.request.get('/api/auth/me')).json()).user
+  expect((await page.request.post(`/api/messages/${friend.id}`, { data: { body: 'Hi!' } })).ok()).toBeTruthy()
   await page.goto('/chats')
   await expect(page.locator('.dm-item .dm-face-photo')).toBeVisible()
   await shot(page, 'chats', info)

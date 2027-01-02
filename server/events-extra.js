@@ -7,13 +7,16 @@
 // everything the creator can except remove the creator) and moderators
 // ('moderator': can post announcements, approve requests and remove people).
 import crypto from 'crypto'
-import q, { publicUser, getUserById, serializeEvent } from './db.js'
-import { geocodeEvent } from './geocode.js'
+import { eventOpenSql } from './post-access.js'
+import q, { publicUser, getUserById, serializeEvent, transaction } from './db.js'
+import { geocodeEvent, placeLater } from './geocode.js'
 import { requireAuth } from './auth.js'
 import { cleanCategory } from './categories.js'
 import { cleanCover } from './storage.js'
 import { isTimeZone } from './countries.js'
-import { writeGuard } from './guard.js'
+import { writeGuard, eitherBlocked } from './guard.js'
+import { refusal } from './privacy.js'
+import { pushAll, mutedHere } from './alerts.js'
 
 const uid = (p) => `${p}-${crypto.randomUUID().slice(0, 8)}`
 const now = () => Date.now()
@@ -49,6 +52,55 @@ export async function joinEventCircle(eventId, userId) {
   const chatId = await circleFor(eventId)
   if (chatId) await q.run('INSERT INTO chat_members (chat_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', chatId, userId, now())
   return chatId
+}
+
+// ── Places ──
+// One event's places are given out one request at a time, so people tapping
+// together can't both take the last one.
+export const lockPlaces = (t, eventId) => t.get('SELECT pg_advisory_xact_lock(hashtext(?))', `event-places:${eventId}`)
+// Deleted members don't hold a place.
+const takenSql = `SELECT COUNT(*)::int AS n FROM event_rsvps r JOIN users u ON u.id = r.user_id AND u.deleted_at IS NULL
+  WHERE r.event_id = ? AND r.status = 'going'`
+export const isFull = async (t, event) => !!event.capacity && (await t.get(takenSql, event.id)).n >= event.capacity
+// Moves people off a free event's waitlist, first come first, while there's
+// room. Safe to call after anything that might have freed a place.
+export async function fillPlaces(eventId) {
+  const moved = await transaction(async (t) => {
+    await lockPlaces(t, eventId)
+    const event = await t.get('SELECT id, capacity, paid FROM events WHERE id = ?', eventId)
+    if (!event || event.paid) return []
+    const room = event.capacity ? event.capacity - (await t.get(takenSql, eventId)).n : 100000
+    if (room <= 0) return []
+    // Someone who has since left a private community stays where they are.
+    const next = await t.all(`SELECT r.user_id FROM event_rsvps r JOIN users u ON u.id = r.user_id AND u.deleted_at IS NULL AND u.suspended_at IS NULL
+      JOIN events e ON e.id = r.event_id
+      WHERE r.event_id = ? AND r.status = 'waitlist' AND ${eventOpenSql('e', 'r.user_id')} ORDER BY r.created_at LIMIT ?`, eventId, room)
+    for (const m of next) await t.run("UPDATE event_rsvps SET status = 'going' WHERE event_id = ? AND user_id = ?", eventId, m.user_id)
+    return next
+  })
+  for (const m of moved) await joinEventCircle(eventId, m.user_id)
+}
+// Out of the Event Circle, unless they run the event.
+export const leaveEventCircle = (eventId, userId) => q.run(`DELETE FROM chat_members WHERE user_id = ? AND chat_id IN
+  (SELECT c.id FROM chats c JOIN events e ON e.id = c.event_id WHERE e.id = ? AND e.creator_id <> ?
+    AND NOT EXISTS (SELECT 1 FROM event_hosts h WHERE h.event_id = e.id AND h.user_id = ?))`, userId, eventId, userId, userId)
+// When a host blocks someone, that person comes off the host's events: their
+// place, any hosting role and the Event Circle. A ticket they paid for stays.
+export async function removeFromEvents(hostId, userId) {
+  const events = await q.all(`SELECT e.id, e.date FROM events e WHERE e.creator_id = ?
+    AND NOT EXISTS (SELECT 1 FROM event_tickets k WHERE k.event_id = e.id AND k.user_id = ?)
+    AND (EXISTS (SELECT 1 FROM event_rsvps r WHERE r.event_id = e.id AND r.user_id = ?)
+      OR EXISTS (SELECT 1 FROM event_hosts h WHERE h.event_id = e.id AND h.user_id = ?)
+      OR EXISTS (SELECT 1 FROM chats c JOIN chat_members m ON m.chat_id = c.id WHERE c.event_id = e.id AND m.user_id = ?))`,
+  hostId, userId, userId, userId, userId)
+  const today = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  for (const e of events) {
+    await q.run('DELETE FROM event_hosts WHERE event_id = ? AND user_id = ?', e.id, userId)
+    await leaveEventCircle(e.id, userId)
+    if (e.date < today) continue // who went to a past event is its history
+    await q.run('DELETE FROM event_rsvps WHERE event_id = ? AND user_id = ?', e.id, userId)
+    await fillPlaces(e.id)
+  }
 }
 
 async function loadEvent(req, res, roles) {
@@ -113,7 +165,7 @@ export function eventRoutes(app) {
     }
     if (b.time != null) next.time = String(b.time).trim().slice(0, 20)
     if (b.endTime != null) next.end_time = String(b.endTime).trim().slice(0, 20)
-    if (b.venue != null) next.venue = String(b.venue).trim().slice(0, 100)
+    if (b.venue != null) next.venue = String(b.venue).trim().slice(0, 200)
     if (b.description != null) next.description = String(b.description).trim().slice(0, 600)
     if (b.category != null) next.category = cleanCategory(b.category)
     if (b.format != null) next.format = ['in-person', 'online', 'hybrid'].includes(b.format) ? b.format : event.format
@@ -125,23 +177,14 @@ export function eventRoutes(app) {
       if (next.cover === null) return err(res, 400, 'That cover photo can’t be used. Upload it again.')
     }
     if (b.coverFit != null) next.cover_fit = b.coverFit === 'contain' ? 'contain' : ''
+    // How long it's kept up counts from the event's date, so it moves with it.
+    if (event.expires_at != null) next.expires_at = Number(event.expires_at) + (Date.parse(next.date) - Date.parse(event.date) || 0)
     await q.run(`UPDATE events SET title = ?, date = ?, time = ?, venue = ?, description = ?, category = ?, format = ?, capacity = ?,
-      invite_only = ?, timezone = ?, cover = ?, cover_fit = ?, end_time = ?, updated_at = ? WHERE id = ?`,
+      invite_only = ?, timezone = ?, cover = ?, cover_fit = ?, end_time = ?, expires_at = ?, updated_at = ? WHERE id = ?`,
       next.title, next.date, next.time, next.venue, next.description, next.category, next.format, next.capacity,
-      next.invite_only || 0, next.timezone, next.cover || '', next.cover_fit || '', next.end_time || '', now(), event.id)
-    await geocodeEvent(event.id)
-    // More places: people waiting move up.
-    if (!event.paid && (next.capacity == null || next.capacity > (event.capacity || 0))) {
-      const { n } = await q.get("SELECT COUNT(*)::int AS n FROM event_rsvps WHERE event_id = ? AND status = 'going'", event.id)
-      const room = next.capacity == null ? 100000 : next.capacity - n
-      if (room > 0) {
-        const moving = await q.all("SELECT user_id FROM event_rsvps WHERE event_id = ? AND status = 'waitlist' ORDER BY created_at LIMIT ?", event.id, room)
-        for (const m of moving) {
-          await q.run("UPDATE event_rsvps SET status = 'going' WHERE event_id = ? AND user_id = ?", event.id, m.user_id)
-          await joinEventCircle(event.id, m.user_id)
-        }
-      }
-    }
+      next.invite_only || 0, next.timezone, next.cover || '', next.cover_fit || '', next.end_time || '', next.expires_at ?? null, now(), event.id)
+    placeLater(`event:${event.id}`, () => geocodeEvent(event.id))
+    await fillPlaces(event.id) // more places: people waiting move up
     res.json({ event: serializeEvent(await q.get('SELECT * FROM events WHERE id = ?', event.id)) })
   })
 
@@ -153,6 +196,8 @@ export function eventRoutes(app) {
     const person = await findByHandle(req.body?.handle)
     if (!person) return err(res, 404, 'No one has that username.')
     if (person.id === found.event.creator_id) return err(res, 400, 'They already run this event.')
+    const no = await refusal(person, req.userId, 'invites')
+    if (no) return err(res, 403, no)
     await q.run(`INSERT INTO event_hosts (event_id, user_id, role, added_at) VALUES (?, ?, ?, ?)
       ON CONFLICT (event_id, user_id) DO UPDATE SET role = EXCLUDED.role`, found.event.id, person.id, role, now())
     await joinEventCircle(found.event.id, person.id)
@@ -177,6 +222,7 @@ export function eventRoutes(app) {
     if (!(await writeGuard(req, res))) return
     const id = uid('ea')
     await q.run('INSERT INTO event_announcements (id, event_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)', id, found.event.id, req.userId, body, now())
+    pushAll(`SELECT r.user_id FROM event_rsvps r JOIN events e ON e.id = r.event_id WHERE r.event_id = ? AND r.status IN ('going', 'waitlist') AND r.user_id <> ? AND ${eventOpenSql('e', 'r.user_id')}`, [found.event.id, req.userId], 'events', { title: found.event.title, body, link: `/event/${found.event.id}`, from: req.userId }, mutedHere('events', found.event.id))
     res.json({ announcement: await announcementOut(await q.get('SELECT * FROM event_announcements WHERE id = ?', id)) })
   })
   app.get('/api/events/:id/announcements', async (req, res) => {
@@ -209,12 +255,12 @@ export function eventRoutes(app) {
       return res.json({ status: null })
     }
     // With tickets, a yes from the host lets them buy one.
-    let status = event.paid ? 'invited' : 'going'
-    if (!event.paid && event.capacity) {
-      const { n } = await q.get("SELECT COUNT(*)::int AS n FROM event_rsvps WHERE event_id = ? AND status = 'going'", event.id)
-      if (n >= event.capacity) status = 'waitlist'
-    }
-    await q.run('UPDATE event_rsvps SET status = ? WHERE event_id = ? AND user_id = ?', status, event.id, req.params.userId)
+    const status = await transaction(async (t) => {
+      await lockPlaces(t, event.id)
+      const s = event.paid ? 'invited' : await isFull(t, event) ? 'waitlist' : 'going'
+      await t.run('UPDATE event_rsvps SET status = ?, approved = 1 WHERE event_id = ? AND user_id = ?', s, event.id, req.params.userId)
+      return s
+    })
     if (status === 'going') await joinEventCircle(event.id, req.params.userId)
     res.json({ status })
   })
@@ -225,6 +271,10 @@ export function eventRoutes(app) {
     if (!found) return
     const person = await findByHandle(req.body?.handle)
     if (!person) return err(res, 404, 'No one has that username.')
+    const no = await eitherBlocked(req.userId, person.id) ? `You can’t invite ${person.name}.` : await refusal(person, req.userId, 'invites')
+    if (no) return err(res, 403, no)
+    const priv = await q.get('SELECT id, name FROM communities WHERE id = ? AND needs_approval = 1', found.event.community_id || '')
+    if (priv && !(await q.get('SELECT 1 FROM memberships WHERE user_id = ? AND community_id = ?', person.id, priv.id))) return err(res, 403, `Only members of ${priv.name} can be invited to this event.`)
     const cur = await q.get('SELECT status FROM event_rsvps WHERE event_id = ? AND user_id = ?', found.event.id, person.id)
     if (cur && ['going', 'waitlist'].includes(cur.status)) return err(res, 400, `${person.name} is already going.`)
     if (cur) await q.run("UPDATE event_rsvps SET status = 'invited' WHERE event_id = ? AND user_id = ?", found.event.id, person.id)
@@ -237,18 +287,10 @@ export function eventRoutes(app) {
     const found = await loadEvent(req, res, STAFF)
     if (!found) return
     const { event } = found
-    const cur = await q.get('SELECT status FROM event_rsvps WHERE event_id = ? AND user_id = ?', event.id, req.params.userId)
     if (await q.get('SELECT 1 FROM event_tickets WHERE event_id = ? AND user_id = ? LIMIT 1', event.id, req.params.userId)) return err(res, 400, 'They hold a ticket, so they can’t be taken off the list.')
     await q.run('DELETE FROM event_rsvps WHERE event_id = ? AND user_id = ?', event.id, req.params.userId)
-    const chat = await q.get('SELECT id FROM chats WHERE event_id = ?', event.id)
-    if (chat && req.params.userId !== event.creator_id) await q.run('DELETE FROM chat_members WHERE chat_id = ? AND user_id = ?', chat.id, req.params.userId)
-    if (cur?.status === 'going' && event.capacity && !event.paid) {
-      const next = await q.get("SELECT user_id FROM event_rsvps WHERE event_id = ? AND status = 'waitlist' ORDER BY created_at LIMIT 1", event.id)
-      if (next) {
-        await q.run("UPDATE event_rsvps SET status = 'going' WHERE event_id = ? AND user_id = ?", event.id, next.user_id)
-        await joinEventCircle(event.id, next.user_id)
-      }
-    }
+    await leaveEventCircle(event.id, req.params.userId)
+    await fillPlaces(event.id)
     res.json({ ok: true })
   })
 

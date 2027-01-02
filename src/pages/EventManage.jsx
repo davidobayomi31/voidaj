@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { useApp } from '../state.jsx'
 import * as api from '../api.js'
+import { HandOver } from '../components/HandOver.jsx'
 import { Icon, IconTile } from '../components/Icons.jsx'
 import { Avatar } from '../components/bits.jsx'
 import { EventForm } from '../components/EventForm.jsx'
@@ -194,6 +195,7 @@ export default function EventManage() {
           <ByHandle label="Username to add as host" button="Add" roles={[{ id: 'cohost', label: 'Co-host' }, { id: 'moderator', label: 'Moderator' }]}
             onSubmit={(h, r) => api.addEventHost(id, h, r).then(load)} />
         )}
+        {user.id === event.creatorId && <><h3 className="evm-sub">Give this event to someone else</h3><HandOver kind="event" id={id} name={event.title} /></>}
       </section>
     </div>
   )

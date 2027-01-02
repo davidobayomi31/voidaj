@@ -101,7 +101,7 @@ function CommentNode({ comment, depth, closed, onReplied, onRefresh }) {
                 )}
                 <ReportButton targetType="comment" targetId={comment.id} />
                 {user && comment.author?.id === user.id && (
-                  <button className="link-btn" onClick={() => { if (window.confirm('Delete this take?')) api.deleteComment(comment.id).then(() => onRefresh?.()).catch((err) => setSendError(err.message || 'Couldn’t delete that. Try again.')) }}>
+                  <button className="link-btn" onClick={() => { if (window.confirm('Delete this take? You can get it back for a few days in Settings → Data.')) api.deleteComment(comment.id).then(() => onRefresh?.()).catch((err) => setSendError(err.message || 'Couldn’t delete that. Try again.')) }}>
                     <Icon name="trash" size={13} /> Delete
                   </button>
                 )}
@@ -218,7 +218,7 @@ export default function Thread() {
             )}
             <EngageBar post={post} stashItem={{ kind: 'post', id: post.id, title: post.title || post.body?.slice(0, 60) || 'Post', subtitle: community ? `in ${community.name}` : '', href: `/post/${post.id}` }} />
             <div className="post-stats">
-              <ReportButton targetType="post" targetId={post.id} />
+              {post.author.id !== user?.id && <ReportButton targetType="post" targetId={post.id} />}
               <PostActions post={post} onEdited={(p) => setData((d) => ({ ...d, post: p }))} onDeleted={() => navigate('/home')} onHidden={() => navigate('/home')} />
             </div>
           </div>
