@@ -30,6 +30,19 @@ describe('sample content is hidden on the live site', () => {
     }
   })
 
+  it('no sample posts on hashtag pages or in the hashtag suggestions', async () => {
+    const tag = 'samplegap'
+    await q.run("INSERT INTO posts (id, author_id, title, body, audience, created_at) VALUES ('p-samplegap', ?, '', ?, 'public', ?)", sample.id, `hello #${tag}`, Date.now())
+    const page = async () => (await request(app).get(`/api/tags/${tag}`)).body.posts.length
+    const offered = async () => (await request(app).get(`/api/hashtags?q=${tag}`)).body.tags.length
+    expect([await page(), await offered()]).toEqual([0, 0])
+    process.env.SHOW_SAMPLES = 'on'
+    expect([await page(), await offered()]).toEqual([1, 1])
+    // The hosted site ignores the setting.
+    process.env.VERCEL = '1'
+    try { expect([await page(), await offered()]).toEqual([0, 0]) } finally { delete process.env.VERCEL; process.env.SHOW_SAMPLES = 'off' }
+  })
+
   it('no built-in communities, and opening one says not found', async () => {
     const list = (await request(app).get('/api/communities')).body.communities
     expect(list.filter((c) => !c.userMade)).toEqual([])
