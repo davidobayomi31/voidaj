@@ -93,7 +93,7 @@ export function FeedPost({ post: first, onLoomed, onDeleted, role }) {
             <em>{role && <><span className="cm-role">{role}</span> · </>}{post.ago} ago{post.editedAt ? ' · edited' : ''} · <Audience post={{ ...post, community: c }} />{post.activeUntil && post.author.id === me?.id ? <> · <span title="Public posts stay up for 90 days, then move to your archive (Settings → Data)">{Math.max(0, Math.ceil((post.activeUntil - Date.now()) / 86400000))} days left</span></> : null}</em>
           </span>
         </div>
-        <ReportButton targetType="post" targetId={post.id} />
+        {post.author.id !== me?.id && <ReportButton targetType="post" targetId={post.id} />}
         <PostActions post={post} onEdited={setEdited} onDeleted={() => { setGone('deleted'); onDeleted?.() }} onHidden={() => setGone('hidden')} />
       </header>
       {(post.body || (post.title && !loomed)) && (

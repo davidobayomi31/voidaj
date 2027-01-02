@@ -78,7 +78,7 @@ export function EventTickets({ event, onChanged }) {
   useEffect(() => {
     if (back !== 'ticket' || !reference) return
     api.verifyPayment(reference)
-      .then((r) => { if (r.ok) { setThanks(true); onChanged?.() } else setError('That payment didn’t go through, so you haven’t been given a ticket.') })
+      .then((r) => { if (r.ok) { setThanks(true); onChanged?.() } else setError(r.soldOut ? 'Those places had gone by the time your payment arrived, so you haven’t been given a ticket. The VOIDAJ team will refund you.' : 'That payment didn’t go through, so you haven’t been given a ticket.') })
       .catch((e) => setError(e.message))
       .finally(() => { load(); setParams((p) => { p.delete('paystack'); p.delete('reference'); p.delete('trxref'); return p }, { replace: true }) })
   }, [back, reference]) // eslint-disable-line react-hooks/exhaustive-deps

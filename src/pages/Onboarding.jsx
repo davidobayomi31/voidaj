@@ -74,6 +74,17 @@ function Choice({ on, icon, label, sub, onClick, multi }) {
   )
 }
 
+// A list of suggestions on the last screen, saying so when there are none
+// yet rather than leaving a bare heading.
+function Reveal({ label, empty, items, render }) {
+  return (
+    <>
+      <div className="assistant-section-label">{label}</div>
+      {items.length ? <div className="card-grid three tight">{items.map(render)}</div> : <p className="meta-dim">{empty}</p>}
+    </>
+  )
+}
+
 export default function Onboarding() {
   const { user, profile, loading, saveProfile, setAssistantOpen } = useApp()
   const navigate = useNavigate()
@@ -301,14 +312,12 @@ export default function Onboarding() {
           <div className="ob-step reveal">
             <h1>You’re in, {first || 'friend'}. 🎉</h1>
             <p className="meta-dim">{understood ? `Here’s a starting map of ${a.city || 'your city'}, from what you told me.` : 'Here’s what’s popular on VOIDAJ to start with.'}</p>
-            <div className="assistant-section-label">Communities for you</div>
-            <div className="card-grid three tight">
-              {matchCommunities(forReveal, { communities: [] }, 3).map(({ item, shared }) => <CommunityCard key={item.id} community={item} shared={shared} source="said" because={because} />)}
-            </div>
-            <div className="assistant-section-label">People you should meet</div>
-            <div className="card-grid three tight">
-              {matchPeople(forReveal, { connections: [] }, 3).map(({ item, shared }) => <PersonCard key={item.id} user={item} shared={shared} source="said" because={because} />)}
-            </div>
+            <Reveal label="Communities for you" empty="No communities to suggest yet. Once you’re in, have a look in Communities, or start your own."
+              items={matchCommunities(forReveal, { communities: [] }, 3)}
+              render={({ item, shared }) => <CommunityCard key={item.id} community={item} shared={shared} source="said" because={because} />} />
+            <Reveal label="People you should meet" empty="Nobody to suggest yet. As more people join, you’ll find them in Explore."
+              items={matchPeople(forReveal, { connections: [] }, 3)}
+              render={({ item, shared }) => <PersonCard key={item.id} user={item} shared={shared} source="said" because={because} />} />
             {matchEvents(forReveal, null, 2).length > 0 && (
               <>
                 <div className="assistant-section-label">Events near you</div>

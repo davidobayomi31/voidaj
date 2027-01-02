@@ -348,8 +348,10 @@ CREATE INDEX IF NOT EXISTS idx_events_community ON events(community_id);
 
 -- Roles: owner > admin > moderator > member. Whoever started a community
 -- owns it; before roles existed they were recorded as its moderator.
+-- All of SCHEMA runs again whenever any of it changes, so a one-off change to
+-- people's data asks for a database that has never had it applied.
 UPDATE memberships m SET role = 'owner' FROM communities c
-  WHERE c.id = m.community_id AND c.created_by = m.user_id AND m.role = 'moderator';
+  WHERE c.id = m.community_id AND c.created_by = m.user_id AND m.role = 'moderator' AND NOT EXISTS (SELECT 1 FROM schema_meta);
 
 -- When a role was last given by an owner or admin. Moderators with no such
 -- record got the role from the retired demo rule ("the first community you
@@ -357,7 +359,7 @@ UPDATE memberships m SET role = 'owner' FROM communities c
 -- keep the moderator roles the demo data gives them.
 ALTER TABLE memberships ADD COLUMN IF NOT EXISTS role_set_at BIGINT;
 UPDATE memberships m SET role = 'member' FROM users u
-  WHERE u.id = m.user_id AND m.role = 'moderator' AND m.role_set_at IS NULL AND COALESCE(u.is_seed, 0) = 0;
+  WHERE u.id = m.user_id AND m.role = 'moderator' AND m.role_set_at IS NULL AND COALESCE(u.is_seed, 0) = 0 AND NOT EXISTS (SELECT 1 FROM schema_meta);
 
 -- Moderation history: every action a community's staff takes, so owners
 -- can see what happened and who did it.
@@ -619,7 +621,7 @@ CREATE TABLE IF NOT EXISTS post_sparks (
   PRIMARY KEY (post_id, user_id)
 );
 INSERT INTO post_sparks (post_id, user_id, kind, created_at)
-  SELECT target_id, user_id, 'spark', 0 FROM votes WHERE target_type = 'post' AND value = 1
+  SELECT target_id, user_id, 'spark', 0 FROM votes WHERE target_type = 'post' AND value = 1 AND NOT EXISTS (SELECT 1 FROM schema_meta)
   ON CONFLICT DO NOTHING;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS loom_of TEXT;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS edited_at BIGINT;
@@ -1783,6 +1785,12 @@ CREATE TABLE IF NOT EXISTS job_payment_refs (
   closed_at BIGINT
 );
 CREATE INDEX IF NOT EXISTS job_payment_refs_payment ON job_payment_refs (payment_id);
+-- A guest the host said yes to stays approved through a change of answer.
+ALTER TABLE event_rsvps ADD COLUMN IF NOT EXISTS approved INTEGER DEFAULT 0;
+-- What follows a payment (an Event Circle, a renewal) still has to be done.
+ALTER TABLE purchases ADD COLUMN IF NOT EXISTS after_due INTEGER;
+-- Which bank dispute a payment's chargeback state is about.
+ALTER TABLE job_payments ADD COLUMN IF NOT EXISTS chargeback_id TEXT;
 `
 
 // ── Roles ────────────────────────────────────────────────────────────

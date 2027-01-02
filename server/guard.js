@@ -31,6 +31,9 @@ export const LIMITS = {
   register: { max: 40, windowMs: 60 * 60 * 1000 },
   emailCode: { max: 5, windowMs: 60 * 60 * 1000 },
   write: { max: 20, windowMs: 60 * 1000 },
+  // Questions to the Companion, per member: with the AI on, each one costs
+  // money, and one person shouldn't be able to use it all (David, Jan 2).
+  companion: { max: 20, windowMs: 24 * 60 * 60 * 1000 },
 }
 
 // How many times `key` has happened inside the window.

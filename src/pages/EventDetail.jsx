@@ -91,6 +91,8 @@ export default function EventDetail() {
   const d = dayOf(event.date)
   const status = rsvps.status?.[event.id]
   const going = status === 'going' || status === 'waitlist'
+  // Someone a host let in keeps their invitation while they're only Interested.
+  const invited = status === 'invited' || (status === 'interested' && !!rsvps.approved?.includes(event.id))
   const host = !!news.role
   const when = eventTimeLabel(event)
   const count = (event.attending ?? 0) + (rsvps.counts[event.id] ?? 0)
@@ -147,15 +149,15 @@ export default function EventDetail() {
             {event.inviteOnly && <li><Icon name="lock" size={16} /> <span>Invite only — the hosts approve who comes</span></li>}
             <li><Icon name="users" size={16} /> <span>{count} going{interested ? ` · ${interested} interested` : ''}{spots !== null && !event.paid ? ` · ${spots ? `${spots} place${spots === 1 ? '' : 's'} left` : 'Full'}` : ''}</span></li>
           </ul>
-          {status === 'invited' && <p className="evd-invited"><Icon name="mail" size={15} /> You’re invited. {event.paid ? 'Get a ticket' : 'Tap Going'} to take your place.</p>}
+          {invited && <p className="evd-invited"><Icon name="mail" size={15} /> You’re invited. {event.paid ? 'Get a ticket' : 'Tap Going'} to take your place.</p>}
           <div className="evd-actions">
-            {event.paid && (going || !event.inviteOnly || host || status === 'invited') ? (
+            {event.paid && (going || !event.inviteOnly || host || invited) ? (
               <button className={`btn ${going ? 'ghost ev-going' : 'primary'}`} onClick={() => document.getElementById('tickets')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}><Icon name={going ? 'check' : 'ticket'} size={15} /> {going ? 'Going' : 'Get tickets'}</button>
             ) : <button className={`btn ${going || status === 'requested' ? 'ghost ev-going' : 'primary'}`} onClick={() => answer('going')}>
               {status === 'waitlist' ? <><Icon name="clock" size={15} /> On the waitlist</>
                 : going ? <><Icon name="check" size={15} /> Going</>
                 : status === 'requested' ? <><Icon name="clock" size={15} /> Request sent</>
-                : status === 'invited' ? 'Going'
+                : invited ? 'Going'
                 : event.inviteOnly && !host ? 'Ask to join'
                 : full ? 'Join the waitlist' : 'Join event'}
             </button>}

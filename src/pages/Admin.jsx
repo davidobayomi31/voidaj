@@ -407,7 +407,7 @@ function AdminOverview({ users, real, overview, go }) {
 // both accounts, the photos and the job's record; deciding it pays the
 // worker in full or in part, or cancels with nothing owed.
 const KIND = { not_done: 'Work not done', poor_quality: 'Poor quality', no_show: 'No-show', not_paid: 'Not paid', damage: 'Damage or theft', off_platform: 'Asked to pay outside VOIDAJ', other: 'Other' }
-const FLAG = { code_twice: 'Discount code paid with twice', same_person: 'Same person on both sides', shared_connection: 'Same internet connection', shared_bank: 'Bank account on two accounts', shared_card: 'Card on two accounts', name_mismatch: 'Bank name doesn’t match', chargeback: 'Chargeback', paid_twice: 'Job paid twice', overpaid: 'Refund needed' }
+const FLAG = { code_twice: 'Discount code paid with twice', same_person: 'Same person on both sides', shared_connection: 'Same internet connection', shared_bank: 'Bank account on two accounts', shared_card: 'Card on two accounts', name_mismatch: 'Bank name doesn’t match', chargeback: 'Chargeback', paid_twice: 'Job paid twice', overpaid: 'Refund needed', sold_out: 'Refund a ticket' }
 const day = (t) => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 function DisputeDetail({ id, onDone }) {

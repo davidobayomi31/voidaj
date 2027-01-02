@@ -6,6 +6,9 @@ import { test, expect, quickAccount, unique } from './helpers.js'
 test('the Report menu and every reaction stay in their place', async ({ page }) => {
   await quickAccount(page)
   const { post } = await (await page.request.post('/api/posts', { data: { audience: 'public', body: `A post to press ${unique()}` } })).json()
+  // Someone else reads it: nobody gets a Report button on their own post.
+  await page.context().clearCookies()
+  await quickAccount(page)
   for (const width of [page.viewportSize().width, 360]) {
     await page.setViewportSize({ width, height: page.viewportSize().height })
     await page.goto(`/post/${post.id}`)

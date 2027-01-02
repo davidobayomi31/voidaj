@@ -27,7 +27,7 @@ import { footerRoutes } from './footer.js'
 import { paySafetyRoutes } from './pay-safety.js'
 import { siteGate, siteRoutes, switchedOff, offWords } from './site-switches.js'
 import { eventInsightRoutes } from './event-insights.js'
-import { eventRoutes, eventRole, joinEventCircle, findByHandle } from './events-extra.js'
+import { eventRoutes, eventRole, joinEventCircle, findByHandle, lockPlaces, isFull, fillPlaces, leaveEventCircle, removeFromEvents } from './events-extra.js'
 import { geocodeEvent, placeLater } from './geocode.js'
 import { jobFlowRoutes } from './jobs-flow.js'
 import { noticeEmail } from './email-templates.js'
@@ -662,9 +662,11 @@ app.patch('/api/auth/me', requireAuth, async (req, res) => {
   const b = req.body || {}
   const cur = req.userRow
   if (b.privacy != null && !PRIVACY_LEVELS.includes(b.privacy)) return err(res, 400, 'Unknown privacy setting.')
+  if (['name', 'title', 'area', 'bio', 'worksAt'].some((k) => b[k] != null && typeof b[k] !== 'string')) return err(res, 400, 'Type that in as words.')
   const portfolio = cleanPortfolio(b.portfolio)
   const socials = cleanSocials(b.socials)
-  const arr = (v, fallbackJson) => JSON.stringify(Array.isArray(v) ? v : JSON.parse(fallbackJson))
+  // Interests, goals and skills: short lines of text, and not endless.
+  const arr = (v, fallbackJson) => JSON.stringify(Array.isArray(v) ? v.filter((x) => typeof x === 'string').map((x) => x.slice(0, 80)).slice(0, 50) : JSON.parse(fallbackJson))
 
   // Usernames are how people find and mention you, so they must be unique.
   let handle = cur.handle
@@ -862,6 +864,12 @@ async function eraseAccount(id, { onlyCheck = false } = {}) {
   if (onlyCheck) return {}
   const { email } = await getUserById(id)
   const owned = await q.all("SELECT community_id FROM memberships WHERE user_id = ? AND role = 'owner'", id)
+  // Their places at events still to come are given up, unless they paid for
+  // a ticket. Who went to a past event stays as its history.
+  const theirs = `user_id = ? AND event_id NOT IN (SELECT id FROM events WHERE date < ?)
+    AND NOT EXISTS (SELECT 1 FROM event_tickets k WHERE k.event_id = event_rsvps.event_id AND k.user_id = event_rsvps.user_id)`
+  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  const places = await q.all(`SELECT event_id FROM event_rsvps WHERE ${theirs} AND status = 'going'`, id, yesterday)
   let tellHeirs
   await transaction(async (t) => {
     tellHeirs = await handOnAtErase(t, id)
@@ -919,6 +927,8 @@ async function eraseAccount(id, { onlyCheck = false } = {}) {
       'DELETE FROM statuses WHERE user_id = ?',
       'UPDATE posts SET hidden = 1 WHERE author_id = ?',
     ]) await t.run(sql, ...Array((sql.match(/\?/g) || []).length).fill(id))
+    await t.run(`DELETE FROM event_rsvps WHERE ${theirs}`, id, yesterday)
+    await t.run('DELETE FROM event_hosts WHERE user_id = ?', id)
     await t.run("UPDATE jobs SET status = 'closed' WHERE poster_id = ?", id)
     await t.run('DELETE FROM service_photos WHERE job_id IN (SELECT id FROM jobs WHERE poster_id = ?)', id)
     await deleteChecksFor(t, id)
@@ -935,6 +945,7 @@ async function eraseAccount(id, { onlyCheck = false } = {}) {
       paused_at = NULL, delete_after = NULL, token_version = COALESCE(token_version, 0) + 1, deleted_at = ? WHERE id = ?`, now(), id)
   })
   await tellHeirs()
+  for (const p of places) await fillPlaces(p.event_id)
   // What they'd deleted and was still waiting goes for good too.
   await purgeAllOf(id)
   return { ok: true }
@@ -1248,10 +1259,20 @@ app.put('/api/communities/:id/cover', requireAuth, async (req, res) => {
 // Takes a photo the browser has already shrunk (a data URL) and returns a
 // link to store as a cover. With Supabase Storage set up the photo goes to
 // the bucket; locally without it, the data URL comes straight back.
+// Far more than anyone posting by hand needs, and a stop for a script
+// filling the storage.
+const UPLOADS = { max: 200, windowMs: 60 * 60 * 1000 }
+async function uploadAllowed(req, res) {
+  const key = `upload:${req.userId}`
+  if (await guard.over(key, UPLOADS)) { err(res, 429, 'That’s a lot of uploads. Try again in a while.'); return false }
+  await guard.record(key)
+  return true
+}
 const UPLOAD_FOLDERS = { badge: 'badges', community: 'communities', event: 'events', avatar: 'avatars', 'profile-cover': 'profile-covers', 'business-logo': 'business-logos', 'business-cover': 'business-covers', listing: 'listings' }
 app.post('/api/uploads', requireAuth, async (req, res) => {
   const folder = UPLOAD_FOLDERS[req.body?.kind]
   if (!folder) return err(res, 400, 'Unknown upload type.')
+  if (!(await uploadAllowed(req, res))) return
   try {
     res.json({ url: await storeImage(req.body?.image, folder, req.userId) })
   } catch (e) { err(res, 400, e.message) }
@@ -1269,6 +1290,7 @@ app.get('/api/media/limits', requireAuth, (req, res) => {
   res.json({ videoMaxBytes: maxBytes('video'), gifMaxBytes: maxBytes('image', 'image/gif') })
 })
 app.post('/api/media/uploads', requireAuth, async (req, res) => {
+  if (!(await uploadAllowed(req, res))) return
   try {
     res.json(await startUpload({ type: req.body?.type, size: req.body?.size, folder: MEDIA_FOLDERS[req.body?.for] || 'posts', ownerId: req.userId, fallback: !!req.body?.fallback }))
   } catch (e) { err(res, 400, e.message) }
@@ -1401,7 +1423,7 @@ async function createEvent(req, res, audience, communityId) {
   const id = uid('ev')
   await q.run(`INSERT INTO events (id, community_id, creator_id, title, date, time, venue, description, attending, created_at, cover, audience, city)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`, id, audience === 'community' ? communityId : null, req.userId, title, date,
-    String(b.time || '').trim().slice(0, 20), String(b.venue || '').trim().slice(0, 100), String(b.description || '').trim().slice(0, 600), now(), cover,
+    String(b.time || '').trim().slice(0, 20), String(b.venue || '').trim().slice(0, 200), String(b.description || '').trim().slice(0, 600), now(), cover,
     audience, city)
   const creator = await getUserById(req.userId)
   const country = creator?.country || DEFAULT_COUNTRY
@@ -1548,6 +1570,10 @@ app.post('/api/communities/:id/rate', requireAuth, async (req, res) => {
   res.json({ community: await serializeCommunity(community, req.userId) })
 })
 
+// Paused by themselves, or suspended or banned by the team: nobody can reach
+// them until they're back.
+const isAway = (u) => !!u.deleted_at || (!!u.suspended_at && !(u.suspended_until && Number(u.suspended_until) <= now()))
+
 // ── Connections ──────────────────────────────────────────────────────
 // Connections are the people you pick out; tapping again removes them.
 app.post('/api/users/:id/connect', requireAuth, async (req, res) => {
@@ -1559,7 +1585,7 @@ app.post('/api/users/:id/connect', requireAuth, async (req, res) => {
     return err(res, 403, 'You can’t connect with this person.')
   }
   const { changes } = await q.run('DELETE FROM connections WHERE user_id = ? AND other_id = ?', req.userId, target.id)
-  const no = !changes && await refusal(target, req.userId, 'connect')
+  const no = !changes && (isAway(target) ? `${target.name} isn’t available right now.` : await refusal(target, req.userId, 'connect'))
   if (no) return err(res, 403, no)
   if (!changes) await q.run('INSERT INTO connections (user_id, other_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', req.userId, target.id, now())
   if (!changes) push(target.id, 'people', { title: 'New connection', body: `${req.userRow.name} added you as a connection`, link: `/profile/${req.userId}`, from: req.userId, once: `connect:${req.userId}` })
@@ -1573,6 +1599,7 @@ app.post('/api/users/:id/follow', requireAuth, async (req, res) => {
   if (target.id === req.userId) return err(res, 400, 'That’s you.')
   if (await guard.eitherBlocked(req.userId, target.id)) return err(res, 403, 'You can’t follow this person.')
   const { changes } = await q.run('DELETE FROM follows WHERE follower_id = ? AND followee_id = ?', req.userId, target.id)
+  if (!changes && isAway(target)) return err(res, 404, `${target.name} isn’t available right now.`)
   if (!changes) await q.run('INSERT INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', req.userId, target.id, now())
   if (!changes) push(target.id, 'people', { title: 'New follower', body: `${req.userRow.name} started following you`, link: `/profile/${req.userId}`, from: req.userId, once: `follow:${req.userId}` })
   const followers = (await q.get('SELECT COUNT(*)::int AS n FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ? AND u.deleted_at IS NULL AND ' + realUser('u'), target.id)).n
@@ -1592,6 +1619,7 @@ app.post('/api/users/:id/block', requireAuth, async (req, res) => {
     await q.run('INSERT INTO user_blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', req.userId, other.id, now())
     await q.run('DELETE FROM connections WHERE (user_id = ? AND other_id = ?) OR (user_id = ? AND other_id = ?)', req.userId, other.id, other.id, req.userId)
     await q.run('DELETE FROM follows WHERE (follower_id = ? AND followee_id = ?) OR (follower_id = ? AND followee_id = ?)', req.userId, other.id, other.id, req.userId)
+    await removeFromEvents(req.userId, other.id)
   }
   res.json({ blocked: !changes })
 })
@@ -1839,7 +1867,7 @@ pollRoutes(app)
 // public posts and Lagos.
 app.get('/api/feed', async (req, res) => {
   await publishDue()
-  const tab = req.query.tab === 'following' ? 'following' : 'foryou'
+  const tab = ['following', 'nearby'].includes(req.query.tab) ? req.query.tab : 'foryou'
   const limit = Math.min(Number(req.query.limit) || 30, 60)
   const me = req.userId ? await getUserById(req.userId) : null
   // People you've blocked or muted, and posts you've hidden, are left out
@@ -1854,8 +1882,8 @@ app.get('/api/feed', async (req, res) => {
   if (tab === 'following') {
     if (!me) return res.json({ posts: [] })
     rows = await q.all(`SELECT p.* FROM posts p WHERE p.hidden = 0 AND ${notBySample('p.author_id')}
-      AND p.author_id IN (SELECT followee_id FROM follows WHERE follower_id = ?) AND ${openSql('p')}${wanted}
-      ORDER BY p.created_at DESC LIMIT ?`, req.userId, ...openArgs(req.userId), ...wantedArgs, limit)
+      AND (p.author_id IN (SELECT followee_id FROM follows WHERE follower_id = ?) OR (p.author_id = ? AND p.audience = 'followers')) AND ${openSql('p')}${wanted}
+      ORDER BY p.created_at DESC LIMIT ?`, req.userId, req.userId, ...openArgs(req.userId), ...wantedArgs, limit)
   } else {
     const city = me?.city || ''
     // Members see their own communities' posts; guests see every community's.
@@ -1864,12 +1892,17 @@ app.get('/api/feed', async (req, res) => {
       : 'p.community_id IS NOT NULL'
     // Demo posts always follow the real ones rather than being pushed off
     // the end by them; they stay until David says to remove them.
-    const visible = `p.hidden = 0 AND (
-        p.audience = 'public'
+    // Nearby is picked here, not out of For You's newest few, or a busy day
+    // elsewhere would push your city's posts off it.
+    const from = tab === 'nearby'
+      ? `(p.audience = 'city' AND LOWER(p.city) = LOWER(?))
+        OR (${communities} AND NOT EXISTS (SELECT 1 FROM communities nc WHERE nc.id = p.community_id AND nc.scope = 'global'))`
+      : `p.audience = 'public'
         OR (p.audience = 'city' AND LOWER(p.city) = LOWER(?))
         OR ${communities}
-      ) AND ${openSql('p')}${wanted}`
-    const args = [city, ...(me ? [req.userId] : []), ...openArgs(req.userId), ...wantedArgs]
+        OR (p.audience = 'followers' AND (p.author_id = ? OR EXISTS (SELECT 1 FROM follows ff WHERE ff.follower_id = ? AND ff.followee_id = p.author_id)))`
+    const visible = `p.hidden = 0 AND (${from}) AND ${openSql('p')}${wanted}`
+    const args = [city, ...(me ? [req.userId] : []), ...(tab === 'nearby' ? [] : [req.userId || '', req.userId || '']), ...openArgs(req.userId), ...wantedArgs]
     const real = await q.all(`SELECT p.* FROM posts p LEFT JOIN users u ON u.id = p.author_id
       WHERE ${visible} AND COALESCE(u.is_seed, 0) = 0 ORDER BY p.created_at DESC LIMIT ?`, ...args, limit)
     // Sample posts are hidden unless SHOW_SAMPLES=on (server/samples.js).
@@ -2011,8 +2044,8 @@ app.post('/api/notifications/seen', requireAuth, async (req, res) => {
 // Which events you're going to, and how many members are going to each.
 app.get('/api/rsvps', async (req, res) => {
   const [counts, mine] = await Promise.all([
-    q.all('SELECT event_id, status, COUNT(*)::int AS n FROM event_rsvps GROUP BY event_id, status'),
-    req.userId ? q.all('SELECT event_id, status, visible FROM event_rsvps WHERE user_id = ?', req.userId) : [],
+    q.all('SELECT event_id, status, COUNT(*)::int AS n FROM event_rsvps WHERE user_id NOT IN (SELECT id FROM users WHERE deleted_at IS NOT NULL) GROUP BY event_id, status'),
+    req.userId ? q.all('SELECT event_id, status, visible, approved FROM event_rsvps WHERE user_id = ?', req.userId) : [],
   ])
   const tally = (st) => Object.fromEntries(counts.filter((r) => (r.status || 'going') === st).map((r) => [r.event_id, r.n]))
   res.json({
@@ -2021,6 +2054,8 @@ app.get('/api/rsvps', async (req, res) => {
     mine: mine.filter((r) => ['going', 'waitlist', 'requested'].includes(r.status || 'going')).map((r) => r.event_id),
     status: Object.fromEntries(mine.map((r) => [r.event_id, r.status || 'going'])),
     visible: Object.fromEntries(mine.map((r) => [r.event_id, !!r.visible])),
+    // Invite-only events a host has already said yes to you for.
+    approved: mine.filter((r) => r.approved).map((r) => r.event_id),
     // People you follow who are going, for "Friends are going" on Events
     // (Nuel, Dec 3). Only those who chose to show they're going.
     friends: await friendsGoing(req.userId),
@@ -2064,7 +2099,7 @@ app.get('/api/events/:id/people', async (req, res) => {
       WHERE r.event_id = ? AND r.status = 'going' AND (r.visible = 1 OR r.user_id = ?) AND u.deleted_at IS NULL
       ORDER BY r.created_at DESC LIMIT 40`, id, req.userId || ''),
     q.get(`SELECT COUNT(*) FILTER (WHERE status = 'going')::int AS going, COUNT(*) FILTER (WHERE status = 'interested')::int AS interested,
-      COUNT(*) FILTER (WHERE status = 'waitlist')::int AS waitlist FROM event_rsvps WHERE event_id = ?`, id),
+      COUNT(*) FILTER (WHERE status = 'waitlist')::int AS waitlist FROM event_rsvps WHERE event_id = ? AND user_id NOT IN (SELECT id FROM users WHERE deleted_at IS NOT NULL)`, id),
   ])
   const organizers = []
   if (host) organizers.push({ user: publicUser(host), role: 'Host' })
@@ -2096,43 +2131,50 @@ app.post('/api/events/:id/rsvp', requireAuth, async (req, res) => {
   const id = String(req.params.id).slice(0, 80)
   const want = req.body?.status === 'interested' ? 'interested' : 'going'
   const event = await q.get('SELECT id, capacity, invite_only, creator_id, paid FROM events WHERE id = ?', id)
-  const current = await q.get('SELECT status, visible FROM event_rsvps WHERE event_id = ? AND user_id = ?', id, req.userId)
-  const visible = typeof req.body?.visible === 'boolean' ? (req.body.visible ? 1 : 0) : (current?.visible ?? 0)
-  // Going again (or asking again, on an invite-only event) takes it back.
-  const sameAsNow = current && (current.status === want || (want === 'going' && ['waitlist', 'requested'].includes(current.status)))
-  if (req.body?.visibleOnly && current) {
-    await q.run('UPDATE event_rsvps SET visible = ? WHERE event_id = ? AND user_id = ?', visible, id, req.userId)
-    return res.json({ status: current.status, visible: !!visible })
-  }
-  // With tickets, a ticket is what gets you in: no Going without one, and
-  // no un-Going while you hold one.
-  if (event?.paid) {
-    if (await hasTicket(id, req.userId)) return err(res, 400, 'You have a ticket for this event, so you’re going.')
-    if (want === 'going' && !sameAsNow && !(await eventRole(event, req.userId)) && !(event.invite_only && current?.status !== 'invited')) return err(res, 400, 'Get a ticket to go to this event.', { needsTicket: true })
-  }
-  await q.run('DELETE FROM event_rsvps WHERE event_id = ? AND user_id = ?', id, req.userId)
-  let status = null
-  if (!sameAsNow) {
-    status = want
-    // Invite-only: Going is a request until a host approves it, unless a
-    // host invited you or you're one of the hosts.
-    if (want === 'going' && event?.invite_only && current?.status !== 'invited' && !(await eventRole(event, req.userId))) status = 'requested'
-    if (status === 'going' && event?.capacity && !event.paid) {
-      const { n } = await q.get("SELECT COUNT(*)::int AS n FROM event_rsvps WHERE event_id = ? AND status = 'going'", id)
-      if (n >= event.capacity) status = 'waitlist'
+  const role = await eventRole(event, req.userId)
+  const ticket = !!event?.paid && await hasTicket(id, req.userId)
+  const blocked = !!event?.creator_id && event.creator_id !== req.userId && await guard.eitherBlocked(req.userId, event.creator_id)
+  const out = await transaction(async (t) => {
+    await lockPlaces(t, id)
+    const current = await t.get('SELECT status, visible, approved FROM event_rsvps WHERE event_id = ? AND user_id = ?', id, req.userId)
+    const visible = typeof req.body?.visible === 'boolean' ? (req.body.visible ? 1 : 0) : (current?.visible ?? 0)
+    // Going again (or asking again, on an invite-only event) takes it back.
+    const sameAsNow = current && (current.status === want || (want === 'going' && ['waitlist', 'requested'].includes(current.status)))
+    if (req.body?.visibleOnly && current) {
+      await t.run('UPDATE event_rsvps SET visible = ? WHERE event_id = ? AND user_id = ?', visible, id, req.userId)
+      return { body: { status: current.status, visible: !!visible } }
     }
-    await q.run('INSERT INTO event_rsvps (event_id, user_id, created_at, status, visible) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', id, req.userId, now(), status, visible)
-    if (status === 'going') await joinEventCircle(id, req.userId)
-  }
+    // A block with the host: you can take your answer back, not give one.
+    if (blocked && !sameAsNow) return { code: 403, error: 'You can’t join this event.' }
+    // A yes from the host (an invite, or an approved request) is kept while
+    // you change between Going and Interested.
+    const approved = event?.invite_only && (current?.approved || ['invited', 'going', 'waitlist'].includes(current?.status)) ? 1 : 0
+    // With tickets, a ticket is what gets you in: no Going without one, and
+    // no un-Going while you hold one.
+    if (event?.paid) {
+      if (ticket) return { code: 400, error: 'You have a ticket for this event, so you’re going.' }
+      if (want === 'going' && !sameAsNow && !role && !(event.invite_only && !approved)) return { code: 400, error: 'Get a ticket to go to this event.', extra: { needsTicket: true } }
+    }
+    await t.run('DELETE FROM event_rsvps WHERE event_id = ? AND user_id = ?', id, req.userId)
+    let status = null
+    if (!sameAsNow) {
+      status = want
+      // Invite-only: Going is a request until a host approves it, unless a
+      // host invited you or you're one of the hosts.
+      if (want === 'going' && event?.invite_only && !approved && !role) status = 'requested'
+      if (status === 'going' && !event?.paid && event && await isFull(t, event)) status = 'waitlist'
+    } else if (approved && want === 'interested') status = 'invited'
+    if (status) await t.run('INSERT INTO event_rsvps (event_id, user_id, created_at, status, visible, approved) VALUES (?, ?, ?, ?, ?, ?)', id, req.userId, now(), status, visible, approved)
+    return { was: current?.status, body: { going: status === 'going', status, visible: !!visible } }
+  })
+  if (out.error) return err(res, out.code, out.error, out.extra)
+  if (out.body.status === 'going') await joinEventCircle(id, req.userId)
   // Someone gave up a place: the first person waiting gets it.
-  if (current?.status === 'going' && event?.capacity && !event.paid) {
-    const next = await q.get("SELECT user_id FROM event_rsvps WHERE event_id = ? AND status = 'waitlist' ORDER BY created_at LIMIT 1", id)
-    if (next) {
-      await q.run("UPDATE event_rsvps SET status = 'going' WHERE event_id = ? AND user_id = ?", id, next.user_id)
-      await joinEventCircle(id, next.user_id)
-    }
+  else if (out.was === 'going') {
+    await leaveEventCircle(id, req.userId)
+    await fillPlaces(id)
   }
-  res.json({ going: status === 'going', status, visible: !!visible })
+  res.json(out.body)
 })
 
 // Report an event to the VOIDAJ team (one report per person per event).
@@ -2326,6 +2368,35 @@ app.get('/api/stash/posts', async (req, res) => {
   const titled = await titlesFor(rows.map((p) => p.loom_of), req.userId)
   const words = (p) => p && (titled(p.title, p.loom_of) || String(p.body || '').slice(0, 60))
   res.json({ posts: rows.map((p) => ({ id: p.id, title: words(p) || words(originals.get(p.loom_of)) || 'Post' })) })
+})
+
+// The same for everything else that can be stashed: which of these can still
+// be opened, and what each is called now. `keys` is kind:id, comma apart.
+const HERE = 'NOT IN (SELECT id FROM users WHERE deleted_at IS NOT NULL OR suspended_at IS NOT NULL)'
+const STASHED = {
+  job: [`SELECT id, title FROM jobs WHERE id IN (#) AND status NOT IN ('removed', 'suspended') AND poster_id ${HERE} AND ${apartSql('poster_id')}`],
+  event: [`SELECT id, title FROM events WHERE id IN (#) AND removed_at IS NULL AND suspended_at IS NULL AND ${apartSql("COALESCE(creator_id, '')")} AND ${eventOpenSql()}`, 'members'],
+  community: ['SELECT id, name AS title FROM communities WHERE id IN (#) AND suspended_at IS NULL', 'anyone'],
+  person: [`SELECT id, name AS title FROM users WHERE id IN (#) AND deleted_at IS NULL AND suspended_at IS NULL AND ${apartSql('id')}`],
+  business: [`SELECT id, name AS title FROM businesses WHERE id IN (#) AND owner_id ${HERE} AND ${apartSql('owner_id')}`,
+    `SELECT l.id, l.title FROM business_listings l JOIN businesses b ON b.id = l.business_id WHERE l.id IN (#) AND b.owner_id ${HERE} AND ${apartSql('b.owner_id')}`],
+}
+app.get('/api/stash/items', async (req, res) => {
+  const keys = [...new Set(String(req.query.keys || '').split(',').filter((s) => /^[a-z]+:[\w-]{1,80}$/.test(s)))].slice(0, 50)
+  const me = req.userId || ''
+  const items = []
+  for (const [kind, [...queries]] of Object.entries(STASHED)) {
+    const ids = keys.filter((k) => k.startsWith(`${kind}:`)).map((k) => k.slice(kind.length + 1))
+    if (!ids.length) continue
+    // A last word after the query says what else it's given.
+    const note = ['anyone', 'members'].includes(queries.at(-1)) ? queries.pop() : ''
+    const extra = note === 'anyone' ? [] : note === 'members' ? [me, me, ...eventArgs(me)] : [me, me]
+    for (const sql of queries) {
+      const rows = await q.all(sql.replace('#', ids.map(() => '?').join(', ')), ...ids, ...extra)
+      items.push(...rows.map((r) => ({ kind, id: r.id, title: r.title })))
+    }
+  }
+  res.json({ items })
 })
 
 app.post('/api/posts/:id/comments', requireAuth, async (req, res) => {
@@ -3269,6 +3340,7 @@ app.post('/api/messages/:userId', requireAuth, async (req, res) => {
   let media
   try { media = await cleanMedia(req.body?.media, req.userId, 'messages') } catch (e) { return err(res, 400, e.message) }
   if (!body && !media.length) return err(res, 400, 'Write something first.')
+  if (isAway(other)) return err(res, 404, `${other.name} isn’t available right now.`)
   if (await guard.eitherBlocked(req.userId, other.id)) return err(res, 403, `You can’t message ${other.name}.`)
   if (!(await guard.writeGuard(req, res))) return
   if (!textAllowed(res, body)) return
@@ -3560,8 +3632,18 @@ registerUsernameAdmin(app)
 // something a passer-by should be able to trigger. Without the key nothing
 // leaves the server and the local keyword engine answers instead.
 app.post('/api/companion', requireAuth, async (req, res) => {
-  const message = (req.body?.message || '').toString()
+  // A question, not a book: a very long one costs as much as many.
+  const message = (req.body?.message || '').toString().slice(0, 1000)
   if (!message.trim()) return err(res, 400, 'Ask me something.')
+  const key = `companion:${req.userId}`
+  const limit = guard.LIMITS.companion
+  const full = `That’s ${limit.max} questions in a day. Ask the Companion again tomorrow.`
+  if (await guard.over(key, limit)) return err(res, 429, full)
+  if (guard.limitsOn()) {
+    await guard.record(key)
+    // Checked again once counted, so many sent at once can't all get through.
+    if (await guard.over(key, { ...limit, max: limit.max + 1 })) return err(res, 429, full)
+  }
   const reply = await companionReply(message, req.userRow)
   res.json(reply)
 })
